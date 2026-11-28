@@ -87,11 +87,13 @@ client's model can read MCP resources: `Sf-Resources: off` or `on` (or its alias
 `X-MCP-Resources`), or `?resources=off` or `on`, and the `Sf-` name wins. A client that is off is given the
 tools `list_resources` and `read_resource` instead. With neither sent, Visual
 Studio Code counts as off and every other client as on. The second says how the client
-already has the plugin's skills, prompts and agent: `Sf-Via: local` (or `?via=local`) keeps
-all of them out of every listing; `extension` keeps the prompts and the skill rows out of
-the listings and leaves the skills and the agent to the client's extension. Either way the
-instructions name the skill the client has, and everything still reads. Unset, it is `mcp`,
-and everything comes from this server.
+already has the plugin's skills, prompts and agent: `Sf-Via: local` (or `?via=local`)
+keeps all of them out of every listing; `extension` keeps the skill rows out of
+`resources/list`, lists the skills on `skills/list` and the plugin's prompts on
+`prompts/list`, and leaves the agent to the client's extension. Either way the
+instructions name the skill the client has, and everything still reads. Unset, it is
+`mcp`: the skills list as rows of `resources/list`, not on `skills/list`, and everything
+else comes from this server.
 
 ## A client's session defaults
 
