@@ -278,6 +278,24 @@ def test_the_copied_venv_is_proved_to_work_at_build_time():
     assert any("import pyroscope" in ln and "opentelemetry.sdk" in ln for ln in runner)
 
 
+def test_the_image_carries_the_profile_source_labels():
+    """kubed-mcp labels each profile with these, and Pyroscope opens a frame's
+    source at that repository and commit. An empty GIT_SHA is a local build,
+    which kubed-mcp drops, so it has no default."""
+    compose = yaml.safe_load((REPO / "docker-compose.yaml").read_text())
+    args = compose["services"]["selenium-flow"]["build"]["args"]
+    assert args["GIT_SHA"] == "${GIT_SHA:-}"
+    runner = dockerfile_stages()["runner"]
+    labels = [
+        "ENV SERVICE_REPOSITORY=https://github.com/kubed-io/selenium-flow",
+        "ARG GIT_SHA",
+        "ENV SERVICE_GIT_REF=${GIT_SHA}",
+    ]
+    at = [runner.index(line) for line in labels]
+    check = next(i for i, ln in enumerate(runner) if "kubed.selenium_flow.server" in ln)
+    assert check < at[0] and at == sorted(at), "after the import check, so a commit busts only the last layers"
+
+
 def test_the_project_is_installed_with_its_extras():
     """`[redis]` is what lets workspaces survive a restart by an env var rather than a
     different image. `--no-deps` would silently drop it."""
