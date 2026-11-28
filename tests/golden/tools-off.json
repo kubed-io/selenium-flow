@@ -326,7 +326,7 @@
       "read_only_hint": false,
       "title": "End browser"
     },
-    "description": "Quit this workspace's browser and free its Grid slot.\n\nCall it when finished, and on failure paths too: browsers are scarce, and an\nabandoned one holds its slot until the Grid reaps it. The workspace survives,\nso a later open_session() comes back to the same page. Files the browser had\nand you did not keep go with it.",
+    "description": "Quit your session's browser, or the one session names, and free its Grid\nslot.\n\nCall it when finished, and on failure paths too: browsers are scarce, and an\nabandoned one holds its slot until the Grid reaps it. The workspace survives,\nso a later open_session() comes back to the same page. Files the browser had\nand you did not keep go with it.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
