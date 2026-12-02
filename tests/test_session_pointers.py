@@ -538,7 +538,7 @@ def test_the_admin_says_where_a_sub_sessions_request_is(server):
     one = client.get(f"/admin/workspaces/{NAMED}/network/{rid}?session=tester")
     assert one.status_code == 200, one.text
     assert one.json()["uri"] == f"session://tester/network/{rid}"
-    own = client.get(f"/admin/workspaces/{NAMED}/network/{rid}").json()
+    own = client.get(f"/admin/workspaces/{NAMED}/network/{rid}?session=default").json()
     assert own["uri"] == f"workspace://network/{rid}"
 
 

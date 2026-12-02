@@ -2,8 +2,8 @@
 
 The listing and the rules are ``http.files``'; this is the admin's routes over
 them, addressed by a workspace key rather than by whoever is calling. Downloads
-are one session's (WS-52, UI-65): the downloads routes take ``?session=``, a
-session's name, the head of the list when absent.
+are one session's (WS-52): the downloads routes require ``?session=``, a
+session's name, and the rest are the workspace's and take none.
 """
 
 from __future__ import annotations
@@ -36,35 +36,19 @@ def mount(
     )
     @guarded
     async def admin_files(request: Request) -> JSONResponse:
-        """Every section at once: Downloads, Screenshots, Recordings and Files.
-        The downloads are the session's ``?session=`` names, else the head's."""
+        """The workspace's own sections: Screenshots, Recordings and Files.
+        A workspace route, so it names no session: Downloads are a session's
+        browser's, at ``files/downloads?session=``."""
         key = request.path_params["key"]
         # A workspace whose name cannot be a directory keeps nothing, and must
         # not be shown the shared library's files.
         workspace = library_of(key) or ""
         try:
-            session, _ = await run_in_threadpool(
-                known_session, workspaces, key, request
-            )
-            # The record can name a browser the Grid already reaped, and that
-            # dead id would fail the whole view. `is_alive`, not the header's
-            # `live`: it assumes alive when it cannot tell, so a Grid that is
-            # down still fails below instead of showing no downloads.
-            attached = await run_in_threadpool(attached_id, workspaces, session)
-            alive = attached and await run_in_threadpool(
-                actions.grid.is_alive, attached
-            )
-            live_id = attached if alive else ""
-            downloads = (
-                await run_in_threadpool(actions.grid.files, live_id) if live_id else []
-            )
-            if not live_id and flow_store is None:
+            if flow_store is None:
                 # `files.sections` raises for this; the page wants an empty tab.
                 listing = {
                     "component": "fileSections",
                     "workspace": None,
-                    "browser": False,
-                    "downloads": [],
                     "screenshots": [],
                     "recordings": [],
                     "files": [],
@@ -78,15 +62,18 @@ def mount(
                     token,
                     workspace,
                     mount=prefix,
-                    session_id=live_id,
-                    downloads=downloads,
+                    session_id="",
+                    downloads=[],
                     ttl=link_ttl,
                 )
+                # No browser is read here: those two are each session's.
+                listing.pop(stored.DOWNLOADS, None)
+                listing.pop("browser", None)
             return JSONResponse(
                 {
                     **listing,
                     "key": key,
-                    "workspace": await header(workspaces_payload, key, attached),
+                    "workspace": await header(workspaces_payload, key, ""),
                 }
             )
         except Exception as exc:  # noqa: BLE001 - errors.py says what it means

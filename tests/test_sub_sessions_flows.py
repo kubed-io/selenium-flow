@@ -306,14 +306,18 @@ def test_the_live_view_and_its_control_are_one_sessions(hub, monkeypatch):  # no
     assert url.startswith("/admin/workspaces/w1/live/socket?session=tester&exp=")
     bad = client.get("/admin/workspaces/w1/live?session=console", headers=ADMIN)
     assert bad.status_code == 400
-    # The link is for that session: without its `session` it opens nothing.
-    for forged in (url.replace("session=tester&", ""), url.replace("tester", "other")):
+    # The link is for that session: bound to another name it is unauthorized, and
+    # without a `session` the socket names no session at all, so it opens nothing.
+    for forged, refused in (
+        (url.replace("session=tester&", ""), 4004),
+        (url.replace("tester", "other"), 4401),
+    ):
         with (
             pytest.raises(WebSocketDisconnect) as gone,
             client.websocket_connect(forged) as ws,
         ):
             ws.receive_json()
-        assert gone.value.code == 4401
+        assert gone.value.code == refused
 
     from .fakes import FakePeer
 
@@ -408,6 +412,6 @@ def test_a_paste_goes_to_the_controlled_session_only(hub, monkeypatch):  # noqa:
     assert typed.status_code == 200, typed.text
     assert typed.json() == {"typed": 2}
     assert set(drivers) == {"g-tester"}, "the default's browser received nothing"
-    other = client.post(paste, json={"text": "hi"}, headers=ADMIN)
+    other = client.post(f"{paste}?session=default", json={"text": "hi"}, headers=ADMIN)
     assert other.status_code == 409
     assert set(drivers) == {"g-tester"}

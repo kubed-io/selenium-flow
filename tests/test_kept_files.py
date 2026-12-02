@@ -566,7 +566,9 @@ def test_a_grid_outage_is_an_error_not_an_empty_download_list(client, live):
             browser.Grid, "files", side_effect=requests.ConnectionError("grid down")
         ),
     ):
-        response = client.get(f"/admin/workspaces/{KEY}/files", headers=AUTH)
+        response = client.get(
+            f"/admin/workspaces/{KEY}/files/downloads?session=default", headers=AUTH
+        )
     assert response.status_code == 503
 
 
@@ -591,7 +593,9 @@ def test_a_grid_refusal_over_the_admin_surface_does_not_echo_the_grid_url(
             ),
         ),
     ):
-        response = client.get(f"/admin/workspaces/{KEY}/files", headers=AUTH)
+        response = client.get(
+            f"/admin/workspaces/{KEY}/files/downloads?session=default", headers=AUTH
+        )
     assert "secret" not in response.text and "grid.internal" not in response.text
     assert response.status_code == 503
 

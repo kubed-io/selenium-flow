@@ -325,8 +325,11 @@ async def test_each_session_has_its_own_downloads(data_server, monkeypatch):
         async with Client(data_server.mcp.server) as mcp:
             read = await mcp.read_resource("session://downloads")
         assert _names(json.loads(read[0].text)["files"]) == ["g-tester.pdf"]
-        # The admin's: `session` names one, the default when absent.
-        listed = client.get(admin)
+        # The admin's: `session` names one, and one it must name.
+        unnamed = client.get(admin)
+        assert unnamed.status_code == 400
+        assert "?session=" in unnamed.json()["error"]
+        listed = client.get(f"{admin}?session=default")
         assert listed.status_code == 200, listed.text
         assert _names(listed.json()["downloads"]) == ["g-default.pdf"]
         listed = client.get(f"{admin}?session=tester").json()
@@ -334,7 +337,8 @@ async def test_each_session_has_its_own_downloads(data_server, monkeypatch):
         assert _names(listed["downloads"]) == ["g-tester.pdf"]
         assert client.delete(f"{admin}?session=tester").status_code == 200
         clear.assert_called_once_with("g-tester")
-        assert client.delete(admin).status_code == 200
+        assert client.delete(admin).status_code == 400
+        assert client.delete(f"{admin}?session=default").status_code == 200
         assert clear.call_args_list[-1].args == ("g-default",)
         # A sub-session with no record is a 404, as on every session route.
         assert client.get(f"{admin}?session=nobody").status_code == 404
