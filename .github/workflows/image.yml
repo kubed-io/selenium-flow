@@ -53,6 +53,8 @@ on:
     # changing anything the rules above watch. test_packaging.py now derives
     # this from the Dockerfile's own COPY lines rather than trusting the list.
     - scripts/**
+    # a commit that only regenerates the source map is still checked
+    - .pyroscope.yaml
   workflow_dispatch:
     inputs:
       push:
@@ -189,3 +191,56 @@ jobs:
         username: ${{ secrets.DOCKER_USERNAME }}
         password: ${{ secrets.DOCKER_PASSWORD }}
         repository: kubed/selenium-flow
+
+    # Pyroscope reads .pyroscope.yaml from this repo at the profile's
+    # service_git_ref, so it should be what this image writes. A Python patch or a
+    # kubed-mcp release can make it stale with no commit of ours, and a stale file
+    # costs only a few wrong source lines, so this warns and never fails.
+    # Only on a pushed build that is not a release: a non-push build leaves no
+    # image to run, and publish.yml passes inputs.tag only when it pushes.
+    # (Inside a called workflow github.event_name is the caller's, so it can't tell.)
+    - name: Check .pyroscope.yaml
+      if: env.PUSH == 'true' && !inputs.tag
+      shell: bash
+      run: |
+        image="kubed/selenium-flow:${GIT_SHA}"
+        regen="docker run --rm --entrypoint python $image -m kubed.mcp.pyroscope --write kubed-selenium-flow > .pyroscope.yaml"
+        err="$RUNNER_TEMP/pyroscope.err"
+        status=0
+        if [ ! -f .pyroscope.yaml ]; then
+          echo "::warning::.pyroscope.yaml is missing: generate and commit it (see the step summary)"
+          title='.pyroscope.yaml is missing'
+          body=''
+          status=3
+        else
+          out=$(docker run -i --rm --entrypoint python "$image" \
+            -m kubed.mcp.pyroscope --check kubed-selenium-flow - < .pyroscope.yaml 2>"$err") || status=$?
+          if [ "$status" -eq 0 ]; then
+            echo ".pyroscope.yaml matches $image"
+            exit 0
+          fi
+          if [ "$status" -eq 1 ]; then
+            echo "::warning file=.pyroscope.yaml::stale for this image: regenerate and commit it (diff in the step summary)"
+            title='.pyroscope.yaml is stale'
+            body=$out
+          else
+            echo "::warning file=.pyroscope.yaml::could not be checked (exit $status); see the step summary"
+            title=".pyroscope.yaml could not be checked (exit $status)"
+            body=$(tail -n 40 "$err")
+          fi
+        fi
+        {
+          echo "### $title"
+          echo
+          echo "Regenerate it from this image and commit it:"
+          echo
+          echo '```'
+          echo "$regen"
+          echo '```'
+          if [ -n "$body" ]; then
+            echo
+            echo '```diff'
+            echo "$body"
+            echo '```'
+          fi
+        } >> "$GITHUB_STEP_SUMMARY"

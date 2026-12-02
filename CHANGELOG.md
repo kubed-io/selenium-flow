@@ -113,7 +113,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING:** what you name is a *workspace* now: `?workspace=` or `Sf-Workspace`, `workspace://…`, `WORKSPACE_STORE`/`WORKSPACE_TTL`, and results and the admin API say `workspace`; the old `session://…`, `SESSION_STORE` and `SESSION_TTL` are refused with the new one. A session is the browser open in it.
 - **BREAKING:** `FLOW_DATA_DIR` is now `DATA_DIR`, and workspace folders live under `DATA_DIR/workspaces/` — move them there once.
 - `open_session(record=true)` records the browser; recordings appear under `workspace://files/recordings` and in the admin Files tab.
-- Skills-aware clients discover the embedded skill through the MCP Skills extension (`skills/list`, `skills/get`).
+- Skills-aware clients discover the embedded skill through the MCP Skills extension (`skills/list`, `skills/get`), sending `Sf-Via: extension`.
 - `show(uri)` draws any resource as an MCP App — your workspace, its files and any one of them, the saved site data, the flows, one flow, the secrets (never a value), the skill's pages and the flow schema; `session_files` is gone.
 - `/mcp` accepts a JWT from an OIDC issuer beside the token (`oidc.issuer`, `oidc.audience`, `oidc.jwks_uri`, `oidc.roles`), for a server behind an OIDC gateway.
 - The token is compared in constant time on `/mcp` too.
@@ -158,7 +158,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Behind a gateway prefix, the instructions name the skill with the prefix (#190).
 - The prompts and the explorer agent also read as resources, at `prompts://selenium-flow/<name>.md` and `agents://selenium-flow/explorer.md`, with an `_index.md` and `_index.json` per folder; neither is listed by default (#190, #189).
 - `Sf-Resources`, `Sf-Listed`, `Sf-Via` and `Sf-Resource-Prefix` work beside the `X-MCP-` headers, and the `Sf-` name wins when both are sent (#210).
-- `Sf-Via: local` (or `?via=`) keeps the plugin's skills, prompts and agent out of the listings, and `extension` keeps its prompts and skill rows out and leaves the skills and agent to the client's extension; the instructions name the skill the client has (#210).
+- `Sf-Via: local` (or `?via=`) keeps the plugin's skills, prompts and agent out of the listings, and `extension` keeps its skill rows out of `resources/list`, lists its skills on `skills/list` and its prompts, and leaves the agent to the client's extension; the instructions name the skill the client has (#210, #255).
 - `initialize` and `server/discover` report what the request resolved in `_meta["io.kubed/delivery"]` (#210).
 - Fixed: `selenium_flow.grid.slots` reports 0 for a state with no slots, instead of no series (#221).
 - **BREAKING:** Config loads through kubed-mcp 0.4: in the config file, `transport`, `host`, `port` and `log_level` move under `serving:`, and a file that still sets them at the top is refused. Their env names and flags are unchanged, and the Settings tab shows them as `serving.*` (#214).
@@ -171,10 +171,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Settings tab shows `telemetry.profiles` only as set or not set, and a store derived from `REDIS_HOST` or `REDIS_URL` as a default (#214).
 - `resources/directory/read` and `skills/get` resolve `.` and `..` in a `skill://` address as a read does. With `TELEMETRY_OTEL=true`, a log line written inside a span ends with its `trace_id` and `span_id`, and resource reads are in the call metrics (#214).
 - Skills link their own pages by relative path and name other skills by name, so they read behind a gateway that rewrites `skill://` addresses and in a local install; the explorer also loads `signing-in` (#232).
+- Pyroscope profiles link each frame to its source at the image's commit (#255).
 
 ### Changed
 
-- The server needs kubed-mcp 0.6 (#201, #190, #209, #214, #229, #237).
+- **BREAKING:** Under the default Via, `skills/list` lists no skills: they list as `skill://` resources, and a Skills-extension client sends `Sf-Via: extension`. Under `extension`, `prompts/list` lists the plugin's prompts (#255).
+- The server needs kubed-mcp 0.8 (#201, #190, #209, #214, #229, #237, #255).
 - An open admin page costs next to nothing while nothing changes and no longer refetches the list every minute; a change a tool makes shows at once, any other within 30 s (#226).
 
 ### Fixed
@@ -184,6 +186,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A `socksPassword` in `session.capabilities` shows as `***` on the Settings tab and in the startup log (#214).
 - A `subscriptions/listen` stream no longer shows as a minutes-long span, and the telemetry start line names each OTLP exporter's endpoint (#229).
 - A restart with clients connected no longer logs ERROR tracebacks; in-flight calls get `GRACEFUL_TIMEOUT` seconds (15) to finish (#216, #237).
+- Behind a gateway that prefixes its addresses, a newly started server keeps answering, health checks included, while its first clients connect (#255).
 
 ## [0.3.0] - 2026-09-26
 

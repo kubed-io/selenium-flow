@@ -131,6 +131,12 @@ ENV PATH=/opt/venv/bin:$PATH
 # likeliest.
 RUN python -c "from kubed.selenium_flow.server import SeleniumMCP; import pyroscope, opentelemetry.sdk"
 
+# Pyroscope opens a profiled frame's source at this repository and commit (kubed-mcp 0.8).
+# Unlike serving.*, config still wins: a telemetry.tags key of the same name beats these.
+ENV SERVICE_REPOSITORY=https://github.com/kubed-io/selenium-flow
+ARG GIT_SHA
+ENV SERVICE_GIT_REF=${GIT_SHA}
+
 # No TRANSPORT/HOST/PORT here: precedence is file < env, so a baked env var
 # would always beat a config.yaml's `serving.transport`, `serving.host` or
 # `serving.port` — silently, since the Settings tab would then show them as
