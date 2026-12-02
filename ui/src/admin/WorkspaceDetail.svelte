@@ -486,15 +486,15 @@
     {/if}
     <SiteDataPane {m} {api} {ask} {refuseIfGone} isGone={() => destroyed} {site} hidden={tab !== 'site-data'} />
     <!-- Not kept mounted: leaving the tab is what closes a live stream. -->
-    {#if tab === 'live' && picked}
+    {#if tab === 'live'}
       <div id="paneLive">
-        {#if !ready}
+        {#if !ready || !picked}
           <p class="empty">Loading…</p>
         {:else if unavailable}
           <p class="empty">{unavailable}</p>
         {:else}
           {#key picked}
-            <LivePane {api} {key} session={picked} name={m.row.name ?? key} {root} load={loadViewer} />
+            <LivePane {api} {key} session={picked ?? undefined} name={m.row.name ?? key} {root} load={loadViewer} />
           {/key}
         {/if}
       </div>
