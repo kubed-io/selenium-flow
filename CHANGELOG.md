@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- The admin page lists a workspace's sessions alike: a chip each with its browser and last use, `main` on the first, End *name* and End all in the toolbar; the admin API's per-session routes require `?session=` (#249).
 - **BREAKING:** `open_session` on a live session you hold joins it and ends nothing (`joined: true`); results and `workspace://current` say `main` where they said `default`, and `label` is gone (#247).
 - When the main session is idle, `open_session` in another session makes that one main, and the old main's next result says so (`main_moved`) (#247).
 - **Browser metrics and traces:** with `TELEMETRY_OTEL=true`, each call's time by tool, surface, outcome and browser, the Grid's busy and free slots, and a span for every call, naming its workspace, and every HTTP request (#65, #220).

@@ -48,7 +48,7 @@ navigate(url="https://flows.example.com/#/workspaces/research-bot/flows/sign-up"
   no `url`.
 - Go to a view by its hash route (`references/ADMIN_UI.md`, *Routes*). `config_url` on
   `workspace://current` is the Config tab's.
-- A box's confirm is a button naming the verb, such as **Move**. End browser
+- A box's confirm is a button naming the verb, such as **Move**. End *name*
   asks with the browser's own dialog: answer it with `dialog(action="accept")`.
 - `end_browser(session="admin-ui")` when the work is done. The token goes with the
   browser, since nothing saved it.
