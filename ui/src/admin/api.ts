@@ -50,12 +50,10 @@ export function createApi(opts: {
   }
 }
 
-/* The default session is the one no call names. */
-export const DEFAULT_SESSION = 'default'
-
-/* `?session=` names a sub-session; the default is what a call with none acts on. */
+/* `?session=` names the session a per-session call acts on. Every session is
+   named alike: none is what a call without one acts on. */
 export function withSession(path: string, session?: string | null): string {
-  if (!session || session === DEFAULT_SESSION) return path
+  if (!session) return path
   return path + (path.includes('?') ? '&' : '?') + 'session=' + encodeURIComponent(session)
 }
 

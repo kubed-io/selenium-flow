@@ -36,9 +36,13 @@ const SITES = {
     'keycloak.example.com': { site: 'keycloak.example.com', uri: '', cookies: [cookie('KC', 'k', { domain: 'keycloak.example.com' })], storage: [], own_cookies: ['KC'], kept_shared: [] },
   },
 }
-const row = { key: 'k', name: 'mine', live: true, attached: true, session_id: 'b1', files_rev: 1, flows_rev: 1, files_count: 0, site_data_count: 3, site_data_rev: 'r1' }
+/* The workspace's one session: its entry's rev is what its Site data tab watches. */
+const withRev = (rev: string) => [{ name: 'sam', main: true, live: true, browser: 'chrome', last_used: 1, site_data_rev: rev }]
+const row = { key: 'k', name: 'mine', live: true, attached: true, session_id: 'b1', files_rev: 1, flows_rev: 1, files_count: 0, site_data_count: 3, site_data_rev: 'r1', sessions: withRev('r1') }
 const base = {
-  'GET /admin/workspaces/k/files': { body: { workspace: row, downloads: [], screenshots: [], files: [], browser: true } },
+  'GET /admin/workspaces/k/files': { body: { workspace: row, screenshots: [], files: [] } },
+  'GET /admin/workspaces/k/files/downloads': { body: { key: 'k', session: 'sam', browser: true, downloads: [] } },
+  'GET /admin/workspaces/k/session': { body: { ...row, session: 'sam', main: true } },
   'GET /admin/workspaces/k/flows': { body: { enabled: true, flows: [], rev: 1, workspace: 'k' } },
   'GET /admin/workspaces/k/history': { body: { key: 'k', sites: [] } },
 }
@@ -200,7 +204,7 @@ test('a pushed site_data_rev change reloads; the same rev does not', async () =>
   await loaded(container)
   const gets = () => calls.filter((c) => c.method === 'GET' && c.path.endsWith('/site-data')).length
   expect(gets()).toBe(1)
-  const push = (rev: string) => { live.data = { workspaces: [{ ...row, site_data_rev: rev }] } }
+  const push = (rev: string) => { live.data = { workspaces: [{ ...row, sessions: withRev(rev) }] } }
   push('r1')
   await new Promise((r) => setTimeout(r, 10))
   expect(gets()).toBe(1)
@@ -214,10 +218,10 @@ test('a failed load is retried by the next push at the same rev', async () => {
     'GET /admin/workspaces/k/site-data': () => (++n <= 2 ? { status: 500, body: { error: 'flaky' } } : { body: SITES }),
   })
   await vi.waitFor(() => expect(screen.getByText('flaky')).toBeInTheDocument())
-  live.data = { workspaces: [{ ...row, site_data_rev: 'r1' }] }
+  live.data = { workspaces: [{ ...row, sessions: withRev('r1') }] }
   await vi.waitFor(() => expect(n).toBe(2))
   await new Promise((r) => setTimeout(r, 10))
-  live.data = { workspaces: [{ ...row, site_data_rev: 'r1', files_count: 1 }] }
+  live.data = { workspaces: [{ ...row, sessions: withRev('r1'), files_count: 1 }] }
   await loaded(container)
   expect(n).toBe(3)
 })

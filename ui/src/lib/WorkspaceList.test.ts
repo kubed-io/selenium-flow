@@ -2,29 +2,41 @@ import { fireEvent, render, screen } from '@testing-library/svelte'
 import { expect, test, vi } from 'vitest'
 import WorkspaceList from './WorkspaceList.svelte'
 
-const row = { key: 'k1', name: 'claudecode', browser: 'chrome', version: '140', session_id: 'abc', live: true, counts: { downloads: 0, screenshots: 2, files: 1 }, url: 'https://x.y/' }
+const now = Date.now() / 1000
+const entry = (name: string, live: boolean, browser: string | null, ago: number | null) =>
+  ({ name, main: false, live, browser, last_used: ago === null ? null : now - ago, site_data_rev: null })
+const row = { key: 'k1', name: 'claudecode', browser: 'chrome', version: '140', session_id: 'abc', live: true, counts: { downloads: 0, screenshots: 2, files: 1 }, url: 'https://x.y/', sessions: [entry('sam', true, 'chrome', 180)] }
 
 test('No workspaces yet.', () => {
   render(WorkspaceList, { data: { workspaces: [] } })
   expect(screen.getByText('No workspaces yet.')).toBeInTheDocument()
 })
 
-test('a card: mark, name pill, id, live, meta, url (L3, frozen selector)', () => {
-  const { container } = render(WorkspaceList, { data: { workspaces: [row, { key: 'k2', owner: 'stdio' }] } })
+test('a card: name pill, no browser mark, open count, meta, url (L3, UI-83, frozen selector)', () => {
+  const { container } = render(WorkspaceList, { data: { workspaces: [row, { key: 'k2', owner: 'stdio', sessions: [entry('t', false, 'chrome', 60)] }] } })
   const [card, idle] = container.querySelectorAll('.card')
-  expect(card.querySelector('.bmark')).toHaveAttribute('title', 'chrome')
+  expect(container.querySelector('.bmark')).toBeNull()
   expect(card.querySelector('span.pill.name')).toHaveTextContent('claudecode')
-  expect(card.querySelector('.mono')).toHaveTextContent('abc')
-  expect(card.querySelector('.pill.live')).toHaveTextContent('open')
+  expect(card.querySelector('.pill.live')).toHaveTextContent('1 open')
   expect(card).toHaveTextContent('chrome 140 · 2 screenshots · 1 file')
   expect(card.querySelector('.url')).toHaveTextContent('https://x.y/')
-  expect(idle.querySelector('.mono')).toHaveTextContent('no browser')
+  expect(idle.querySelector('.pill.live')).toBeNull()
   expect(idle).toHaveTextContent('idle')
   expect(idle.querySelector('.pill.name')).toHaveTextContent('stdio')
 })
 
-test('an attached row the Grid did not list reads unknown', () => {
-  const { container } = render(WorkspaceList, { data: { workspaces: [{ key: 'k', attached: true, grid_listed: false, live: false }] } })
+test('the state pill counts open browsers, and reads no sessions for an empty list (UI-83)', () => {
+  const two = { key: 'a', sessions: [entry('sam', true, 'chrome', 60), entry('tester', true, 'firefox', 60), entry('alex', false, null, 600)] }
+  const { container } = render(WorkspaceList, { data: { workspaces: [two, { key: 'b', sessions: [] }, { key: 'c' }] } })
+  const [a, b, c] = container.querySelectorAll('.card')
+  expect(a.querySelector('.pill.live')).toHaveTextContent('2 open')
+  expect(b.querySelector('.pill:not(.name)')).toHaveTextContent('no sessions')
+  expect(c.querySelector('.pill:not(.name)')).toHaveTextContent('no sessions')
+  expect(b.querySelector('.subs')).toBeNull()
+})
+
+test('a row the Grid did not list reads unknown', () => {
+  const { container } = render(WorkspaceList, { data: { workspaces: [{ key: 'k', attached: true, grid_listed: false, live: false, sessions: [entry('sam', false, 'chrome', 60)] }] } })
   expect(container.querySelector('.card .pill:not(.name)')).toHaveTextContent('unknown')
   expect(container.querySelector('.pill.live')).toBeNull()
 })
@@ -64,7 +76,7 @@ test('a card wears the capture pills after live and idle', () => {
 })
 
 test('an unlisted row shows capture as on (ruling 5)', () => {
-  render(WorkspaceList, { data: { workspaces: [{ key: 'k', attached: true, grid_listed: false, live: false, capture: true, capturing: false }] } })
+  render(WorkspaceList, { data: { workspaces: [{ key: 'k', attached: true, grid_listed: false, live: false, capture: true, capturing: false, sessions: [entry('sam', false, 'chrome', 60)] }] } })
   expect(screen.getByText('● capture')).toBeInTheDocument()
   expect(screen.queryByText('capture paused')).toBeNull()
 })
@@ -76,16 +88,13 @@ test('a workspace with a config has a kept pill (UI-74)', () => {
   expect(plain.querySelector('.pill.kept')).toBeNull()
 })
 
-test('a workspace with sub-sessions lists them in its card: a dot, the name, its browser', () => {
-  const sessions = [
-    { name: 'default', label: 'default', default: true, live: true, browser: 'firefox' },
-    { name: 'tester', label: 'tester', default: false, live: true, browser: 'chrome' },
-    { name: 'alex', label: 'alex', default: false, live: false, browser: null },
-  ]
+test('a card lists every session in list order: a dot, the name, its browser and age (UI-83)', () => {
+  const sessions = [entry('sam', true, 'firefox', 240), entry('tester', true, 'chrome', 60), entry('alex', false, 'chrome', 2400)]
   const { container } = render(WorkspaceList, { data: { workspaces: [{ ...row, sessions }, { key: 'k2', owner: 'stdio', sessions: [sessions[0]] }] } })
   const [card, alone] = container.querySelectorAll('.card')
-  const chips = [...card.querySelectorAll('.subs .sub')].map((c) => c.textContent!.replace(/\s+/g, ' ').trim())
-  expect(chips).toEqual(['tester chrome', 'alex idle'])
-  expect(card).toHaveTextContent('Sub-sessions')
-  expect(alone.querySelector('.subs')).toBeNull()
+  const listed = (c: Element) => [...c.querySelectorAll('.subs .sub')].map((x) => x.textContent!.replace(/\s+/g, ' ').trim())
+  expect(listed(card)).toEqual(['sam firefox · 4 m', 'tester chrome · 1 m', 'alex idle · 40 m'])
+  expect(card.querySelectorAll('.subs [role=img][aria-label=live]')).toHaveLength(2)
+  expect(listed(alone)).toEqual(['sam firefox · 4 m'])
+  expect(card).not.toHaveTextContent('Sub-sessions')
 })
