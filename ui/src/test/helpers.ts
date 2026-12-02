@@ -1,7 +1,8 @@
 import { vi } from 'vitest'
 
 export interface Reply { status?: number; body?: unknown }
-type Route = Reply | ((init: RequestInit) => Reply | Promise<Reply>)
+/* A function route also gets the URL's query, for an answer that depends on it. */
+type Route = Reply | ((init: RequestInit, search: URLSearchParams) => Reply | Promise<Reply>)
 
 export function deferred<T = void>() {
   let resolve!: (value: T) => void
@@ -23,7 +24,7 @@ export function fakeFetch(routes: Record<string, Route>) {
     })
     // Keyed on path only; a query string in `url` is dropped and never matches.
     const route = routes[`${method} ${path}`]
-    const reply = typeof route === 'function' ? await route(init) : route
+    const reply = typeof route === 'function' ? await route(init, new URL(url, 'http://test').searchParams) : route
     if (init.signal?.aborted) throw new DOMException('aborted', 'AbortError')
     const r = reply ?? { status: 404, body: { error: `no route ${method} ${path}` } }
     const status = r.status ?? 200

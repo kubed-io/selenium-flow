@@ -56,12 +56,12 @@ test('a live row that was not kept does not open a request it cannot show', asyn
   expect(location.hash).toBe('#/workspaces/ws/network/2.2')
 })
 
-test('a sub-session\'s footer names session://<name>', async () => {
+test('a session\'s footer names session://<name>', async () => {
   render(CaptureNetworkPane, { props: { ...props(), session: 'work' } })
   expect(await screen.findByText('5 requests · 19 static not kept · session://work/network')).toBeInTheDocument()
 })
 
-test('the default session\'s footer stays workspace://', async () => {
+test('a session named default is named like any other', async () => {
   render(CaptureNetworkPane, { props: { ...props(), session: 'default' } })
-  expect(await screen.findByText('5 requests · 19 static not kept · workspace://network')).toBeInTheDocument()
+  expect(await screen.findByText('5 requests · 19 static not kept · session://default/network')).toBeInTheDocument()
 })

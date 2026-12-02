@@ -1,6 +1,6 @@
-"""The admin API over sub-sessions: the list holds workspaces with their
-sessions, every session-scoped route takes ``?session=``, and End all ends them
-every one (WS-74, WS-77, UI-64, UI-65)."""
+"""The admin API over a workspace's sessions: the list holds workspaces with
+their sessions, every per-session route requires ``?session=``, and End all
+ends them every one (WS-74, WS-81, UI-79 to UI-83)."""
 
 from __future__ import annotations
 
@@ -13,9 +13,9 @@ from starlette.testclient import TestClient
 
 from kubed.selenium_flow.server import SeleniumMCP
 from kubed.selenium_flow.workspace import sessions
-from kubed.selenium_flow.workspace.store import Workspace
 
 from .conftest import TOKEN
+from .fakes import record_of, seated, shared_of
 
 pytestmark = pytest.mark.unit
 
@@ -60,8 +60,7 @@ def server():
     s.actions.end_browser = ended.append
     s.ended = ended
     store = s.workspaces.store
-    store.set(WS, Workspace(
-        session_id="g1", opened_at=NOW, subs=["tester"],
+    seated(store, WS, session_id="g1", opened_at=NOW,
         settings={"capture": True, "browser": "firefox"},
         history=[visit(B_SITE, "tester", NOW - 5), visit(A_SITE, "default", NOW - 10)],
         site_data={
@@ -71,14 +70,13 @@ def server():
             ],
             "origins": {}, "session": {}, "saved_at": NOW,
         },
-    ))
-    store.set(TESTER, Workspace(
-        session_id="g2", opened_at=NOW, label="tester", site_data=TESTER_DATA,
+    )
+    seated(store, WS, "tester", session_id="g2", opened_at=NOW, site_data=TESTER_DATA,
         settings={"capture": True, "browser": "chrome"},
-    ))
-    # A workspace that exists only because a sub-session was opened in it.
-    store.set("fresh", Workspace(subs=["only"]))
-    store.set(sessions.key_of("fresh", "only"), Workspace(label="only"))
+    )
+    # A workspace that exists only because a session other than `default` was
+    # opened in it: that session heads its list.
+    seated(store, "fresh", "only")
     return s
 
 
@@ -98,25 +96,44 @@ def test_admin_lists_sub_sessions_under_their_workspace(client):
         for entry in row["sessions"]:
             del entry["site_data_rev"]
     assert listed[WS]["sessions"] == [
-        {"name": "default", "label": "default", "default": True, "live": True,
-         "browser": "firefox"},
-        {"name": "tester", "label": "tester", "default": False, "live": True,
-         "browser": "chrome"},
+        {"name": "default", "main": True, "live": True, "browser": "firefox",
+         "last_used": int(NOW)},
+        {"name": "tester", "main": False, "live": True, "browser": "chrome",
+         "last_used": int(NOW)},
     ]
-    # Only because a sub was opened: no browser, no owner, still listed cleanly.
+    # Only because `only` was opened: no browser, never used, still listed
+    # cleanly, and `only` heads it (WS-81).
     assert listed["fresh"]["sessions"] == [
-        {"name": "default", "label": "default", "default": True, "live": False,
-         "browser": "chrome"},
-        {"name": "only", "label": "only", "default": False, "live": False,
-         "browser": "chrome"},
+        {"name": "only", "main": True, "live": False, "browser": "chrome",
+         "last_used": None},
     ]
+
+
+def test_an_admin_session_entry_has_no_label_or_default(client):
+    for row in rows(client).values():
+        for entry in row["sessions"]:
+            assert set(entry) == {
+                "name", "main", "live", "browser", "last_used", "site_data_rev"}
+
+
+def test_main_follows_the_head_not_the_name(server, client):
+    """After a head move (WS-86), `default` is a session like any other."""
+    store = server.workspaces.store
+    store.update(WS, lambda r: replace(r, sessions=["tester", "default"]))
+    assert [(s["name"], s["main"]) for s in rows(client)[WS]["sessions"]] == [
+        ("tester", True), ("default", False)]
+    base = f"/admin/workspaces/{WS}/session"
+    own = client.get(base, params={"session": "default"}).json()
+    assert (own["session"], own["main"], own["session_id"]) == ("default", False, "g1")
+    head = client.get(base, params={"session": "tester"}).json()
+    assert (head["session"], head["main"], head["session_id"]) == ("tester", True, "g2")
 
 
 def test_the_admin_list_prunes_a_dead_sub_session_name(server, client):
     store = server.workspaces.store
-    store.update(WS, lambda r: replace(r, subs=["gone", *r.subs]))
+    store.update(WS, lambda r: replace(r, sessions=["default", "gone", "tester"]))
     assert [s["name"] for s in rows(client)[WS]["sessions"]] == ["default", "tester"]
-    assert store.get(WS).subs == ["tester"]
+    assert shared_of(store, WS).sessions == ["default", "tester"]
 
 
 def test_each_session_has_its_own_site_data_rev(server, client):
@@ -135,22 +152,24 @@ def test_each_session_has_its_own_site_data_rev(server, client):
 
 def test_admin_session_routes_take_session(server, client):
     base = f"/admin/workspaces/{WS}"
-    # The Session row of the picked session.
-    default = client.get(f"{base}/session").json()
+    # The Session row of the picked session, named every time.
+    default = client.get(f"{base}/session", params={"session": "default"}).json()
     assert (default["session"], default["session_id"], default["browser"]) == (
         "default", "g1", "firefox")
     there = client.get(f"{base}/session", params={"session": "tester"}).json()
-    assert (there["session"], there["session_id"], there["browser"], there["label"]) == (
-        "tester", "g2", "chrome", "tester")
+    assert (there["session"], there["session_id"], there["browser"], there["main"]) == (
+        "tester", "g2", "chrome", False)
+    assert there["last_used"] == int(NOW)
+    assert "label" not in there and "default" not in there
     # Capture is the picked session's.
     for route in ("console", "network"):
         assert client.get(f"{base}/{route}", params={"session": "tester"}).status_code == 200
     seen = []
     real = server.workspaces.captured
     server.workspaces.captured = lambda key, kind, **q: seen.append(key) or real(key, kind, **q)
-    client.get(f"{base}/console")
+    client.get(f"{base}/console", params={"session": "default"})
     client.get(f"{base}/console", params={"session": "tester"})
-    assert seen == [WS, TESTER]
+    assert seen == [f"{WS}/default", TESTER]
     # An unknown name is a 404, a reserved or malformed one a 400, on every route.
     for method, route in (
         ("get", "session"), ("get", "console"), ("get", "network"),
@@ -165,12 +184,50 @@ def test_admin_session_routes_take_session(server, client):
         assert call(f"{base}/{route}", params={"session": "a b!"}).status_code == 400, route
 
 
+PER_SESSION = (
+    ("get", "session"), ("delete", "session"),
+    ("get", "console"), ("get", "network"), ("get", "network/r1"),
+    ("post", "network/r1/body"), ("get", "live"), ("post", "live/paste"),
+    ("get", "site-data"), ("delete", "site-data"), ("delete", "site-data/a.example.test"),
+    ("get", "files/downloads"), ("delete", "files/downloads"),
+    ("post", "files/downloads/d.pdf/keep"),
+)
+
+
+@pytest.mark.parametrize(("method", "route"), PER_SESSION)
+def test_a_per_session_route_with_no_session_is_a_400(server, client, method, route):
+    """Main is never a route: an absent ``?session=`` is refused, never read
+    as the head, and nothing is done."""
+    before = (hosts(client, "default"), hosts(client, "tester"))
+    got = getattr(client, method)(f"/admin/workspaces/{WS}/{route}")
+    assert got.status_code == 400, (route, got.text)
+    assert "?session=" in got.json()["error"]
+    assert server.ended == []
+    assert (hosts(client, "default"), hosts(client, "tester")) == before
+
+
+def test_the_tail_with_no_session_is_a_400(client):
+    assert client.get(f"/admin/workspaces/{WS}/tail", params={"kind": "console"}).status_code == 400
+
+
+def test_workspace_routes_take_no_session(client):
+    base = f"/admin/workspaces/{WS}"
+    # Flows and config are off on this server (no data dir), and say so; none
+    # asks for a session.
+    for route in ("files", "flows", "history", "config"):
+        assert client.get(f"{base}/{route}").status_code != 400, route
+    # The workspace's files list no session's downloads: each is its own route's.
+    listed = client.get(f"{base}/files").json()
+    assert "downloads" not in listed and "browser" not in listed
+    assert client.get("/admin/workspaces").status_code == 200
+
+
 def test_ending_one_session_leaves_the_others(server, client):
     done = client.delete(f"/admin/workspaces/{WS}/session", params={"session": "tester"})
     assert done.json() == {"success": True, "key": WS, "session_id": "g2"}
     assert server.ended == ["g2"]
     store = server.workspaces.store
-    assert store.get(TESTER).attached is False and store.get(WS).attached is True
+    assert record_of(store, WS, "tester").attached is False and record_of(store, WS).attached is True
 
 
 def test_end_all_ends_every_sessions_browser(server, client):
@@ -179,8 +236,8 @@ def test_end_all_ends_every_sessions_browser(server, client):
     assert sorted(server.ended) == ["g1", "g2"]
     store = server.workspaces.store
     # Every record is kept, detached.
-    assert store.get(WS).attached is False and store.get(TESTER).attached is False
-    assert store.get(WS).subs == ["tester"]
+    assert record_of(store, WS).attached is False and record_of(store, WS, "tester").attached is False
+    assert shared_of(store, WS).sessions == ["default", "tester"]
     # Nothing left to end answers 0, and a second press ends nothing.
     assert client.post(f"/admin/workspaces/{WS}/end-all").json()["ended"] == 0
     assert client.post("/admin/workspaces/fresh/end-all").json()["ended"] == 0
@@ -197,7 +254,8 @@ def test_an_admin_link_to_a_sub_sessions_live_view_is_scoped_to_it(client):
     stranger = f"{parts.path}?exp={query['exp']}&sig={query['sig']}&kind=console"
     anon = TestClient(client.app)
     assert anon.get(stranger, params={"session": "other"}).status_code in (401, 403, 404)
-    assert anon.get(stranger).status_code in (401, 403)
+    # With none named it is refused before it is read: it opens nothing.
+    assert anon.get(stranger).status_code in (400, 401, 403)
 
 
 def test_the_history_rows_carry_their_session(client):
@@ -235,7 +293,7 @@ def test_a_host_both_sessions_visited_is_a_history_row_each(server, client):
 
 def test_site_data_orders_and_counts_by_the_picked_sessions_history(client):
     base = f"/admin/workspaces/{WS}/site-data"
-    default = client.get(base).json()
+    default = client.get(base, params={"session": "default"}).json()
     tester = client.get(base, params={"session": "tester"}).json()
     assert [s["site"] for s in default["sites"]] == ["a.example.test", "b.example.test"]
     # The sub's snapshot is its own record's, not the default's.
@@ -249,9 +307,10 @@ def test_site_data_orders_and_counts_by_the_picked_sessions_history(client):
 def test_forgetting_a_workspace_forgets_its_sub_sessions(server):
     server.workspaces.forget(WS)
     store = server.workspaces.store
-    assert store.get(WS) is None and store.get(TESTER) is None
-    assert store.sub_records(WS) == {}
-    assert store.get("fresh") is not None
+    assert record_of(store, WS) is None and record_of(store, WS, "tester") is None
+    assert store.sessions_of(WS) == {}
+    assert shared_of(store, WS) is None
+    assert record_of(store, "fresh", "only") is not None
 
 
 def test_admin_logs_never_name_a_sub_session(server, client, caplog):
@@ -266,9 +325,9 @@ def test_admin_logs_never_name_a_sub_session(server, client, caplog):
     assert "tester" not in ours and "typo" not in ours
 
 
-def hosts(client, session=None):
-    params = {"session": session} if session else {}
-    body = client.get(f"/admin/workspaces/{WS}/site-data", params=params).json()
+def hosts(client, session="default"):
+    body = client.get(
+        f"/admin/workspaces/{WS}/site-data", params={"session": session}).json()
     return sorted(s["site"] for s in body["sites"])
 
 
@@ -281,7 +340,7 @@ def test_clearing_and_forgetting_site_data_are_one_sessions(client):
     assert client.delete(f"{base}/a.example.test", params={"session": "tester"}).status_code == 404
     assert hosts(client) == both
     # Clear in the default leaves tester's.
-    assert client.delete(base).json()["cleared"] == both
+    assert client.delete(base, params={"session": "default"}).json()["cleared"] == both
     assert hosts(client) == []
     # A name with no session, or that cannot be one, is refused.
     for method, params, code in (

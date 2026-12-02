@@ -20,13 +20,22 @@ vi.mock('../lib/Lightbox.svelte', { spy: true })
 vi.mock('../lib/FileGrid.svelte', { spy: true })
 
 const shot = (name: string) => ({ name, size: 1, url: '/s/' + name, image: true })
-const row = { key: 'k', name: 'mine', live: true, attached: true, session_id: 'b1', files_rev: 1, flows_rev: 1, files_count: 3 }
-const FILES = { workspace: row, downloads: [shot('d.png')], screenshots: [shot('a.png'), shot('b.png')], files: [shot('d.png')], browser: true }
+/* The workspace's one session, `sam`, heads its list: every per-session call names it. */
+const SAM = { name: 'sam', main: true, live: true, browser: 'chrome', last_used: 100, site_data_rev: 's1' }
+const row = { key: 'k', name: 'mine', live: true, attached: true, session_id: 'b1', files_rev: 1, flows_rev: 1, files_count: 3, sessions: [SAM] }
+const FILES = { workspace: row, screenshots: [shot('a.png'), shot('b.png')], files: [shot('d.png')] }
+const DOWNLOADS = { key: 'k', session: 'sam', browser: true, downloads: [shot('d.png')] }
+/* `sam`'s own row, as `GET …/session?session=sam` answers it. */
+const SESSION = { ...row, session: 'sam', main: true }
 const FLOWS = { enabled: true, flows: [], rev: 1, workspace: 'k' }
 const api = createApi({ base: '', token: () => 't', onUnauthorized: () => {} })
 
 function setup(routes = {}, props = {}) {
-  const net = fakeFetch({ 'GET /admin/workspaces/k/files': { body: FILES }, 'GET /admin/workspaces/k/flows': { body: FLOWS }, ...routes })
+  const net = fakeFetch({
+    'GET /admin/workspaces/k/files': { body: FILES }, 'GET /admin/workspaces/k/flows': { body: FLOWS },
+    'GET /admin/workspaces/k/files/downloads': { body: DOWNLOADS }, 'GET /admin/workspaces/k/session': { body: SESSION },
+    ...routes,
+  })
   const live = new Live(api, '')
   const r = render(WorkspaceDetail, { key: 'k', tab: 'files', flow: undefined, api, live, root: '', liveScript: '', ...props })
   return { ...r, ...net, live }
@@ -83,7 +92,8 @@ test('a failed load shows the error in all three rows, blanks the counts and dis
   for (const id of ['#downloadsCount', '#screenshotsCount', '#keptCount', '#filesTotal', '#flowsTotal']) {
     expect(container.querySelector(id)).toHaveTextContent('')
   }
-  expect(container.querySelector('#clearDownloads')).toBeDisabled()
+  // No row, so no session to clear for: no Clear downloads to press.
+  expect(container.querySelector('#clearDownloads:not([disabled])')).toBeNull()
   expect(container.querySelector('#clearScreenshots')).toBeDisabled()
   // Nothing about this workspace has answered, so the header stays blank.
   expect(container.querySelector('#detailHeader')).toBeEmptyDOMElement()
@@ -161,7 +171,7 @@ test('← Workspaces goes to the list (R6)', async () => {
 })
 
 test('Clear downloads needs a live browser and this workspace’s files (F3)', async () => {
-  const { container } = setup({ 'GET /admin/workspaces/k/files': { body: { ...FILES, workspace: { ...row, live: false } } } })
+  const { container } = setup({ 'GET /admin/workspaces/k/files': { body: { ...FILES, workspace: { ...row, sessions: [{ ...SAM, live: false }] } } } })
   await vi.waitFor(() => expect(container.querySelector('#downloadsCount')).toHaveTextContent('1'))
   expect(container.querySelector('#clearDownloads')).toBeDisabled()
 })
@@ -183,7 +193,7 @@ test('both clears disarm the moment a files load goes out, before it answers (F3
 
 test('Clear downloads lists every name with its fate, and clears (F3)', async () => {
   const { container, calls } = setup({
-    'GET /admin/workspaces/k/files': { body: { ...FILES, downloads: [shot('d.png'), shot('e.pdf')] } },
+    'GET /admin/workspaces/k/files/downloads': { body: { ...DOWNLOADS, downloads: [shot('d.png'), shot('e.pdf')] } },
     'DELETE /admin/workspaces/k/files/downloads': { body: {} },
   })
   await vi.waitFor(() => expect(container.querySelector('#clearDownloads')).not.toBeDisabled())
@@ -196,13 +206,13 @@ test('Clear downloads lists every name with its fate, and clears (F3)', async ()
   expect(sheet.querySelector('.fate.stays')).toHaveTextContent('— copy in Files stays')
   expect(within(sheet).getByText('Clear 2 files')).toHaveClass('danger')
   await fireEvent.click(within(sheet).getByText('Clear 2 files'))
-  await vi.waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.path === '/admin/workspaces/k/files/downloads')).toBe(true))
+  await vi.waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.path === '/admin/workspaces/k/files/downloads' && c.search === '?session=sam')).toBe(true))
   await vi.waitFor(() => expect(calls.filter((c) => c.path === '/admin/workspaces/k/files')).toHaveLength(2))
   await vi.waitFor(() => expect(container.ownerDocument.querySelector('.modal')).toBeNull())
 })
 
 test('Clear downloads with nothing downloaded says so, and reads Clear (F3)', async () => {
-  const { container } = setup({ 'GET /admin/workspaces/k/files': { body: { ...FILES, downloads: [] } } })
+  const { container } = setup({ 'GET /admin/workspaces/k/files/downloads': { body: { ...DOWNLOADS, downloads: [] } } })
   await vi.waitFor(() => expect(container.querySelector('#clearDownloads')).not.toBeDisabled())
   await fireEvent.click(container.querySelector('#clearDownloads')!)
   const sheet = container.ownerDocument.querySelector('.modal') as HTMLElement
@@ -296,13 +306,15 @@ test('the lightbox Delete on Files asks first, and a cancel is silent (X1, X3)',
   expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
 })
 
-test('End browser asks, deletes, and reloads; disabled when not attached (D2)', async () => {
+test('End <name> asks, deletes the named session, and reloads; absent until a session is picked (D2, UI-82)', async () => {
   vi.stubGlobal('confirm', vi.fn(() => true))
   const { container, calls } = setup({ 'DELETE /admin/workspaces/k/session': { body: {} } })
-  expect(container.querySelector('#endBrowser')).toBeDisabled()
+  expect(container.querySelector('#endBrowser')).toBeNull()
   await vi.waitFor(() => expect(container.querySelector('#endBrowser')).not.toBeDisabled())
+  expect(container.querySelector('#endBrowser')).toHaveTextContent('End sam')
   await fireEvent.click(container.querySelector('#endBrowser')!)
-  expect(confirm).toHaveBeenCalledWith('End this browser? The workspace and its context are kept — whatever the browser was holding is lost.')
+  expect(confirm).toHaveBeenCalledWith('End the sam browser? Its session is kept — whatever the browser was holding is lost.')
+  expect(calls.find((c) => c.method === 'DELETE')!.search).toBe('?session=sam')
   await vi.waitFor(() => expect(calls.filter((c) => c.path === '/admin/workspaces/k/files').length).toBe(2))
   await vi.waitFor(() => expect(calls.filter((c) => c.path === '/admin/workspaces/k/flows').length).toBe(2))
 })
@@ -316,7 +328,7 @@ test('End browser: a refusal alerts, a no at the confirm sends nothing, and it i
   vi.stubGlobal('confirm', vi.fn(() => true))
   await fireEvent.click(container.querySelector('#endBrowser')!)
   await vi.waitFor(() => expect(alert).toHaveBeenCalledWith('Could not end the browser: grid down'))
-  const off = setup({ 'GET /admin/workspaces/k/files': { body: { ...FILES, workspace: { ...row, attached: false, live: false } } } })
+  const off = setup({ 'GET /admin/workspaces/k/session': { body: { ...SESSION, attached: false, live: false } } })
   await vi.waitFor(() => expect(off.container.querySelector('#downloadsCount')).toHaveTextContent('1'))
   expect(off.container.querySelector('#endBrowser')).toBeDisabled()
 })
@@ -356,13 +368,13 @@ test('a browser change closes the Downloads lightbox and its confirm (F8)', asyn
   await vi.waitFor(() => expect(container.querySelector('#downloads a.thumb')).not.toBeNull())
   await fireEvent.click(container.querySelector('#downloads a.thumb')!)
   expect(container.ownerDocument.querySelector('.lightbox')).not.toBeNull()
-  live.data = { workspaces: [{ ...row, session_id: 'b2' }] }
+  live.data = { workspaces: [{ ...row, sessions: [{ ...SAM, browser: 'edge' }] }] }
   await vi.waitFor(() => expect(container.ownerDocument.querySelector('.lightbox')).toBeNull())
 
   await vi.waitFor(() => expect(container.querySelector('#clearDownloads')).not.toBeDisabled())
   await fireEvent.click(container.querySelector('#clearDownloads')!)
   expect(container.ownerDocument.querySelector('.modal')).not.toBeNull()
-  live.data = { workspaces: [{ ...row, session_id: 'b3' }] }
+  live.data = { workspaces: [{ ...row, sessions: [{ ...SAM, browser: 'firefox' }] }] }
   await vi.waitFor(() => expect(container.ownerDocument.querySelector('.modal')).toBeNull())
 })
 
@@ -386,7 +398,7 @@ test('a confirm that lands after its box was dropped does not close the box that
   await fireEvent.click(within(document.querySelector('.modal') as HTMLElement).getByText('Clear 1 file'))
   await vi.waitFor(() => expect(calls.some((c) => c.method === 'DELETE')).toBe(true))
   // The browser changes while the clear is out: its Downloads-scoped box goes.
-  live.data = { workspaces: [{ ...row, session_id: 'b2' }] }
+  live.data = { workspaces: [{ ...row, sessions: [{ ...SAM, browser: 'firefox' }] }] }
   await vi.waitFor(() => expect(document.querySelector('.modal')).toBeNull())
   await vi.waitFor(() => expect(container.querySelector('#clearScreenshots')).not.toBeDisabled())
   await fireEvent.click(container.querySelector('#clearScreenshots')!)
@@ -677,8 +689,8 @@ test('Keep on a recording tile posts to the recordings folder (R4)', async () =>
 })
 
 test('with capture off the tabs are muted and say how to turn it on', async () => {
-  const off = { ...row, capture: false }
-  const { container } = setup({ 'GET /admin/workspaces/k/files': { body: { ...FILES, workspace: off } } }, { tab: 'console' })
+  const off = { ...SESSION, capture: false }
+  const { container } = setup({ 'GET /admin/workspaces/k/session': { body: off } }, { tab: 'console' })
   await vi.waitFor(() => expect(container.querySelector('#detailHeader')).toHaveTextContent('mine'))
   const tab = screen.getByRole('tab', { name: /Console/ })
   expect(tab).toHaveAttribute('aria-disabled', 'true')
@@ -687,14 +699,14 @@ test('with capture off the tabs are muted and say how to turn it on', async () =
 })
 
 test('with capture on the tabs count what was captured', async () => {
-  const on = { ...row, capture: true, capturing: true, captured: { console: 5, network: 24, errors: 0, failed_requests: 0 } }
-  const { container } = setup({ 'GET /admin/workspaces/k/files': { body: { ...FILES, workspace: on } } })
+  const on = { ...SESSION, capture: true, capturing: true, captured: { console: 5, network: 24, errors: 0, failed_requests: 0 } }
+  const { container } = setup({ 'GET /admin/workspaces/k/session': { body: on } })
   await vi.waitFor(() => expect(container.querySelector('#consoleTotal')).toHaveTextContent('5'))
   expect(container.querySelector('#networkTotal')).toHaveTextContent('24')
   expect(screen.getByRole('tab', { name: /Network/ })).not.toHaveAttribute('aria-disabled', 'true')
 })
 
-const liveRow = { ...row, ran: { version: '4', node: 'n', live_view: true } }
+const liveRow = { ...SESSION, ran: { version: '4', node: 'n', live_view: true } }
 const viewer = async () => ({ RFB: FakeRfb as never })
 
 test('Live is the second tab, and greyed with its reason for an idle row and for a Grid with no VNC', async () => {
@@ -712,33 +724,36 @@ afterEach(() => vi.unstubAllGlobals())
 
 test('a row whose Grid reported no live view greys the tab', async () => {
   const novnc = { ...liveRow, ran: { version: '4', node: 'n', live_view: false } }
-  const { container } = setup({ 'GET /admin/workspaces/k/files': { body: { ...FILES, workspace: novnc } } }, { liveScript: '', viewer })
+  const { container } = setup({ 'GET /admin/workspaces/k/session': { body: novnc } }, { liveScript: '', viewer })
   await vi.waitFor(() => expect(container.querySelector('#tabLive')).toHaveAttribute('title', 'no live view · this Grid has no VNC'))
   expect(container.querySelector('#tabLive')).toHaveAttribute('aria-disabled', 'true')
 })
 
 test('a deep link shows Loading… until the row arrives, not a reason', async () => {
   const gate = deferred<{ body: unknown }>()
-  const { container } = setup({ 'GET /admin/workspaces/k/files': () => gate.promise }, { tab: 'live', liveScript: '', viewer })
+  const { container } = setup({ 'GET /admin/workspaces/k/session': () => gate.promise }, { tab: 'live', liveScript: '', viewer, session: 'sam' })
   expect(container.querySelector('#paneLive')).toHaveTextContent('Loading…')
   expect(container.querySelector('#paneLive')).not.toHaveTextContent('no live view')
-  gate.resolve({ body: FILES })
+  gate.resolve({ body: SESSION })
   await vi.waitFor(() => expect(container.querySelector('#paneLive')).toHaveTextContent('no live view · this Grid has no VNC'))
 })
 
 test('an idle row says there is no browser', async () => {
-  const idle = { ...row, live: false, attached: false }
-  const { container } = setup({ 'GET /admin/workspaces/k/files': { body: { ...FILES, workspace: idle } } }, { liveScript: '', viewer })
+  const idle = { ...SESSION, live: false, attached: false }
+  const { container } = setup({ 'GET /admin/workspaces/k/session': { body: idle } }, { liveScript: '', viewer })
   await vi.waitFor(() => expect(container.querySelector('#tabLive')).toHaveAttribute('title', 'no live view · no browser'))
 })
 
 test('leaving the Live tab closes the socket', async () => {
   FakeSocket.all = []
   vi.stubGlobal('WebSocket', FakeSocket)
-  const files = { 'GET /admin/workspaces/k/files': { body: { ...FILES, workspace: liveRow } }, 'GET /admin/workspaces/k/live': { body: { ...MINT } } }
-  fakeFetch({ 'GET /admin/workspaces/k/flows': { body: FLOWS }, ...files })
+  const { calls } = fakeFetch({
+    'GET /admin/workspaces/k/flows': { body: FLOWS }, 'GET /admin/workspaces/k/files': { body: FILES },
+    'GET /admin/workspaces/k/session': { body: liveRow }, 'GET /admin/workspaces/k/live': { body: { ...MINT } },
+  })
   const r = render(WorkspaceDetail, { key: 'k', tab: 'live', flow: undefined, api, live: new Live(api, ''), root: '', liveScript: '', viewer })
   await vi.waitFor(() => expect(FakeSocket.all).toHaveLength(1))
+  expect(calls.find((c) => c.path === '/admin/workspaces/k/live')!.search).toBe('?session=sam')
   const tab = r.container.querySelector('#tabLive')!
   expect(tab).not.toHaveAttribute('aria-disabled', 'true')
   await r.rerender({ tab: 'files' })

@@ -28,7 +28,7 @@ const fact = (c: HTMLElement, id: string, k: string) =>
   [...(card(c, id)?.querySelectorAll('.fact') ?? [])].find((f) => f.querySelector('.k')?.textContent === k)?.querySelector('.v')?.textContent
 
 test('a live workspace: what was asked, and what the Grid gave', () => {
-  const { container } = render(SessionPane, { row: LIVE, hidden: false })
+  const { container } = render(SessionPane, { name: 'sam', row: LIVE, hidden: false })
   expect(fact(container, 'workspaceCard', 'browser')).toBe('firefox · 142')
   expect(fact(container, 'workspaceCard', 'window')).toBe('1280×900')
   expect(fact(container, 'workspaceCard', 'record')).toBe('on')
@@ -42,22 +42,22 @@ test('a live workspace: what was asked, and what the Grid gave', () => {
 })
 
 test('no version asked reads as latest, and so does latest', () => {
-  const none = render(SessionPane, { row: { ...LIVE, browser: 'chrome', asked_version: null }, hidden: false })
+  const none = render(SessionPane, { name: 'sam', row: { ...LIVE, browser: 'chrome', asked_version: null }, hidden: false })
   expect(fact(none.container, 'workspaceCard', 'browser')).toBe('chrome · latest')
   none.unmount()
-  const latest = render(SessionPane, { row: { ...LIVE, browser: undefined, asked_version: 'latest' }, hidden: false })
+  const latest = render(SessionPane, { name: 'sam', row: { ...LIVE, browser: undefined, asked_version: 'latest' }, hidden: false })
   expect(fact(latest.container, 'workspaceCard', 'browser')).toBe('chrome · latest')
 })
 
 test('LIVE VIEW says no when the Grid has none', () => {
-  const { container } = render(SessionPane, { row: { ...LIVE, ran: { version: '1', node: 'n', live_view: false } }, hidden: false })
+  const { container } = render(SessionPane, { name: 'sam', row: { ...LIVE, ran: { version: '1', node: 'n', live_view: false } }, hidden: false })
   expect(fact(container, 'gridCard', 'live view')).toBe('no')
 })
 
 test('an idle workspace: no RECORD or CAPTURE row, and ENDED by the admin in place of LIVE VIEW', () => {
   const at = 1_790_000_100
   const row = { ...LIVE, live: false, attached: false, session_id: null, ended: { at, by: 'admin' as const } }
-  const { container } = render(SessionPane, { row, hidden: false })
+  const { container } = render(SessionPane, { name: 'sam', row, hidden: false })
   expect(fact(container, 'workspaceCard', 'record')).toBeUndefined()
   expect(fact(container, 'workspaceCard', 'capture')).toBeUndefined()
   expect(fact(container, 'workspaceCard', 'browser')).toBe('firefox · 142')
@@ -68,32 +68,38 @@ test('an idle workspace: no RECORD or CAPTURE row, and ENDED by the admin in pla
 
 test('ended by the caller', () => {
   const row = { ...LIVE, live: false, attached: false, ended: { at: 1, by: 'caller' as const } }
-  const { container } = render(SessionPane, { row, hidden: false })
+  const { container } = render(SessionPane, { name: 'sam', row, hidden: false })
   expect(fact(container, 'gridCard', 'ended')).toMatch(/ · ended by the caller$/)
 })
 
 test('a browser the Grid no longer lists reads as reaped, or gone with no timeout known', () => {
-  const reaped = render(SessionPane, { row: { ...LIVE, live: false, attached: true }, hidden: false })
+  const reaped = render(SessionPane, { name: 'sam', row: { ...LIVE, live: false, attached: true }, hidden: false })
   expect(fact(reaped.container, 'gridCard', 'ended')).toBe('reaped after 300 s idle')
   reaped.unmount()
-  const gone = render(SessionPane, { row: { ...LIVE, live: false, attached: true, grid_timeout: null }, hidden: false })
+  const gone = render(SessionPane, { name: 'sam', row: { ...LIVE, live: false, attached: true, grid_timeout: null }, hidden: false })
   expect(fact(gone.container, 'gridCard', 'ended')).toBe('gone from the Grid')
 })
 
 test('the GRID SESSION card is not shown when no browser was ever opened', () => {
-  const { container } = render(SessionPane, { row: { key: 'k', name: 'mine', live: false }, hidden: false })
+  const { container } = render(SessionPane, { name: 'sam', row: { key: 'k', name: 'mine', live: false }, hidden: false })
   expect(card(container, 'gridCard')).toBeNull()
   expect(fact(container, 'workspaceCard', 'browser')).toBe('chrome · latest')
 })
 
-test('an unnamed workspace says its key and who holds it', () => {
-  const { container } = render(SessionPane, { row: { key: 'stdio', owner: 'stdio' }, hidden: false })
-  expect(fact(container, 'workspaceCard', 'key')).toBe('stdio')
-  expect(fact(container, 'workspaceCard', 'held by')).toBe('stdio')
+test('the heading names the picked session, with a main pill only on the head (UI-81)', () => {
+  const head = render(SessionPane, { name: 'sam', main: true, row: { key: 'stdio', owner: 'stdio' }, hidden: false })
+  const label = () => head.container.querySelector('#workspaceCard > .label')!
+  expect(label()).toHaveTextContent('session · sam main')
+  expect(label().querySelector('.pill')).toHaveTextContent('main')
+  expect(fact(head.container, 'workspaceCard', 'key')).toBeUndefined()
+  head.unmount()
+  const other = render(SessionPane, { name: 'tester', row: { key: 'stdio' }, hidden: false })
+  expect(other.container.querySelector('#workspaceCard > .label')).toHaveTextContent(/^session · tester$/)
+  expect(other.container.querySelector('#workspaceCard .pill')).toBeNull()
 })
 
 test('Capabilities starts collapsed, counts the rows, and opens on a click', async () => {
-  const { container } = render(SessionPane, { row: LIVE, hidden: false })
+  const { container } = render(SessionPane, { name: 'sam', row: LIVE, hidden: false })
   const section = container.querySelector('#capabilitiesSection')!
   expect(section.querySelector('#capabilitiesCount')).toHaveTextContent('7')
   expect(section.querySelector('button.title')).toHaveAttribute('aria-expanded', 'false')
@@ -103,7 +109,7 @@ test('Capabilities starts collapsed, counts the rows, and opens on a click', asy
 })
 
 test('a row is key, value and a pill per source; a vendor block is summarised', async () => {
-  const { container } = render(SessionPane, { row: LIVE, hidden: false })
+  const { container } = render(SessionPane, { name: 'sam', row: LIVE, hidden: false })
   await fireEvent.click(container.querySelector('#capabilitiesSection button.title')!)
   const rows = [...container.querySelectorAll('.cap')]
   const of = (key: string) => rows.find((r) => r.querySelector('.ck')?.textContent === key)!
@@ -120,14 +126,14 @@ test('a row is key, value and a pill per source; a vendor block is summarised', 
 
 test('a row with no sent, ran or ended draws without error', () => {
   // Review Focus 5: a workspace record from before this change.
-  const { container } = render(SessionPane, { row: { key: 'k', name: 'old', live: false, attached: false, started: 5 }, hidden: false })
+  const { container } = render(SessionPane, { name: 'sam', row: { key: 'k', name: 'old', live: false, attached: false, started: 5 }, hidden: false })
   expect(card(container, 'gridCard')).not.toBeNull()
   expect(container.querySelector('#capabilitiesCount')).toHaveTextContent('0')
   expect(screen.queryByText('undefined')).toBeNull()
 })
 
 test('hidden hides the pane', () => {
-  const { container } = render(SessionPane, { row: LIVE, hidden: true })
+  const { container } = render(SessionPane, { name: 'sam', row: LIVE, hidden: true })
   expect(container.querySelector('#paneSession')).toHaveAttribute('hidden')
 })
 
@@ -136,7 +142,7 @@ const pillsOf = (c: HTMLElement, k: string) =>
 
 test('each WORKSPACE row carries its sources as pills', () => {
   const row = { ...LIVE, set_by: { browser: 'config', version: 'caller', width: 'client', height: 'client' } } as WorkspaceRow
-  const { container } = render(SessionPane, { row, hidden: false })
+  const { container } = render(SessionPane, { name: 'sam', row, hidden: false })
   const b = pillsOf(container, 'browser')
   expect(b.map((p) => p.textContent)).toEqual(['config', 'caller'])
   expect(b[0]).toHaveClass('config')
@@ -145,40 +151,40 @@ test('each WORKSPACE row carries its sources as pills', () => {
 })
 
 test('a setting nobody set has no pill', () => {
-  const { container } = render(SessionPane, { row: { ...LIVE, set_by: {} }, hidden: false })
+  const { container } = render(SessionPane, { name: 'sam', row: { ...LIVE, set_by: {} }, hidden: false })
   expect(card(container, 'workspaceCard')!.querySelector('.pill.src')).toBeNull()
 })
 
 test('INSECURE shows only when on, idle too', () => {
-  const on = render(SessionPane, { row: { ...LIVE, live: false, attached: false, insecure: true, set_by: { insecure: 'caller' } }, hidden: false })
+  const on = render(SessionPane, { name: 'sam', row: { ...LIVE, live: false, attached: false, insecure: true, set_by: { insecure: 'caller' } }, hidden: false })
   expect(fact(on.container, 'workspaceCard', 'insecure')).toBe('on')
   expect(pillsOf(on.container, 'insecure').map((p) => p.textContent)).toEqual(['caller'])
   on.unmount()
-  const off = render(SessionPane, { row: { ...LIVE, insecure: false }, hidden: false })
+  const off = render(SessionPane, { name: 'sam', row: { ...LIVE, insecure: false }, hidden: false })
   expect(fact(off.container, 'workspaceCard', 'insecure')).toBeUndefined()
 })
 
 test('HEADLESS shows only when on, idle too, with its source', () => {
-  const on = render(SessionPane, { row: { ...LIVE, live: false, attached: false, headless: true, set_by: { headless: 'caller' } }, hidden: false })
+  const on = render(SessionPane, { name: 'sam', row: { ...LIVE, live: false, attached: false, headless: true, set_by: { headless: 'caller' } }, hidden: false })
   expect(fact(on.container, 'workspaceCard', 'headless')).toBe('on')
   expect(pillsOf(on.container, 'headless').map((p) => p.textContent)).toEqual(['caller'])
   on.unmount()
-  const off = render(SessionPane, { row: { ...LIVE, headless: false }, hidden: false })
+  const off = render(SessionPane, { name: 'sam', row: { ...LIVE, headless: false }, hidden: false })
   expect(fact(off.container, 'workspaceCard', 'headless')).toBeUndefined()
 })
 
 test('CAPTURE reads off', () => {
-  const { container } = render(SessionPane, { row: { ...LIVE, capture: false, capturing: false }, hidden: false })
+  const { container } = render(SessionPane, { name: 'sam', row: { ...LIVE, capture: false, capturing: false }, hidden: false })
   expect(fact(container, 'workspaceCard', 'capture')).toBe('off')
 })
 
 test('WINDOW reads with ×', () => {
-  const { container } = render(SessionPane, { row: LIVE, hidden: false })
+  const { container } = render(SessionPane, { name: 'sam', row: LIVE, hidden: false })
   expect(fact(container, 'workspaceCard', 'window')).toBe('1280×900')
 })
 
 test('a row the Grid did not list is neither reaped nor idle', () => {
-  const { container } = render(SessionPane, { row: { ...LIVE, live: false, grid_listed: false, capturing: false }, hidden: false })
+  const { container } = render(SessionPane, { name: 'sam', row: { ...LIVE, live: false, grid_listed: false, capturing: false }, hidden: false })
   expect(fact(container, 'gridCard', 'ended')).toBeUndefined()
   expect(fact(container, 'gridCard', 'live view')).toBeUndefined()
   expect(fact(container, 'gridCard', 'grid')).toBe('not answering')
@@ -189,13 +195,13 @@ test('a row the Grid did not list is neither reaped nor idle', () => {
 
 test('the Capabilities fold is kept per workspace', async () => {
   const open = (c: HTMLElement) => c.querySelector('#capabilitiesSection button.title')!.getAttribute('aria-expanded')
-  const a = render(SessionPane, { row: { ...LIVE, key: 'a' }, hidden: false })
+  const a = render(SessionPane, { name: 'sam', row: { ...LIVE, key: 'a' }, hidden: false })
   await fireEvent.click(a.container.querySelector('#capabilitiesSection button.title')!)
   expect(open(a.container)).toBe('true')
   a.unmount()
-  const b = render(SessionPane, { row: { ...LIVE, key: 'b' }, hidden: false })
+  const b = render(SessionPane, { name: 'sam', row: { ...LIVE, key: 'b' }, hidden: false })
   expect(open(b.container)).toBe('false')
   b.unmount()
-  const again = render(SessionPane, { row: { ...LIVE, key: 'a' }, hidden: false })
+  const again = render(SessionPane, { name: 'sam', row: { ...LIVE, key: 'a' }, hidden: false })
   expect(open(again.container)).toBe('true')
 })

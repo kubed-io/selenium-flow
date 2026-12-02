@@ -33,8 +33,9 @@ from kubed.selenium_flow.secrets import (
 from kubed.selenium_flow.workspace.calls import Calls
 from kubed.selenium_flow.workspace.origins import Origins
 from kubed.selenium_flow.workspace.scrub import Scrubber
+from kubed.selenium_flow.workspace.store import Session
 
-from .fakes import untabbed
+from .fakes import record_of, seated, shared_of, untabbed, visits
 
 pytestmark = pytest.mark.unit
 
@@ -972,11 +973,12 @@ def test_port_zero_is_a_port_and_not_the_default(tmp_path):
 
 def recording(touched):
     """A `Workspaces._touch` that notes each page and browser it is handed,
-    and answers as a touch with no reopen's report and nothing to hint."""
+    and answers as a touch with no reopen's report, nothing to hint and no
+    move's notice."""
 
     def touch(name, url, browser=None, **kw):
         touched.append((url, browser))
-        return None, None
+        return None, None, None
 
     return touch
 
@@ -1192,7 +1194,9 @@ async def test_a_bound_write_after_a_silent_reopen_says_what_came_back(
     report = {"restored": ["nc.example.com"], "skipped": [], "uri": "workspace://site-data"}
     monkeypatch.setattr(
         server.workspaces, "_touch",
-        lambda name, url, browser=None, **kw: ({"cause": "lost", "report": report}, None),
+        lambda name, url, browser=None, **kw: (
+            {"cause": "lost", "report": report}, None, None
+        ),
     )
 
     write = await server.mcp.get_tool("write")
@@ -1237,26 +1241,27 @@ def test_a_workspace_in_use_is_kept_alive_even_when_its_page_is_withheld():
     that threw the refresh away. A test on the store would have passed
     throughout.
     """
-    from kubed.selenium_flow.workspace.store import MemoryStore, Workspace
+    from kubed.selenium_flow.workspace.store import MemoryStore
 
-    from .conftest import NAMED, manager
+    from .conftest import NAMED, NAMED_KEY, manager
 
     clock = [1000.0]
     store = MemoryStore(ttl=60, clock=lambda: clock[0])
-    store.set(
-        NAMED, Workspace(session_id="browser-1").visited("https://nc.test/home")
+    seated(
+        store, NAMED, record=Session(session_id="browser-1"), history=visits("https://nc.test/home")
     )
     workspaces = manager(store=store)
 
     clock[0] += 50
     # The page is withheld, the way a bound write withholds it.
-    workspaces.touch(NAMED, None)
+    workspaces.touch(NAMED_KEY, None)
 
     clock[0] += 50  # past the original expiry, inside the slid one
-    kept = store.get(NAMED)
+    assert record_of(store, NAMED) is not None, "the session expired while it was used"
+    kept = shared_of(store, NAMED)
     assert kept is not None, "the workspace expired while it was being used"
     # And the page it already knew survives being touched with nothing.
-    assert kept.url == "https://nc.test/home"
+    assert kept.page("default") == "https://nc.test/home"
 
 
 @pytest.mark.parametrize(

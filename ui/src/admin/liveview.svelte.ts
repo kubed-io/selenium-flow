@@ -9,7 +9,7 @@ export interface LiveMint { url: string; heartbeat: number; grace: number }
 interface LiveOptions {
   api: Api
   key: string
-  /** The session whose browser this is; none reads the default's. */
+  /** The session whose browser this is, named on every call. */
   session?: string
   root: string
   target: HTMLElement

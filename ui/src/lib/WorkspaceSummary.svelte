@@ -1,17 +1,28 @@
 <script lang="ts">
-  import { browserMark } from './format'
+  import type { Snippet } from 'svelte'
   import type { WorkspaceRow } from './types'
 
-  /* The workspace card (UI-64): the workspace only. What a session is doing —
-     its browser, recording, capture, last page — is on its Session tab. */
-  let { data }: { data: WorkspaceRow | null } = $props()
+  /* The workspace's masthead (UI-79): its name, a divider, its session chips
+     (`children`), and `never expires` when it is kept. No browser mark: the
+     browser is a session's, and each chip names its own. */
+  let { data, children }: { data: WorkspaceRow | null; children?: Snippet } = $props()
   const s = $derived(data ?? ({ key: '' } as WorkspaceRow))
 </script>
 
 <div class="card">
-  <div class="row">
-    <span class="bmark" title={s.browser || 'browser'}>{browserMark(s.browser)}</span>
-    <strong class="grow">{s.name || s.owner || 'Workspace'}</strong>
-    {#if s.kept}<span class="small muted">kept · config</span>{/if}
+  <div class="row masthead">
+    <strong>{s.name || s.owner || 'Workspace'}</strong>
+    {#if children}
+      <span class="divider" aria-hidden="true"></span>
+      <div class="grow">{@render children()}</div>
+    {:else}
+      <span class="grow"></span>
+    {/if}
+    {#if s.kept}<span class="small muted">never expires</span>{/if}
   </div>
 </div>
+
+<style>
+  .masthead { flex-wrap: wrap; gap: 12px; }
+  .divider { align-self: stretch; width: 1px; background: var(--line); }
+</style>

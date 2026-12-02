@@ -2,10 +2,14 @@ import { render, screen } from '@testing-library/svelte'
 import { expect, test } from 'vitest'
 import WorkspaceSummary from './WorkspaceSummary.svelte'
 
-test('the card carries the workspace only: its name, whether it is kept, its config (UI-64)', () => {
-  const { container } = render(WorkspaceSummary, { data: { key: 'k', name: 'mine', kept: true, live: true, recording: true, capture: true, capturing: true, url: 'https://a.b/' } })
+test('the masthead: the name, and never expires when kept; no browser mark (UI-79)', () => {
+  const { container } = render(WorkspaceSummary, { data: { key: 'k', name: 'mine', kept: true, browser: 'firefox', live: true, recording: true, capture: true, capturing: true, url: 'https://a.b/' } })
   expect(container.querySelector('strong')).toHaveTextContent('mine')
-  expect(screen.getByText('kept · config')).toBeInTheDocument()
+  expect(screen.getByText('never expires')).toBeInTheDocument()
+  expect(screen.queryByText('kept · config')).toBeNull()
+  expect(container.querySelector('.bmark')).toBeNull()
+  // Without chips there is no divider for them.
+  expect(container.querySelector('.divider')).toBeNull()
 })
 
 test('the workspace card carries no session state', () => {
@@ -21,5 +25,5 @@ test('unnamed shows who holds it', () => {
   r.unmount()
   render(WorkspaceSummary, { data: { key: 'x' } })
   expect(screen.getByText('Workspace')).toBeInTheDocument()
-  expect(screen.queryByText('kept · config')).toBeNull()
+  expect(screen.queryByText('never expires')).toBeNull()
 })

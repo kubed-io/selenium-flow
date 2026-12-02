@@ -38,11 +38,15 @@ const SITE_DATA = {
   ],
   details: { 'the-internet.herokuapp.com': empty('the-internet.herokuapp.com'), 'grafana.example.com': empty('grafana.example.com') },
 }
-const row = { key: 'k', name: 'mine', live: true, attached: true, session_id: 'b1', files_rev: 1, flows_rev: 1, files_count: 0, history_count: 4, history_rev: 'h1' }
+// Its one session is `default`: the entries above, which name none, are its (WS-90).
+const row = { key: 'k', name: 'mine', live: true, attached: true, session_id: 'b1', files_rev: 1, flows_rev: 1, files_count: 0, history_count: 4, history_rev: 'h1',
+  sessions: [{ name: 'default', main: true, live: true, browser: 'chrome', last_used: 1, site_data_rev: 's1' }] }
 
 function setup(routes = {}) {
   const net = fakeFetch({
-    'GET /admin/workspaces/k/files': { body: { workspace: row, downloads: [], screenshots: [], files: [], browser: true } },
+    'GET /admin/workspaces/k/files': { body: { workspace: row, screenshots: [], files: [] } },
+    'GET /admin/workspaces/k/files/downloads': { body: { key: 'k', session: 'default', browser: true, downloads: [] } },
+    'GET /admin/workspaces/k/session': { body: { ...row, session: 'default', main: true } },
     'GET /admin/workspaces/k/flows': { body: { enabled: true, flows: [], rev: 1, workspace: 'k' } },
     'GET /admin/workspaces/k/site-data': { body: SITE_DATA },
     'GET /admin/workspaces/k/history': { body: HISTORY },
@@ -102,7 +106,8 @@ test('the saved pill opens that host in Site data, unfolded', async () => {
   await loaded(container)
   expect(screen.getByRole('button', { name: 'grafana.example.com in Site data: 5 cookies · 12 local' })).toBeInTheDocument()
   await fireEvent.click(visits(container)[1].querySelector('.head .pill')!)
-  expect(location.hash).toBe('#/workspaces/k/site-data/grafana.example.com')
+  // Named like any other session's.
+  expect(location.hash).toBe('#/workspaces/k/site-data/grafana.example.com?session=default')
   await rerender({ tab: 'site-data', site: 'grafana.example.com' })
   const grafana = () => [...container.querySelectorAll('#paneSiteData section.section')]
     .find((s) => s.querySelector('.title')!.textContent!.includes('grafana')) as HTMLElement

@@ -131,6 +131,20 @@ export function until(expiry: number, now = Date.now()): string {
   return Math.round(s / (365 * 86400)) + ' y'
 }
 
+/* How long ago a moment in epoch seconds was, as a chip says it: "4 m", "3 h", "2 d". */
+export function age(at: number, now = Date.now()): string {
+  const s = Math.max(0, now / 1000 - at)
+  if (s < 3600) return Math.max(1, Math.round(s / 60)) + ' m'
+  if (s < 86400) return Math.round(s / 3600) + ' h'
+  return Math.round(s / 86400) + ' d'
+}
+
+/* A session as its chip and its list card line say it: its browser while
+   live, else idle, and its age when it has been used ("firefox · 4 m"). */
+export function sessionFact(s: { live: boolean; browser: string | null; last_used: number | null }, now = Date.now()): string {
+  return [s.live ? s.browser || 'browser' : 'idle', s.last_used ? age(s.last_used, now) : ''].filter(Boolean).join(' · ')
+}
+
 /* A length of time in its largest whole unit: "a day", "36 hours", "90 minutes". */
 export function span(seconds: number): string {
   const units: [number, string][] = [[86400, 'day'], [3600, 'hour'], [60, 'minute']]
@@ -167,9 +181,20 @@ export function captureFact(s: WorkspaceRow): string | null {
 /* A window as a person reads it: 1400×1000, not the 1400x1000 the server keeps. */
 export const windowSize = (w?: string | null): string | null => (w ? w.replace('x', '×') : null)
 
-/* What a workspace list or masthead pill says: a browser the Grid's listing
-   could not confirm is neither open nor idle. */
+/* What the Session tab's pills say about one browser: a browser the Grid's
+   listing could not confirm is neither open nor idle. */
 export function browserState(row: WorkspaceRow): 'open' | 'idle' | 'unknown' {
   if (row.live) return 'open'
   return row.attached && row.grid_listed === false ? 'unknown' : 'idle'
+}
+
+/* A workspace card's state pill (UI-83): how many of its sessions' browsers
+   are open, `idle` with none, `no sessions` with an empty list, and `unknown`
+   when the Grid could not be listed. */
+export function workspaceState(row: WorkspaceRow): string {
+  const sessions = row.sessions ?? []
+  if (!sessions.length) return 'no sessions'
+  if (row.grid_listed === false) return 'unknown'
+  const open = sessions.filter((s) => s.live).length
+  return open ? `${open} open` : 'idle'
 }

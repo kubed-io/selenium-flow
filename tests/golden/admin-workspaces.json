@@ -42,9 +42,9 @@
       "sessions": [
         {
           "browser": "chrome",
-          "default": true,
-          "label": "default",
+          "last_used": 1790799700,
           "live": true,
+          "main": true,
           "name": "default",
           "site_data_rev": "[null, []]"
         }
@@ -97,9 +97,9 @@
       "sessions": [
         {
           "browser": "chrome",
-          "default": true,
-          "label": "default",
+          "last_used": 1790799400,
           "live": true,
+          "main": true,
           "name": "default",
           "site_data_rev": "[null, []]"
         }
@@ -152,9 +152,9 @@
       "sessions": [
         {
           "browser": "chrome",
-          "default": true,
-          "label": "default",
+          "last_used": 1790798200,
           "live": false,
+          "main": true,
           "name": "default",
           "site_data_rev": "[1790799970.0, [\"app.example.com\"]]"
         }
@@ -241,9 +241,9 @@
       "sessions": [
         {
           "browser": "firefox",
-          "default": true,
-          "label": "default",
+          "last_used": 1790792800,
           "live": false,
+          "main": true,
           "name": "default",
           "site_data_rev": "[null, []]"
         }

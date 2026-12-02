@@ -1,28 +1,35 @@
 import type { Api } from './api'
-import { DEFAULT_SESSION, workspacePath } from './api'
+import { workspacePath } from './api'
 import { Latest } from './latest'
-import type { ConfigPayload, FileEntry, FilesData, FilesResponse, FlowDoc, FlowsListing, HistoryPayload, WorkspaceRow, SiteDataPayload, WorkspacesPayload } from '../lib/types'
+import type { ConfigPayload, FileEntry, FilesData, FilesResponse, FlowDoc, FlowsListing, HistoryPayload, SessionInfo, WorkspaceRow, SiteDataPayload, WorkspacesPayload } from '../lib/types'
 
 /* Handed to a workspace that has not answered yet, or whose load failed: the
    clears must never act on a previous workspace's names. */
-export const NO_FILES: FilesData = Object.freeze({ downloads: [], screenshots: [], recordings: [], files: [], browser: false }) as FilesData
+export const NO_FILES: FilesData = Object.freeze({ screenshots: [], recordings: [], files: [] }) as FilesData
 
 /* Not a count: deleting the kept copy of a name that is also a download leaves
    the count alone while the tile changes. The browser id is in it because a
    different browser is a different file store. */
 export const filesStamp = (row: WorkspaceRow) => (row.session_id || '-') + ':' + row.files_rev
 
-const downloadsEmpty = (hasBrowser: boolean) => (hasBrowser ? 'No downloads.' : 'No browser — downloads go with it.')
+/* What an empty Downloads grid says for one session. */
+export const downloadsEmpty = (live: boolean) => (live ? 'No downloads.' : 'No browser — downloads go with it.')
+
+/* Each session's liveness and browser: a change is a different download store. */
+const sessionsStamp = (row: WorkspaceRow) =>
+  (row.sessions ?? []).map((s) => s.name + ':' + (s.live ? 1 : 0) + ':' + (s.browser ?? '')).join(',')
+
+/* What the picked session's own row is reloaded for, from its entry in a push:
+   its browser coming or going, a call made in it, a save of its site data. */
+const entryStamp = (s: SessionInfo | undefined) =>
+  s ? [s.live, s.browser, s.last_used, s.site_data_rev ?? null].join(':') : ''
 
 export interface FilesView {
-  downloads: FileEntry[]
   screenshots: FileEntry[]
   recordings: FileEntry[]
   files: FileEntry[]
-  downloadsEmpty: string
-  /* The pills, set only by a load that answers — as today, a browser change
-     blanks the Downloads grid but leaves its pill until the reload lands. */
-  counts: { downloads: number; screenshots: number; recordings: number; files: number }
+  /* The pills, set only by a load that answers. */
+  counts: { screenshots: number; recordings: number; files: number }
 }
 
 /* One workspace on screen. Created by WorkspaceDetail and disposed with it, so
@@ -53,18 +60,16 @@ export class WorkspaceModel {
   /* The workspace's config; null until its first load answers. */
   config = $state.raw<ConfigPayload | null>(null)
   configError = $state<string | null>(null)
-  /* The session the session tabs show; the default when none is named. */
-  session = $state(DEFAULT_SESSION)
-  /* The picked sub-session's own row (`GET …/session?session=`); null for the default. */
+  /* The session the session tabs show; null while there is none to show. */
+  session = $state<string | null>(null)
+  /* The picked session's own row (`GET …/session?session=`); null until it answers. */
   sessionRow = $state.raw<WorkspaceRow | null>(null)
-  /* Each sub-session's downloads by name; the default's are `files.downloads`. */
-  subDownloads = $state.raw<Record<string, FileEntry[]>>({})
+  /* Each session's downloads by name, each from its own route. */
+  downloads = $state.raw<Record<string, FileEntry[]>>({})
   flowDoc = $state.raw<FlowDoc | null>(null)
   flowDocError = $state<{ name: string; message: string } | null>(null)
 
   #shownFiles: string | null = null
-  #shownBrowser: string | null = null
-  #shownLive: boolean | null = null
   #shownFlows: string | number | null = null
   // undefined until a row is seen, so the first row always loads.
   #shownSiteData: string | null | undefined = undefined
@@ -76,17 +81,19 @@ export class WorkspaceModel {
   #docLoads = new Latest()
   #configLoads = new Latest()
   #sessionLoads = new Latest()
-  #subLoads = new Latest()
+  #downloadLoads = new Latest()
   /* The sessions' liveness and browsers as last loaded for: a change reloads
-     Files, since each session's downloads are its browser's. */
+     Downloads, since each session's are its browser's. */
   #shownSessions: string | null = null
+  /* The picked session's entry as its row was last loaded for. */
+  #shownEntry: string | null = null
   // undefined until a row is seen.
   #shownConfig: string | undefined = undefined
   #disposed = false
   readonly key: string
   #api: Api
 
-  constructor(key: string, api: Api, session: string = DEFAULT_SESSION) {
+  constructor(key: string, api: Api, session: string | null = null) {
     this.key = key
     this.#api = api
     this.row = { key }
@@ -94,8 +101,8 @@ export class WorkspaceModel {
   }
 
   /* The session tabs follow the chips: Site data and the Session row load for
-     the one picked. Files, Flows, History and Config never do. */
-  pick(name: string) {
+     the one picked, by name. Files, Flows, History and Config never do. */
+  pick(name: string | null) {
     if (name === this.session) return
     this.session = name
     this.sessionRow = null
@@ -107,12 +114,13 @@ export class WorkspaceModel {
 
   loadSession(): Promise<void> {
     if (this.#disposed) return Promise.resolve()
-    if (this.session === DEFAULT_SESSION) {
+    const named = this.session
+    if (!named) {
       this.#sessionLoads.abort()
       this.sessionRow = null
       return Promise.resolve()
     }
-    const named = this.session
+    this.#shownEntry = entryStamp(this.row.sessions?.find((s) => s.name === named))
     return this.#sessionLoads.run(
       (signal) => this.#api<WorkspaceRow>(workspacePath(this.key, '/session', named), 'GET', undefined, signal),
       (data) => { this.sessionRow = data },
@@ -120,17 +128,18 @@ export class WorkspaceModel {
     )
   }
 
-  #sessionsStamp = (row: WorkspaceRow) =>
-    (row.sessions ?? []).map((s) => s.name + ':' + (s.live ? 1 : 0) + ':' + (s.browser ?? '')).join(',')
-
-  #loadSubDownloads(): Promise<void> {
-    const names = (this.row.sessions ?? []).filter((s) => !s.default).map((s) => s.name)
+  /* Every session's downloads, each through its own route: a download is its
+     browser's (WS-52). */
+  loadDownloads(): Promise<void> {
+    if (this.#disposed) return Promise.resolve()
+    const names = (this.row.sessions ?? []).map((s) => s.name)
+    this.#shownSessions = sessionsStamp(this.row)
     if (!names.length) {
-      this.#subLoads.abort()
-      this.subDownloads = {}
+      this.#downloadLoads.abort()
+      this.downloads = {}
       return Promise.resolve()
     }
-    return this.#subLoads.run(
+    return this.#downloadLoads.run(
       async (signal) => {
         const out: Record<string, FileEntry[]> = {}
         await Promise.all(names.map(async (n) => {
@@ -144,7 +153,7 @@ export class WorkspaceModel {
         }))
         return out
       },
-      (v) => { this.subDownloads = v },
+      (v) => { this.downloads = v },
     )
   }
 
@@ -158,25 +167,19 @@ export class WorkspaceModel {
         const row = data.workspace || { key: this.key }
         this.#showRow(row)
         this.#shownFiles = filesStamp(row)
-        this.#shownBrowser = row.session_id || null
-        this.#shownLive = !!row.live
         const files = {
-          downloads: data.downloads || [],
           screenshots: data.screenshots || [],
           recordings: data.recordings || [],
           files: data.files || [],
-          browser: !!data.browser,
         }
         this.files = files
         this.view = {
           ...files,
-          downloadsEmpty: downloadsEmpty(files.browser),
-          counts: { downloads: files.downloads.length, screenshots: files.screenshots.length, recordings: files.recordings.length, files: files.files.length },
+          counts: { screenshots: files.screenshots.length, recordings: files.recordings.length, files: files.files.length },
         }
         this.filesError = null
         this.loadingFiles = false
-        this.#shownSessions = this.#sessionsStamp(row)
-        void this.#loadSubDownloads()
+        void this.loadDownloads()
       },
       (e) => {
         this.files = NO_FILES
@@ -194,7 +197,7 @@ export class WorkspaceModel {
 
   async filesSettled(): Promise<void> {
     await this.#fileLoads.settled()
-    await this.#subLoads.settled()
+    await this.#downloadLoads.settled()
   }
 
   flowsSettled(): Promise<void> {
@@ -229,8 +232,15 @@ export class WorkspaceModel {
 
   loadSiteData(): Promise<void> {
     if (this.#disposed) return Promise.resolve()
+    const named = this.session
+    // No session, nothing to read: the tab says so without asking.
+    if (!named) {
+      this.#siteLoads.abort()
+      this.siteData = null
+      return Promise.resolve()
+    }
     return this.#siteLoads.run(
-      (signal) => this.#api<SiteDataPayload>(workspacePath(this.key, '/site-data', this.session), 'GET', undefined, signal),
+      (signal) => this.#api<SiteDataPayload>(workspacePath(this.key, '/site-data', named), 'GET', undefined, signal),
       (data) => { this.siteData = data; this.siteDataError = null },
       (e) => {
         this.siteDataError = e.message
@@ -282,30 +292,26 @@ export class WorkspaceModel {
     const row = (data.workspaces || []).find((s) => s.key === this.key)
     // Gone from the store means expired: what is on screen is still a true record.
     if (!row) return
-    // A different browser is a different download store, and the Grid deletes
-    // it with the browser — so only Downloads is blanked. `live` is checked too:
-    // a reap can leave the recorded id unchanged.
-    if ((row.session_id || null) !== this.#shownBrowser || !!row.live !== this.#shownLive) {
-      browserChanged()
-      this.#shownBrowser = row.session_id || null
-      this.#shownLive = !!row.live
-      this.files = NO_FILES
-      // Forces the reload below even at an unchanged stamp.
-      this.#shownFiles = null
-      if (this.view) this.view = { ...this.view, downloads: [], downloadsEmpty: downloadsEmpty(!!row.session_id) }
-    }
     this.#showRow(row)
-    // A sub-session's browser came or went: its downloads with it.
-    if (this.#sessionsStamp(row) !== this.#shownSessions) this.#shownFiles = null
-    if (this.session !== DEFAULT_SESSION) void this.loadSession()
+    // A session's browser came or went: a different download store, and the
+    // Grid deletes the old one with it. `live` is in the stamp because a reap
+    // can leave the browser named the same.
+    if (sessionsStamp(row) !== this.#shownSessions) {
+      browserChanged()
+      this.downloads = {}
+      void this.loadDownloads()
+    }
+    // The picked session's own row, when its entry moved.
+    const picked = this.session
+    if (picked && entryStamp(row.sessions?.find((s) => s.name === picked)) !== this.#shownEntry) void this.loadSession()
     if (filesStamp(row) !== this.#shownFiles) void this.loadFiles()
     if ((row.flows_rev ?? null) !== this.#shownFlows) void this.loadFlows(currentFlow, vanished)
   }
 
-  /* The default's site-data rev and every sub-session's: a save in the
-     picked sub moves its own, and History's pills count each session's. */
+  /* Every session's site-data rev: a save in the picked one moves its own,
+     and History's pills count each session's. */
   #siteStamp = (row: WorkspaceRow) =>
-    [row.site_data_rev ?? null, ...(row.sessions ?? []).filter((s) => !s.default).map((s) => [s.name, s.site_data_rev ?? null])]
+    (row.sessions ?? []).map((s) => [s.name, s.site_data_rev ?? null])
 
   #showRow(row: WorkspaceRow) {
     this.row = row
@@ -339,6 +345,6 @@ export class WorkspaceModel {
     this.#docLoads.abort()
     this.#configLoads.abort()
     this.#sessionLoads.abort()
-    this.#subLoads.abort()
+    this.#downloadLoads.abort()
   }
 }

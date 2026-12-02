@@ -13,16 +13,20 @@ reads `references/AGENT_AS_ADMIN.md` first.
 
 | Tab | Shows |
 |---|---|
-| Workspaces | a card per workspace, most recently used first: its browser, state, files, last page and sub-sessions; a click opens it |
+| Workspaces | a card per workspace, most recently used first: its sessions in order, each with its browser and how long ago it was used, how many browsers are open, its files and last page; a click opens it |
 | Secrets | each secret's name, keys, allowed origins and why one is refused; never a value, and nothing here creates or edits a secret |
 | Settings | every server setting with its value and where it came from; read-only, since settings belong to the deployment |
 | Grid console | the Grid's own console, when the Grid has one apart from this page |
 
 ## A workspace's tabs
 
-The session tabs show the session picked in the chips above them, once the
-workspace has a sub-session; the workspace tabs are the workspace's whatever is
-picked.
+The workspace's name heads the page, then a chip per session in the
+workspace's list, then `never expires` when it has a config. The first session
+in the list is the main one, and the Session tab marks it `main`; every chip
+looks the same. The session tabs show the session picked in the chips, the
+first one when the address names none; the workspace tabs are the workspace's
+whatever is picked. A workspace with no session yet shows `No sessions yet.` on
+its session tabs.
 
 | Tab | For | Scope |
 |---|---|---|
@@ -44,8 +48,8 @@ failed action leaves the box open with the error in an alert.
 
 | Action | Where | Asks with | Does |
 |---|---|---|---|
-| End browser, End *label* | the workspace's header, or the chips row with sub-sessions | the browser's own `confirm` dialog | ends that session's browser; its workspace, page and site data stay |
-| End all | the chips row, with sub-sessions | a box listing each session | ends every session's browser and keeps every record |
+| End *name* | the toolbar, opposite ← Workspaces | the browser's own `confirm` dialog, naming the session | ends the picked session's browser; its session, page and site data stay |
+| End all | the toolbar, once the workspace has two sessions | a box listing each session by name | ends every session's browser and keeps every record |
 | Keep | Files, on a screenshot, recording or download | nothing | moves or copies it into Files |
 | Clear downloads | Files, per session, only while its browser runs | a box listing each download as gone, or its copy in Files as staying | empties that browser's downloads |
 | Clear screenshots, Clear recordings | Files | a box with the count; kept files stay | deletes that folder's files |
@@ -95,7 +99,7 @@ The view is in the address's hash, so a link opens a tab directly:
 | `#/workspaces/<key>/flows/<name>` | Flows with that flow open |
 | `#/workspaces/<key>/site-data/<host>` | Site data with that host open |
 | `#/workspaces/<key>/network/<id>` | Network with that request open |
-| any workspace hash, then `?session=<name>` | that sub-session picked |
+| any workspace hash, then `?session=<name>` | that session picked; with none, the first in the list |
 
 A person holding the server's token can do the same over HTTP, with
 `Authorization: Bearer <token>`, under `ROUTE_PREFIX`:
@@ -103,13 +107,17 @@ A person holding the server's token can do the same over HTTP, with
 | Route | Does |
 |---|---|
 | `GET /admin/workspaces` | the workspace list |
-| `DELETE /admin/workspaces/{key}/session` | End browser; `?session=<name>` for a sub-session |
+| `DELETE /admin/workspaces/{key}/session?session=<name>` | End *name* |
 | `POST /admin/workspaces/{key}/end-all` | End all |
 | `POST /admin/workspaces/{key}/flows/{name}/move` | Move, with `{"to": "global"}` or a workspace's name |
 | `GET`, `PUT`, `DELETE /admin/workspaces/{key}/config` | read, write (`{"text": ...}`) or remove `workspace.yaml` |
-| `DELETE /admin/workspaces/{key}/site-data`, `.../site-data/{site}` | Clear, or Forget one host |
+| `DELETE /admin/workspaces/{key}/site-data?session=<name>`, `.../site-data/{site}?session=<name>` | Clear, or Forget one host, in that session |
 | `DELETE /admin/workspaces/{key}/history` | Clear history |
-| `DELETE /admin/workspaces/{key}/files/{name}` | delete one file; `screenshots`, `recordings` or `downloads` as the name clears that folder |
+| `DELETE /admin/workspaces/{key}/files/{name}` | delete one file; `screenshots` or `recordings` as the name clears that folder, and `downloads?session=<name>` that session's downloads |
+
+A route about one session always names it with `?session=<name>`; without it
+the answer is a 400 that asks for it. The main session is never the one a
+route picks for you.
 
 An agent never calls these routes. Asked to do the work itself, it uses the page in its own
 browser, by `references/AGENT_AS_ADMIN.md`.
