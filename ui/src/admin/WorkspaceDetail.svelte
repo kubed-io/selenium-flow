@@ -3,7 +3,7 @@
   import Lightbox from '../lib/Lightbox.svelte'
   import WorkspaceSummary from '../lib/WorkspaceSummary.svelte'
   import type { FileEntry, Folder, WorkspacesPayload } from '../lib/types'
-  import { DEFAULT_SESSION as DEFAULT, workspacePath, type Api } from './api'
+  import { workspacePath, type Api } from './api'
   import LivePane from './LivePane.svelte'
   import { liveUnavailable } from './liveview.svelte'
   import FilesPane from './FilesPane.svelte'
@@ -28,7 +28,7 @@
     key: string
     tab: Tab
     flow: string | undefined
-    /** The session the address picked; absent reads as the default. */
+    /** The session the address picked; absent opens on the head. */
     session?: string
     /** A Site data host linked from History. */
     site?: string
@@ -46,21 +46,22 @@
   // Rendered inside {#key route.key}: a workspace switch destroys this whole
   // subtree — its loads, its lightbox, its modal — so nothing here outlives
   // the workspace it was made for.
-  const m = untrack(() => new WorkspaceModel(key, api, session || DEFAULT))
+  const m = untrack(() => new WorkspaceModel(key, api, session ?? null))
   let destroyed = false
 
-  /* The sessions, the default first; one means the page is as it was. The
-     picked one is a listed one, or the default: a stale link names nothing. */
+  /* The sessions, in list order, every one alike. The picked one is the one
+     the address names while it is listed, else the head: a stale link names
+     nothing. Before the row arrives the address alone picks. */
   const sessions = $derived(m.row.sessions ?? [])
-  const hasSubs = $derived(sessions.length > 1)
-  const picked = $derived(!session || session === DEFAULT ? DEFAULT : !m.headed || sessions.some((x) => x.name === session) ? session : DEFAULT)
-  const sub = $derived(picked !== DEFAULT)
-  const pickedLabel = $derived(sessions.find((x) => x.name === picked)?.label ?? picked)
-  /* What the session tabs show: the picked session's own row. */
-  const shown = $derived(sub ? (m.sessionRow ?? { key }) : m.row)
-  const ready = $derived(sub ? m.sessionRow !== null : m.headed)
-  /* The address names the picked session unless it is the default. */
-  const pinned = () => (picked === DEFAULT ? null : picked)
+  const picked = $derived(!m.headed ? (session ?? null) : session && sessions.some((x) => x.name === session) ? session : sessions[0]?.name ?? null)
+  const empty = $derived(m.headed && !sessions.length)
+  const main = $derived(!!picked && sessions[0]?.name === picked)
+  /* What the session tabs show: the picked session's own row, always. */
+  const shown = $derived(m.sessionRow ?? { key })
+  const ready = $derived(m.sessionRow !== null)
+  /* The address keeps the session it names while that one is shown; a chip
+     puts its own there. An address that names none still opens on the head. */
+  const pinned = () => (session && session === picked ? session : null)
   $effect(() => { m.pick(picked) })
 
   // Stored erased: each spec's body snippet is typed to its own data, and only
@@ -205,16 +206,15 @@
       // copy stays — said per row, the only version both complete and true.
       const kept = new Set(m.files.files.map((f) => f.name))
       // A download is its session's browser's: one clear per session, never several at once.
-      const session = named && named !== DEFAULT ? named : undefined
-      const label = hasSubs ? (sessions.find((x) => x.name === (session ?? DEFAULT))?.label ?? session ?? DEFAULT) : null
-      const listed = session ? (m.subDownloads[session] ?? []) : m.files.downloads
-      const names = listed.map((f) => ({ name: f.name, stays: kept.has(f.name) }))
+      if (!named) return
+      const label = sessions.length > 1 ? named : null
+      const names = (m.downloads[named] ?? []).map((f) => ({ name: f.name, stays: kept.has(f.name) }))
       ask({
         scope: 'downloads', title: label ? `Clear ${label} downloads` : 'Clear downloads', body: clearDownloadsBody, data: { label, names }, danger: true,
         confirm: names.length ? 'Clear ' + names.length + ' file' + (names.length === 1 ? '' : 's') : 'Clear',
         onconfirm: async () => {
           refuseIfGone()
-          await api(workspacePath(key, '/files/downloads', session), 'DELETE')
+          await api(workspacePath(key, '/files/downloads', named), 'DELETE')
           if (!destroyed) void m.loadFiles()
         },
       })
@@ -283,12 +283,11 @@
     })
   }
 
-  /* Ending drops the browser, not the workspace: its next open carries on. */
+  /* Ending drops the browser, not the session: its next open carries on. */
   async function endBrowser() {
     const mine = picked
-    if (!confirm(mine === DEFAULT
-      ? 'End this browser? The workspace and its context are kept — whatever the browser was holding is lost.'
-      : `End the ${pickedLabel} browser? Its session is kept — whatever the browser was holding is lost.`)) return
+    if (!mine) return
+    if (!confirm(`End the ${mine} browser? Its session is kept — whatever the browser was holding is lost.`)) return
     try {
       await api(workspacePath(key, '/session', mine), 'DELETE')
     } catch (err) {
@@ -304,7 +303,7 @@
 
   /* Every session's browser; their records stay. */
   function endAll() {
-    const lines = sessions.map((x) => x.label + ' · ' + (x.live ? x.browser || 'browser' : 'idle, no browser'))
+    const lines = sessions.map((x) => x.name + ' · ' + (x.live ? x.browser || 'browser' : 'idle, no browser'))
     const n = sessions.filter((x) => x.live).length
     ask({
       title: 'End every session’s browser', body: endAllBody, data: lines, danger: true,
@@ -322,19 +321,19 @@
   }
 
   /* A chip changes the session tabs, where the page is now; Files, Flows,
-     History and Config ignore it. The default leaves the address. */
+     History and Config ignore it. The address names it from then on. */
   function currentHash(): string {
     if (tab === 'flows' && flowName) return hashes.flow(key, flowName)
     if (tab === 'network' && request) return hashes.request(key, request)
     if (tab === 'site-data' && site) return hashes.site(key, site)
     return tabHash(key, tab)
   }
-  const pick = (name: string) => go(currentHash(), name === DEFAULT ? null : name)
+  const pick = (name: string) => go(currentHash(), name)
   const to = (t: Tab) => go(tabHash(key, t), pinned())
   /* One viewer for all three rows, stepping through the row it was opened
      from, on the list as last answered. */
   function openLightbox(folder: Folder, index: number, named?: string) {
-    const listed = () => (named && folder === 'downloads' ? m.subDownloads[named] ?? [] : m.files[folder])
+    const listed = () => (folder === 'downloads' ? (named ? m.downloads[named] ?? [] : []) : m.files[folder])
     const files = listed()
     // A browser change can leave the grid drawn while its list is dropped;
     // today's viewer threw on the missing entry, so nothing opens here either.
@@ -376,6 +375,7 @@
   const consoleTotal = $derived(shown.captured ? String(shown.captured.console) : '')
   const networkTotal = $derived(shown.captured ? String(shown.captured.network) : '')
   const unavailable = $derived(liveUnavailable(shown, live.data?.live_enabled))
+  const SESSION_TABS: Tab[] = ['session', 'live', 'console', 'network', 'site-data']
   const loadViewer = () => (viewer ?? (() => import(/* @vite-ignore */ liveScript)))()
   const flowsTotal = $derived(!m.flows || m.flowsBlanked ? '' : m.flows.enabled ? String((m.flows.flows || []).length) : 'off')
 </script>
@@ -429,26 +429,29 @@
   <div class="row" style="margin-bottom:12px">
     <button id="back" onclick={() => go(hashes.list)}>← Workspaces</button>
     <span class="grow"></span>
-    {#if !hasSubs}
+    <!-- UI-82: End names the picked session; End all joins it at two. -->
+    {#if picked && !empty}
       <button id="endBrowser" class="danger" disabled={!shown.attached}
-              title="Quit this browser. The workspace and its context are kept." onclick={endBrowser}>End browser</button>
+              title="Quit this session's browser. Its session is kept." onclick={endBrowser}>End {picked}</button>
+    {/if}
+    {#if sessions.length > 1}
+      <button id="endAll" onclick={endAll}>End all</button>
     {/if}
   </div>
   <!-- Blank until this workspace's row arrives, from its load or a push. -->
-  <div id="detailHeader">{#if m.headed}<WorkspaceSummary data={m.row} />{/if}</div>
+  <div id="detailHeader">
+    {#if m.headed}
+      {#if sessions.length}
+        <WorkspaceSummary data={m.row}><SessionChips {sessions} {picked} onpick={pick} /></WorkspaceSummary>
+      {:else}
+        <WorkspaceSummary data={m.row} />
+      {/if}
+    {/if}
+  </div>
   {#if m.config?.error}
     <div id="configInvalid" class="card row">
       <span class="grow small">This workspace's config is invalid: {m.config.error}. Calls naming it are refused until it is fixed.</span>
       <button type="button" class="danger" onclick={editConfig}>Edit YAML</button>
-    </div>
-  {/if}
-  {#if hasSubs}
-    <div id="sessionBar" class="row">
-      <SessionChips {sessions} {picked} onpick={pick} />
-      <span class="grow"></span>
-      <button id="endBrowser" class="danger" disabled={!shown.attached}
-              title="Quit this session's browser. Its session is kept." onclick={endBrowser}>End {pickedLabel}</button>
-      <button id="endAll" onclick={endAll}>End all</button>
     </div>
   {/if}
 
@@ -469,12 +472,15 @@
     <button id="tabConfig" role="tab" aria-selected={tab === 'config'} onclick={() => to('config')}>Config</button>
   </div>
 
-  <!-- A sub-session is marked by its chip and this edge, never a line of text. -->
-  <div id="sessionArea" class:sub>
+  <div id="sessionArea">
+    {#if empty}
+      <!-- UI-80: nothing per session to ask for; the workspace tabs work as ever. -->
+      <div id="noSessions" class="empty" hidden={!SESSION_TABS.includes(tab)}>No sessions yet.</div>
+    {:else}
     <!-- Where a workspace opens. Blank until its row arrives, like the header:
-         a default drawn before then would claim a browser nobody asked for. -->
-    {#if ready}
-      <SessionPane row={shown} hidden={tab !== 'session'} label={hasSubs ? pickedLabel : null} />
+         a session drawn before then would claim a browser nobody asked for. -->
+    {#if ready && picked}
+      <SessionPane row={shown} hidden={tab !== 'session'} name={picked} {main} />
     {:else}
       <div id="paneSession" class="empty" hidden={tab !== 'session'}>Loading…</div>
     {/if}
@@ -482,18 +488,18 @@
     <!-- Not kept mounted: leaving the tab is what closes a live stream. -->
     {#if tab === 'live'}
       <div id="paneLive">
-        {#if !ready}
+        {#if !ready || !picked}
           <p class="empty">Loading…</p>
         {:else if unavailable}
           <p class="empty">{unavailable}</p>
         {:else}
           {#key picked}
-            <LivePane {api} {key} session={picked} name={m.row.name ?? key} {root} load={loadViewer} />
+            <LivePane {api} {key} session={picked ?? undefined} name={m.row.name ?? key} {root} load={loadViewer} />
           {/key}
         {/if}
       </div>
     {/if}
-    {#if tab === 'console' || tab === 'network'}
+    {#if (tab === 'console' || tab === 'network') && picked}
       <div id="paneCapture">
         {#if captureOff}
           <p class="small muted">{CAPTURE_OFF}</p>
@@ -509,6 +515,7 @@
           {/key}
         {/if}
       </div>
+    {/if}
     {/if}
   </div>
 
@@ -528,9 +535,7 @@
 
 <style>
   #configInvalid { margin-top: 12px; border-color: var(--warn); color: var(--warn); }
-  #sessionBar { margin-top: 12px; gap: 8px; flex-wrap: wrap; }
   .divider { align-self: stretch; width: 1px; margin: 6px 6px; background: var(--line); }
-  #sessionArea.sub { border-left: 3px solid var(--accent); padding-left: 9px; margin-left: -12px; }
 </style>
 
 <!-- An each of one, keyed by the viewer, not {#if}: a viewer's props must

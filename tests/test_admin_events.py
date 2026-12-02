@@ -83,6 +83,7 @@ async def _until(condition, what, seconds=5.0):
 async def _request(app, method, path):
     """One plain request over raw ASGI, on the loop the streams run on."""
     sent = []
+    path, _, query = path.partition("?")
 
     async def receive():
         return {"type": "http.request", "body": b"", "more_body": False}
@@ -100,7 +101,7 @@ async def _request(app, method, path):
             "path": path,
             "raw_path": path.encode(),
             "root_path": "",
-            "query_string": b"",
+            "query_string": query.encode(),
             "headers": [(b"authorization", f"Bearer {TOKEN}".encode())],
             "client": ("127.0.0.1", 1),
             "server": ("test", 80),
@@ -333,7 +334,7 @@ async def test_the_listing_is_the_last_broadcast_while_it_is_fresh(
             seated(server.workspaces.store, caller.name, session or "default", session_id="")
 
         monkeypatch.setattr(server.workspaces, "end_browser", end_browser)
-        await _request(app, "DELETE", "/admin/workspaces/one/session")
+        await _request(app, "DELETE", "/admin/workspaces/one/session?session=default")
         listing = await _request(app, "GET", "/admin/workspaces")
         assert len(counted) == asked + 1
         assert listing["workspaces"][0]["attached"] is False
@@ -441,7 +442,7 @@ async def test_a_forget_with_a_page_open_is_in_the_next_listing(
         before = (await _request(app, "GET", "/admin/workspaces"))["workspaces"][0]
         assert before["site_data_count"] == 1
 
-        await _request(app, "DELETE", "/admin/workspaces/one/site-data/app.example.com")
+        await _request(app, "DELETE", "/admin/workspaces/one/site-data/app.example.com?session=default")
         after = (await _request(app, "GET", "/admin/workspaces"))["workspaces"][0]
         assert after["site_data_count"] == 0
         assert after["site_data_rev"] != before["site_data_rev"]
@@ -550,7 +551,7 @@ async def test_a_changing_route_is_computed_on_the_next_tick(server, computed, m
     try:
         await _until(lambda: len(sink) == 1, "the first event")
         await asyncio.sleep(0.1)
-        await _request(app, "DELETE", "/admin/workspaces/one/site-data/app.example.com")
+        await _request(app, "DELETE", "/admin/workspaces/one/site-data/app.example.com?session=default")
         await _until(lambda: len(sink) == 2, "the change")
         await asyncio.sleep(0.2)
         assert len(computed) == 2

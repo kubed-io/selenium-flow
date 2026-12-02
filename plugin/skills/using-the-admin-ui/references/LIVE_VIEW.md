@@ -11,9 +11,9 @@ flow takes control. An agent driving this page in its own browser could click
 
 Live is disabled, with a reason in its title, when the server's live view is
 switched off, when the Grid is not answering, when the session has no browser,
-when the browser is headless, and when the Grid gives no screen for it. With
-sub-sessions, pick the session's chip first: control covers one session's
-browser, and the others keep working.
+when the browser is headless, and when the Grid gives no screen for it. Pick
+the session's chip first: the tab shows the picked session's browser, control
+covers that one browser, and the workspace's other sessions keep working.
 
 The tab opens in **Watch** (👁️): the screen moves, and nothing the person does
 reaches the browser. A view nobody looks at closes after `live.grace` seconds

@@ -23,12 +23,12 @@
   let only = $state('')
   const sessions = $derived(m.row.sessions ?? [])
   const many = $derived(sessions.length > 1)
+  // An entry from before sessions names none: it was `default`'s (WS-90).
   const sessionOf = (r: HistoryRow) => r.session ?? 'default'
   const total = $derived(data?.sites.length ?? 0)
   const visits = $derived(!data ? [] : many && only ? data.sites.filter((r) => sessionOf(r) === only) : data.sites)
   // A row is a host and a session: two sessions on one host are two rows.
-  // The default's keeps the id it had before sessions.
-  const rowKey = (r: HistoryRow) => r.site + (sessionOf(r) === 'default' ? '' : '@' + sessionOf(r))
+  const rowKey = (r: HistoryRow) => r.site + '@' + sessionOf(r)
   // Ends in `Section`: Section derives its body's id by replacing that.
   const idOf = (r: HistoryRow) => 'visit-' + m.key + ':' + rowKey(r) + 'Section'
 
@@ -82,7 +82,7 @@
   {#if many}<span class="pill">{sessionOf(r)}</span>{/if}
   {#if saved}
     <!-- The counts alone read the same on every row to a screen reader. -->
-    <button class="pill link" aria-label="{r.site} in Site data: {saved}" onclick={() => go(hashes.site(m.key, r.site), sessionOf(r) === 'default' ? null : sessionOf(r))}>{saved}</button>
+    <button class="pill link" aria-label="{r.site} in Site data: {saved}" onclick={() => go(hashes.site(m.key, r.site), sessionOf(r))}>{saved}</button>
   {/if}
 {/snippet}
 
@@ -99,7 +99,7 @@
         {#if many}
           <select id="historySession" aria-label="Session" bind:value={only}>
             <option value="">All sessions</option>
-            {#each sessions as s (s.name)}<option value={s.name}>{s.label}</option>{/each}
+            {#each sessions as s (s.name)}<option value={s.name}>{s.name}</option>{/each}
           </select>
           {#if only}<span class="small muted">{visits.length} of {total}</span>{/if}
         {/if}

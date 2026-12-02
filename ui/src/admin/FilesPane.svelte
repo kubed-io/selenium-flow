@@ -3,7 +3,7 @@
   import type { FileEntry, Folder } from '../lib/types'
   import Section from './Section.svelte'
   import type { WorkspaceModel } from './workspace.svelte'
-  import { NO_FILES } from './workspace.svelte'
+  import { NO_FILES, downloadsEmpty } from './workspace.svelte'
 
   let { m, root, hidden, onopen, onkeep, ondelete, onclear }: {
     m: WorkspaceModel
@@ -15,15 +15,13 @@
     onclear: (what: 'downloads' | 'screenshots' | 'recordings', session?: string) => void
   } = $props()
 
-  // Ending needs attached; clearing downloads needs it RUNNING — the Grid
-  // deletes the download store with the browser — and this workspace's own files.
+  // A download is its browser's (WS-52): every session's are listed alike,
+  // each from its own route, under its name when there is more than one.
+  // Clearing needs that browser RUNNING: the Grid deletes the store with it.
   const sessions = $derived(m.row.sessions ?? [])
-  const clearDownloadsOff = $derived(!m.row.live || m.files === NO_FILES || m.loadingFiles)
-  // A download is its browser's (WS-52): one group per session, labelled, when there is more than one.
-  const groups = $derived(sessions.length > 1
-    ? sessions.map((x) => ({ name: x.name, label: x.label, files: x.default ? (m.view?.downloads ?? []) : (m.subDownloads[x.name] ?? []), isDefault: x.default, live: x.live }))
-    : [])
-  const downloadsCount = $derived(groups.length ? groups.reduce((n, g) => n + g.files.length, 0) : m.view?.counts.downloads)
+  const groups = $derived(sessions.map((x) => ({ name: x.name, files: m.downloads[x.name] ?? [], live: x.live })))
+  const named = $derived(groups.length > 1)
+  const downloadsCount = $derived(groups.reduce((n, g) => n + g.files.length, 0))
   // No per-screenshot delete on the Grid, so the clear is offered only when
   // there is something to take.
   const clearRecordingsOff = $derived(!m.files.recordings.length || m.loadingFiles)
@@ -36,23 +34,25 @@
     <div class="empty error">{m.filesError}</div>
   {:else if !m.view}
     <div class="empty">Loading…</div>
-  {:else if folder === 'downloads' && groups.length}
+  {:else if folder === 'downloads' && named}
     {#each groups as g (g.name)}
       <div class="group" data-session={g.name}>
         <div class="row ghead">
-          <div class="label grow">{g.label}</div>
+          <div class="label grow">{g.name}</div>
           <button id={'clearDownloads-' + g.name} class="danger" disabled={!g.live || m.files === NO_FILES || m.loadingFiles}
-                  title={`Delete everything the ${g.label} browser downloaded. Kept files stay.`}
+                  title={`Delete everything the ${g.name} browser downloaded. Kept files stay.`}
                   onclick={() => onclear('downloads', g.name)}>Clear</button>
         </div>
-        <FileGrid files={g.files} base={root} action="keep" empty={g.isDefault ? m.view.downloadsEmpty : 'No downloads.'}
-                  onopen={(i) => onopen('downloads', i, g.isDefault ? undefined : g.name)}
-                  onkeep={(f) => onkeep('downloads', f, g.isDefault ? undefined : g.name)} />
+        <FileGrid files={g.files} base={root} action="keep" empty={downloadsEmpty(g.live)}
+                  onopen={(i) => onopen('downloads', i, g.name)} onkeep={(f) => onkeep('downloads', f, g.name)} />
       </div>
     {/each}
+  {:else if folder === 'downloads' && groups.length}
+    {@const g = groups[0]}
+    <FileGrid files={g.files} base={root} action="keep" empty={downloadsEmpty(g.live)}
+              onopen={(i) => onopen('downloads', i, g.name)} onkeep={(f) => onkeep('downloads', f, g.name)} />
   {:else if folder === 'downloads'}
-    <FileGrid files={m.view.downloads} base={root} action="keep" empty={m.view.downloadsEmpty}
-              onopen={(i) => onopen('downloads', i)} onkeep={(f) => onkeep('downloads', f)} />
+    <div class="empty">No sessions yet.</div>
   {:else if folder === 'screenshots'}
     <FileGrid files={m.view.screenshots} base={root} action="keep" empty="No screenshots yet."
               onopen={(i) => onopen('screenshots', i)} onkeep={(f) => onkeep('screenshots', f)} />
@@ -69,10 +69,10 @@
 <div id="paneFiles" {hidden}>
   <Section id="downloadsSection" title="Downloads" count={count(downloadsCount)}>
     {#snippet actions()}
-      {#if !groups.length}
-        <button id="clearDownloads" class="danger" disabled={clearDownloadsOff}
+      {#if groups.length === 1}
+        <button id="clearDownloads" class="danger" disabled={!groups[0].live || m.files === NO_FILES || m.loadingFiles}
                 title="Delete everything this browser downloaded. Kept files stay."
-                onclick={() => onclear('downloads')}>Clear downloads</button>
+                onclick={() => onclear('downloads', groups[0].name)}>Clear downloads</button>
       {/if}
     {/snippet}
     <div id="downloads">{@render rows('downloads')}</div>

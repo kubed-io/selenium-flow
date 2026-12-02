@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { browserState, windowSize, captureFact, ago, idle, browserMark, bytes, clock, countsText, duration, span, flowParams, glyphFor, leaf, metaLine, plural, readable, safeHref, until, workspaceLabel, stepSummary } from './format'
+import { age, browserState, windowSize, captureFact, ago, idle, browserMark, bytes, clock, countsText, duration, sessionFact, span, flowParams, glyphFor, leaf, metaLine, plural, readable, safeHref, until, workspaceLabel, workspaceState, stepSummary } from './format'
 
 describe('format', () => {
   test('idle timeout: seconds, then where it came from; nothing when unknown (spec ruling 11)', () => {
@@ -163,4 +163,28 @@ test('span says a length of time in its largest whole unit', () => {
   expect(span(36 * 3600)).toBe('36 hours')
   expect(span(90 * 60)).toBe('90 minutes')
   expect(span(45)).toBe('45 seconds')
+})
+
+test('age: how long ago, as a chip says it', () => {
+  const now = 1_000_000_000_000
+  expect(age(now / 1000 - 10, now)).toBe('1 m')
+  expect(age(now / 1000 - 240, now)).toBe('4 m')
+  expect(age(now / 1000 - 3 * 3600, now)).toBe('3 h')
+  expect(age(now / 1000 - 2 * 86400, now)).toBe('2 d')
+})
+
+test('sessionFact: the browser while live, else idle, then the age when used', () => {
+  const now = 1_000_000_000_000
+  expect(sessionFact({ live: true, browser: 'firefox', last_used: now / 1000 - 240 }, now)).toBe('firefox · 4 m')
+  expect(sessionFact({ live: false, browser: 'firefox', last_used: now / 1000 - 2400 }, now)).toBe('idle · 40 m')
+  expect(sessionFact({ live: false, browser: 'chrome', last_used: null }, now)).toBe('idle')
+})
+
+test('workspaceState: open browsers counted, idle, no sessions, unknown', () => {
+  const s = (live: boolean) => ({ name: 'x', main: false, live, browser: 'chrome', last_used: null })
+  expect(workspaceState({ key: 'k', sessions: [s(true), s(true), s(false)] })).toBe('2 open')
+  expect(workspaceState({ key: 'k', sessions: [s(false)] })).toBe('idle')
+  expect(workspaceState({ key: 'k', sessions: [] })).toBe('no sessions')
+  expect(workspaceState({ key: 'k' })).toBe('no sessions')
+  expect(workspaceState({ key: 'k', grid_listed: false, sessions: [s(false)] })).toBe('unknown')
 })

@@ -65,7 +65,8 @@ export const hashes = {
 export const router = $state<{ route: Route }>({ route: parse(location.hash) })
 
 /* A workspace hash keeps the session picked in the one on screen, unless the
-   caller says which (`null`: the default). A hash of another page carries none. */
+   caller says which (`null`: none, so the page opens on the head). A hash of
+   another page carries none. */
 function carried(hash: string, session?: string | null): string {
   if (session === undefined) {
     const now = router.route
@@ -73,7 +74,7 @@ function carried(hash: string, session?: string | null): string {
     const same = now.view === 'workspace' && (hash === here || hash.startsWith(here + '/'))
     session = same && !hash.includes('?') ? now.session : undefined
   }
-  return session && session !== 'default' ? hash + (hash.includes('?') ? '&' : '?') + 'session=' + enc(session) : hash
+  return session ? hash + (hash.includes('?') ? '&' : '?') + 'session=' + enc(session) : hash
 }
 
 /* The tab's own hash, whichever it is. */

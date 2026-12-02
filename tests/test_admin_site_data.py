@@ -63,7 +63,7 @@ def client(server):
 
 
 def url(suffix=""):
-    return f"/admin/workspaces/{KEY}/site-data{suffix}"
+    return f"/admin/workspaces/{KEY}/site-data{suffix}?session=default"
 
 
 def row(client):
@@ -90,11 +90,10 @@ def test_details_mask_http_only_values_and_show_both_storages(client):
     assert "RAW-SECRET" not in client.get(url()).text
 
 
-def test_a_key_with_no_record_has_nothing_saved(client):
-    assert client.get("/admin/workspaces/nobody/site-data").json() == {
-        "key": "nobody", "sites": [], "saved_at": None, "uri": "workspace://site-data",
-        "details": {},
-    }
+def test_a_session_with_no_record_is_a_404_not_an_empty_list(client):
+    r = client.get("/admin/workspaces/nobody/site-data?session=default")
+    assert r.status_code == 404
+    assert "no session of that name" in r.json()["error"]
 
 
 def test_forget_takes_one_host_and_leaves_shared_cookies_and_the_history(client, server):

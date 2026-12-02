@@ -221,13 +221,13 @@ def test_ending_a_workspace_requires_the_token(client):
     """It quits somebody's browser, so it is the last route to leave open."""
     assert client.delete("/admin/workspaces/abc/session").status_code == 401
     bad = {"Authorization": "Bearer nope"}
-    assert client.delete("/admin/workspaces/abc/session", headers=bad).status_code == 401
+    assert client.delete("/admin/workspaces/abc/session?session=default", headers=bad).status_code == 401
 
 
 def test_ending_a_workspace_quits_the_browser(client, flow_session):
     with patch.object(browser.Grid, "quit") as quit_:
         response = client.delete(
-            f"/admin/workspaces/{KEY}/session", headers={"Authorization": f"Bearer {TOKEN}"}
+            f"/admin/workspaces/{KEY}/session?session=default", headers={"Authorization": f"Bearer {TOKEN}"}
         )
     assert response.status_code == 200
     assert response.json() == {"success": True, "key": KEY, "session_id": "abc"}
@@ -243,7 +243,7 @@ def test_a_grid_that_refuses_to_quit_is_still_a_200(client, flow_session):
     test_workspaces.py; the route's contract is the status code."""
     with patch.object(browser.Grid, "quit", side_effect=RuntimeError("gone")):
         response = client.delete(
-            f"/admin/workspaces/{KEY}/session", headers={"Authorization": f"Bearer {TOKEN}"}
+            f"/admin/workspaces/{KEY}/session?session=default", headers={"Authorization": f"Bearer {TOKEN}"}
         )
     assert response.status_code == 200
 
@@ -254,7 +254,7 @@ def test_ending_a_workspace_with_no_browser_is_a_no_op(client, server):
     seated(server.workspaces.store, "idle", session_id="")
     with patch.object(browser.Grid, "quit") as quit_:
         response = client.delete(
-            "/admin/workspaces/idle/session", headers={"Authorization": f"Bearer {TOKEN}"}
+            "/admin/workspaces/idle/session?session=default", headers={"Authorization": f"Bearer {TOKEN}"}
         )
     assert response.status_code == 200
     assert response.json()["session_id"] is None
@@ -285,7 +285,7 @@ def test_the_admins_end_is_never_refused_while_a_person_holds_control(
         refused = client.delete("/browser", headers={**auth, "Sf-Workspace": KEY})
         assert refused.status_code == 409, refused.text
         quit_.assert_not_called()
-        ended = client.delete(f"/admin/workspaces/{KEY}/session", headers=auth)
+        ended = client.delete(f"/admin/workspaces/{KEY}/session?session=default", headers=auth)
     assert ended.status_code == 200
     quit_.assert_called_once_with("abc")
     assert asked == ["end_browser"]
@@ -299,7 +299,7 @@ def test_ending_a_workspace_does_not_disturb_the_files_route(client, flow_sessio
         patch.object(browser.Grid, "quit") as quit_,
     ):
         client.delete(
-            f"/admin/workspaces/{KEY}/session", headers={"Authorization": f"Bearer {TOKEN}"}
+            f"/admin/workspaces/{KEY}/session?session=default", headers={"Authorization": f"Bearer {TOKEN}"}
         )
     quit_.assert_called_once()
     clear.assert_not_called()
@@ -412,6 +412,10 @@ def test_the_admin_api_lists_files_with_signed_urls(client, flow_session):
         patch.object(browser.Grid, "files", return_value=ENTRIES),
     ):
         body = client.get(
+            f"/admin/workspaces/{KEY}/files/downloads?session=default",
+            headers={"Authorization": f"Bearer {TOKEN}"},
+        ).json()
+        listing = client.get(
             f"/admin/workspaces/{KEY}/files",
             headers={"Authorization": f"Bearer {TOKEN}"},
         ).json()
@@ -419,7 +423,8 @@ def test_the_admin_api_lists_files_with_signed_urls(client, flow_session):
     # and report.pdf is the later of the two fixtures.
     assert [f["name"] for f in body["downloads"]] == ["report.pdf", "shot.png"]
     assert all("sig=" in f["url"] for f in body["downloads"])
-    assert body["files"] == [], "no store, nothing to keep into"
+    assert listing["files"] == [], "no store, nothing to keep into"
+    assert "downloads" not in listing, "downloads are each session's, not the workspace's"
 
 
 def test_the_listing_shows_workspaces_not_grid_sessions(client, server):
@@ -484,7 +489,13 @@ def test_a_detached_workspace_has_no_files_rather_than_an_error(client, server):
     )
     assert body.status_code == 200
     payload = body.json()
-    assert payload["downloads"] == payload["screenshots"] == payload["files"] == []
+    assert payload["screenshots"] == payload["files"] == []
+    held = client.get(
+        "/admin/workspaces/idle/files/downloads?session=default",
+        headers={"Authorization": f"Bearer {TOKEN}"},
+    )
+    assert held.status_code == 200
+    assert held.json()["downloads"] == []
 
 
 # --- the three renderings -------------------------------------------------

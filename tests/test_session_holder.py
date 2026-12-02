@@ -376,7 +376,7 @@ def test_the_heads_record_outlives_ttl_while_only_a_sub_session_is_used(monkeypa
     assert workspaces.head_of("shop") == "first"
 
 
-def test_an_admin_route_with_no_session_acts_on_the_head():
+def test_an_admin_route_must_name_its_session_and_acts_only_on_the_one_named():
     from .test_admin_live import build
 
     server = build()
@@ -384,12 +384,20 @@ def test_an_admin_route_with_no_session_acts_on_the_head():
     seated(store, "shop", "first", holder="sub-a", session_id="g-first")
     seated(store, "shop", "second", holder="sub-b", session_id="g-second")
     client = TestClient(server.mcp.server.http_app(), headers=AUTH)
-    row = client.get("/admin/workspaces/shop/session")
+    # No `?session=`: a 400 naming the parameter, and nothing is acted on.
+    for call in (client.get, client.delete):
+        refused = call("/admin/workspaces/shop/session")
+        assert refused.status_code == 400, refused.text
+        assert "?session=" in refused.json()["error"]
+    assert record_of(store, "shop", "first").attached
+    assert record_of(store, "shop", "second").attached
+    # Naming the head acts on the head; naming another acts on that one.
+    row = client.get("/admin/workspaces/shop/session", params={"session": "first"})
     assert row.status_code == 200, row.text
-    assert (row.json()["session"], row.json()["default"]) == ("first", True)
+    assert (row.json()["session"], row.json()["main"]) == ("first", True)
     assert row.json()["session_id"] == "g-first"
     picked = client.get("/admin/workspaces/shop/session", params={"session": "second"})
-    assert (picked.json()["session"], picked.json()["default"]) == ("second", False)
+    assert (picked.json()["session"], picked.json()["main"]) == ("second", False)
 
 
 def test_a_calls_span_says_whether_its_session_heads_the_list():

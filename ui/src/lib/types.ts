@@ -13,12 +13,11 @@ export interface FileEntry {
   keep_with?: string
 }
 
+/** The workspace's own folders; Downloads are each session's. */
 export interface FilesData {
-  downloads: FileEntry[]
   screenshots: FileEntry[]
   recordings: FileEntry[]
   files: FileEntry[]
-  browser: boolean
 }
 
 export interface Counts { downloads: number; screenshots: number; recordings?: number; files: number }
@@ -32,9 +31,10 @@ export interface SentCapability {
 
 export type SetBy = 'config' | 'client' | 'caller'
 
-/** One of a workspace's sessions: the default, or a sub-session, as its row lists it. */
+/** One of a workspace's sessions, in list order, as its row lists it. */
 export interface SessionInfo {
-  name: string; label: string; default: boolean; live: boolean; browser: string | null
+  /** `main`: this session heads the list. `last_used` in epoch seconds, null before its first use. */
+  name: string; main: boolean; live: boolean; browser: string | null; last_used: number | null
   /** Moves when this session's own snapshot does: a save, a Forget, a Clear. */
   site_data_rev?: string | null
 }
@@ -84,8 +84,12 @@ export interface WorkspaceRow {
   ran?: { version: string | null; node: string | null; live_view: boolean | null } | null
   /** How the last session ended, when this server ended it. */
   ended?: { at: number; by: 'admin' | 'caller' } | null
-  /** Every session, the default first. */
+  /** Every session, in list order; the head is `main`. */
   sessions?: SessionInfo[]
+  /** On one session's own row (`GET …/session?session=`): its name, whether it heads the list, its last use. */
+  session?: string
+  main?: boolean
+  last_used?: number | null
 }
 
 export interface WorkspacesPayload {
@@ -96,11 +100,9 @@ export interface WorkspacesPayload {
 
 export interface FilesResponse {
   workspace?: WorkspaceRow
-  downloads?: FileEntry[]
   screenshots?: FileEntry[]
   recordings?: FileEntry[]
   files?: FileEntry[]
-  browser?: boolean
 }
 
 /** `offered`: the admin's listing only, false for a global flow this workspace's filter does not offer. */
@@ -223,7 +225,7 @@ export interface HistoryRow {
   at: number
   saved: SavedCounts | null
   secrets: SiteSecret[]
-  /** The session of the latest visit; absent reads as the default. */
+  /** The session of the latest visit; absent is `default`'s, an entry from before sessions (WS-90). */
   session?: string
 }
 /** `clears`: the origins Clear would take (every one but the current). */

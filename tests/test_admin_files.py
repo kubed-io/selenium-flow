@@ -66,10 +66,15 @@ def test_the_listing_is_three_sections(client, live, tmp_path):
         ),
     ):
         body = client.get(f"/admin/workspaces/{KEY}/files", headers=AUTH).json()
-    assert [f["name"] for f in body["downloads"]] == ["movie.mp4"]
+        held = client.get(
+            f"/admin/workspaces/{KEY}/files/downloads?session=default", headers=AUTH
+        ).json()
+    # Downloads are each session's: the workspace listing no longer carries them.
+    assert "downloads" not in body and "browser" not in body
+    assert [f["name"] for f in held["downloads"]] == ["movie.mp4"]
+    assert held["browser"] is True
     assert [f["name"] for f in body["screenshots"]] == ["shot.png"]
     assert [f["name"] for f in body["files"]] == ["report.pdf"]
-    assert body["browser"] is True
 
 
 def test_clearing_screenshots_leaves_files(client, live):
@@ -88,7 +93,7 @@ def test_clearing_downloads_empties_the_grid_store(client, live):
         patch.object(browser.Grid, "is_alive", return_value=True),
         patch.object(browser.Grid, "clear_files") as clear,
     ):
-        response = client.delete(f"/admin/workspaces/{KEY}/files/downloads", headers=AUTH)
+        response = client.delete(f"/admin/workspaces/{KEY}/files/downloads?session=default", headers=AUTH)
     assert response.status_code == 200, response.text
     clear.assert_called_once_with("abc")
     # Screenshots are ours and elsewhere, so clearing the Grid's store leaves
@@ -107,7 +112,7 @@ def test_a_reaped_browser_has_no_downloads_to_clear(client, data_server):
         patch.object(browser.Grid, "is_alive", return_value=False),
         patch.object(browser.Grid, "clear_files") as clear,
     ):
-        response = client.delete(f"/admin/workspaces/{KEY}/files/downloads", headers=AUTH)
+        response = client.delete(f"/admin/workspaces/{KEY}/files/downloads?session=default", headers=AUTH)
     assert response.status_code == 200, response.text
     clear.assert_not_called()
 
@@ -136,7 +141,7 @@ def test_a_grid_500_on_clear_is_not_reported_as_success(client, live):
             return_value=_FakeGridResponse(500),
         ),
     ):
-        response = client.delete(f"/admin/workspaces/{KEY}/files/downloads", headers=AUTH)
+        response = client.delete(f"/admin/workspaces/{KEY}/files/downloads?session=default", headers=AUTH)
     assert response.status_code >= 500, response.text
     # The Grid's own error text never reaches the caller verbatim; only the
     # errors.py-decided message does.
@@ -153,7 +158,7 @@ def test_a_grid_404_on_clear_is_success(client, live):
             return_value=_FakeGridResponse(404),
         ),
     ):
-        response = client.delete(f"/admin/workspaces/{KEY}/files/downloads", headers=AUTH)
+        response = client.delete(f"/admin/workspaces/{KEY}/files/downloads?session=default", headers=AUTH)
     assert response.status_code == 200, response.text
 
 
@@ -369,8 +374,8 @@ def test_a_storage_fault_keeping_a_recording_is_a_5xx(client, live, monkeypatch)
     [
         ("get", f"/admin/workspaces/{KEY}/files"),
         ("post", f"/admin/workspaces/{KEY}/files/screenshots/a.png/keep"),
-        ("delete", f"/admin/workspaces/{KEY}/files/downloads"),
-        ("delete", f"/admin/workspaces/{KEY}/session"),
+        ("delete", f"/admin/workspaces/{KEY}/files/downloads?session=default"),
+        ("delete", f"/admin/workspaces/{KEY}/session?session=default"),
     ],
 )
 def test_an_admin_file_or_session_route_reads_the_store_off_the_event_loop(
@@ -406,6 +411,6 @@ def test_ending_a_session_whose_store_read_fails_answers_json(
         raise StoreUnavailable("redis is down")
 
     monkeypatch.setattr(live.workspaces.store, "get", down)
-    answered = client.delete(f"/admin/workspaces/{KEY}/session", headers=AUTH)
+    answered = client.delete(f"/admin/workspaces/{KEY}/session?session=default", headers=AUTH)
     assert answered.status_code >= 500
     assert answered.json() == {"error": "redis is down"}

@@ -53,6 +53,8 @@ REFRESH_SECONDS = 30.0
 # from when a stream opens, whatever else it sends: `/admin/events` sends it as
 # a `beat` event, and the capture tail (`capture.py`) as a comment.
 HEARTBEAT = 20.0
+# A per-session admin route's refusal when ``?session=`` is absent (a 400).
+UNNAMED = "name the session with ?session="
 # How old a broadcast marked since it was computed may be and still be handed
 # out as "now": to a page that has just connected, and to
 # `GET /admin/workspaces`. An unmarked one is handed out until REFRESH_SECONDS.
@@ -126,26 +128,25 @@ def moved(workspaces, key: str, shared):
 
 def session_key(workspaces, key: str, request: Request) -> tuple[str, str]:
     """The session ``?session=`` names in the workspace ``key``, as ``(its
-    key, its name)``: when absent, the head of its list, or ``default`` when
-    the list is empty; a ValueError (a 400) for a name that cannot be one.
-    Blocking: it reads the store, and moves a record in the shape before
-    WS-81 first (WS-90), as every route on one session reaches it here."""
+    key, its name)``; an ``InvalidName`` (a 400) when none is named or the
+    name cannot be one. A per-session admin route always names its session:
+    main is never a route, so an absent name is refused, not read as the
+    head. Blocking: it reads the store, and moves a record in the shape
+    before WS-81 first (WS-90), as every route on one session reaches it
+    here."""
     named = request.query_params.get("session")
+    if not named:
+        raise InvalidName(UNNAMED)
     migrated(workspaces, key)
-    if named:
-        named = sessions.valid_session_name(named)
-    else:
-        named = workspaces.head_of(key) or sessions.DEFAULT
+    named = sessions.valid_session_name(named)
     return sessions.key_of(key, named), named
 
 
 def known_session(workspaces, key: str, request: Request) -> tuple[str, str]:
     """`session_key`, for a route that reads or ends a session that must exist:
-    a NotFound (a 404) for a session ``?session=`` names that has no record.
-    With none named, the head (or ``default``) answers, a workspace with no
-    record included."""
+    a NotFound (a 404) for a session ``?session=`` names that has no record."""
     skey, named = session_key(workspaces, key, request)
-    if request.query_params.get("session") and workspaces.store.get(skey) is None:
+    if workspaces.store.get(skey) is None:
         # Not the name: the log line that refuses it must carry none.
         raise NotFound(f"workspace {key!r} has no session of that name")
     return skey, named
@@ -205,20 +206,21 @@ def site_data_stamp(data: dict, entries) -> tuple[dict, str]:
 
 def listed_sessions(workspaces, workspace: str, shared, running: dict) -> list[dict]:
     """The sessions of ``workspace`` for its row, in list order: ``{name,
-    label, default, live, browser, site_data_rev}``, ``default`` true on the
-    head, each rev its own record's snapshot's, so a picked session's Site
-    data reloads on its own save. A session whose record expired is left out
-    (and its name pruned); ``shared`` is the workspace's record, whose
-    history orders each snapshot's hosts."""
+    main, live, browser, last_used, site_data_rev}``. ``main`` is true on the
+    head, ``last_used`` is in epoch seconds or None before its first bind, and
+    each rev is its own record's snapshot's, so a picked session's Site data
+    reloads on its own save. A session whose record expired is left out (and
+    its name pruned); ``shared`` is the workspace's record, whose history
+    orders each snapshot's hosts."""
     found = workspaces.listed(workspace) if shared is not None else []
     head = found[0][0] if found else None
     return [
         {
             "name": name,
-            "label": name,
-            "default": name == head,
+            "main": name == head,
             "live": bool(r.session_id) and r.session_id in running,
             "browser": (r.settings or {}).get("browser") or DEFAULT_BROWSER,
+            "last_used": int(r.last_used) or None,
             "site_data_rev": site_data_stamp(r.site_data, shared.entries(name))[1],
         }
         for name, r in found
@@ -753,7 +755,7 @@ def mount(
     @guarded
     async def admin_session(request: Request) -> JSONResponse:
         """One session's row, as the Session tab shows it: ``?session=`` names
-        it, the head when absent. A session named with no record is a 404."""
+        it, and is required. A session named with no record is a 404."""
         workspace = request.path_params["key"]
 
         def read() -> dict:
@@ -764,9 +766,9 @@ def mount(
             return {
                 "key": workspace,
                 "session": name,
-                "label": name,
-                "default": name == top.head,
+                "main": name == top.head,
                 **session_facts(workspaces, key, record, running, listed),
+                "last_used": int(record.last_used) or None,
                 "url": top.page(name) or None,
             }
 
@@ -784,7 +786,7 @@ def mount(
     @broadcast.changes
     async def admin_end_session(request: Request) -> JSONResponse:
         """End the browser a session holds, keeping its record and every other
-        session's browser: ``?session=`` names it, the head when absent.
+        session's browser: ``?session=`` names it, and is required.
 
         The record stays (the browser choice, the page it was on), so the next
         ``open_session`` carries on where it left off. Nothing attached is

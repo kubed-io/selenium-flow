@@ -91,18 +91,18 @@ def server(hub):
 
 
 def mint(client):
-    return client.get("/admin/workspaces/w1/live", headers=AUTH).json()["url"]
+    return client.get("/admin/workspaces/w1/live?session=default", headers=AUTH).json()["url"]
 
 
 def test_the_mint_answers_a_signed_url_bound_to_the_admin(client):
-    body = client.get("/admin/workspaces/w1/live", headers=AUTH).json()
+    body = client.get("/admin/workspaces/w1/live?session=default", headers=AUTH).json()
     assert body["heartbeat"] == 10 and body["grace"] == 30
     assert body["url"].startswith("/admin/workspaces/w1/live/socket?session=default&exp=")
     assert "by=admin" in body["url"]
 
 
 def test_the_mint_is_behind_the_admin_door(client):
-    assert client.get("/admin/workspaces/w1/live").status_code == 401
+    assert client.get("/admin/workspaces/w1/live?session=default").status_code == 401
 
 
 @pytest.mark.parametrize(
@@ -116,7 +116,7 @@ def test_the_mint_is_behind_the_admin_door(client):
 )
 def test_the_mint_refuses_with_404_and_a_reason(hub, name, enabled, reason):
     client = TestClient(build(enabled=enabled).mcp.server.http_app())
-    answered = client.get(f"/admin/workspaces/{name}/live", headers=AUTH)
+    answered = client.get(f"/admin/workspaces/{name}/live?session=default", headers=AUTH)
     assert answered.status_code == 404
     assert answered.json() == {"error": reason}
 
@@ -147,7 +147,7 @@ def closed_with(client, url, **kw):
 def test_an_altered_or_missing_link_closes_4401(client, change):
     url = mint(client)
     if change == "no query":
-        url = url.split("?")[0]
+        url = url.split("?")[0] + "?session=default"  # named, but unsigned
     else:
         name, value = change.split("=")
         pairs = [(k, value if k == name else v) for k, v in parse_qsl(urlsplit(url).query)]
@@ -199,7 +199,7 @@ def test_a_live_link_signed_59_seconds_ago_opens_the_view(client, hub, clock):
 
 
 def test_an_admin_header_opens_the_socket_without_a_link(client):
-    with client.websocket_connect(SOCKET, headers=AUTH) as ws:
+    with client.websocket_connect(SOCKET + "?session=default", headers=AUTH) as ws:
         assert ws.receive_json() == {"type": "mode", "mode": "watch"}
 
 
@@ -223,7 +223,7 @@ def test_a_4004_refusal_is_a_refused_audit_line(hub, caplog, name, enabled, reas
     client = TestClient(build(enabled=enabled).mcp.server.http_app())
     with caplog.at_level(logging.INFO, logger="kubed.selenium_flow.live"):
         gone = closed_with(
-            client, f"/admin/workspaces/{name}/live/socket", headers=AUTH
+            client, f"/admin/workspaces/{name}/live/socket?session=default", headers=AUTH
         )
     assert (gone.code, gone.reason) == (4004, reason)
     warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
@@ -252,7 +252,7 @@ def test_an_unreadable_password_file_is_a_warning_naming_the_path(
 
 def test_a_refusal_is_logged_without_the_link(client, caplog):
     with caplog.at_level("INFO"):
-        closed_with(client, SOCKET + "?exp=1&sig=00")
+        closed_with(client, SOCKET + "?session=default&exp=1&sig=00")
     text = caplog.text
     assert "refused" in text and "sig=00" not in text and GRID_ID not in text
 
@@ -267,7 +267,7 @@ def test_the_payload_says_when_live_is_off(hub):
 
 
 def test_an_unbound_link_never_opens_the_socket(client):
-    gone = closed_with(client, links.sign(SOCKET, TOKEN, 60))
+    gone = closed_with(client, SOCKET + "?session=default&" + links.sign(SOCKET, TOKEN, 60).partition("?")[2])
     assert (gone.code, gone.reason) == (4401, "unauthorized")
 
 
@@ -285,7 +285,7 @@ def test_without_a_token_the_url_is_unsigned_and_the_viewer_is_open(
     password = tmp_path / "vnc"
     password.write_text("secret\n")
     client = TestClient(build(token=None, password_file=str(password)).mcp.server.http_app())
-    url = client.get("/admin/workspaces/w1/live").json()["url"]
+    url = client.get("/admin/workspaces/w1/live?session=default").json()["url"]
     assert url == SOCKET + "?session=default"
     with (
         caplog.at_level("INFO", logger="kubed.selenium_flow.live"),
@@ -303,7 +303,7 @@ def test_without_a_token_the_url_is_unsigned_and_the_viewer_is_open(
 
 
 def test_a_forged_workspace_name_cannot_forge_a_log_line(client, caplog):
-    path = "/admin/workspaces/x%0Alive:%20admin%20opened/live/socket"
+    path = "/admin/workspaces/x%0Alive:%20admin%20opened/live/socket?session=default"
     with caplog.at_level("INFO", logger="kubed.selenium_flow.live"):
         closed_with(client, path)
     records = [r for r in caplog.records if r.name == "kubed.selenium_flow.live"]
@@ -365,14 +365,14 @@ def test_a_failure_after_accept_closes_1011_and_logs_its_type(
             raise RuntimeError("https://secret-host/jwks blew up")
 
         monkeypatch.setattr(server.doors.admin, "admit", admit)
-        url, headers = SOCKET, AUTH
+        url, headers = SOCKET + "?session=default", AUTH
     with caplog.at_level(logging.INFO, logger="kubed.selenium_flow.live"):
         gone = closed_with(client, url, headers=headers)
     assert (gone.code, gone.reason) == (1011, "the live view failed")
     assert "RuntimeError" in caplog.text and "secret-host" not in caplog.text
 
 
-PASTE = "/admin/workspaces/w1/live/paste"
+PASTE = "/admin/workspaces/w1/live/paste?session=default"
 
 
 @pytest.fixture
@@ -457,7 +457,7 @@ def test_a_refused_paste_logs_no_text(client, server, typing, caplog):
 def test_paste_with_no_browser_is_404(client, server):
     held(server.tunnels, "idle/default", "admin", "control", "g-idle")
     answered = client.post(
-        "/admin/workspaces/idle/live/paste", json={"text": "x"}, headers=AUTH
+        "/admin/workspaces/idle/live/paste?session=default", json={"text": "x"}, headers=AUTH
     )
     assert answered.status_code == 404
 
