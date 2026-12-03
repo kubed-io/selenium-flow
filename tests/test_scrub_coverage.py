@@ -688,9 +688,9 @@ async def test_text_served_as_bytes_is_scrubbed_and_an_image_passes(monkeypatch)
 
 @pytest.mark.parametrize("uri", ["skill://selenium-flow/driving-a-browser/SKILL.md", "flow://schema",
                                  "secret://secrets", "ui://selenium-flow/component",
-                                 "prompts://selenium-flow/build_flow.md",
-                                 "agents://selenium-flow/explorer.md",
-                                 "prompts://selenium-flow/_index.json"])
+                                 "prompt://selenium-flow/build_flow.md",
+                                 "agent://selenium-flow/explorer.md",
+                                 "prompt://selenium-flow/_index.json"])
 async def test_what_the_server_wrote_is_not_scanned(monkeypatch, uri):  # ruling 16
     from fastmcp.resources import ResourceContent
 

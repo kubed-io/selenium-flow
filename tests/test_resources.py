@@ -148,15 +148,20 @@ def test_the_mcp_pointer_gives_every_skill_its_address():  # PLG-58, PROT-29
 
 
 async def test_the_instructions_carry_the_gateway_prefix(reader):  # named difference 5
+    # Served text writes the skill scheme's prefix as a segment: `skill://sf/<name>/…`
+    # (quick-mcp#145, GW-13). The listings' own prefix stays `sf+`.
+    first = "skill://sf/selenium-flow/driving-a-browser/SKILL.md"
+    pattern = PATTERN.replace("skill://", "skill://sf/")
+    example = EXAMPLE.replace("skill://", "skill://sf/")
     async with over_http(reader, {"X-MCP-Resource-Prefix": "sf+"}) as c:
-        assert "sf+skill://selenium-flow/driving-a-browser/SKILL.md" in c.instructions
-        assert "sf+" + PATTERN in c.instructions and "sf+" + EXAMPLE in c.instructions
+        assert first in c.instructions
+        assert pattern in c.instructions and example in c.instructions
     async with over_http(reader, {"Sf-Resource-Prefix": "sf+"}) as c:
-        assert "sf+skill://selenium-flow/driving-a-browser/SKILL.md" in c.instructions
-        assert "sf+" + PATTERN in c.instructions and "sf+" + EXAMPLE in c.instructions
+        assert first in c.instructions
+        assert pattern in c.instructions and example in c.instructions
     both = {"Sf-Resource-Prefix": "sf+", "X-MCP-Resource-Prefix": "gw+"}
     async with over_http(reader, both) as c:
-        assert "sf+skill://" in c.instructions and "gw+" not in c.instructions
+        assert "skill://sf/" in c.instructions and "gw+" not in c.instructions
     async with over_http(reader) as c:
         assert c.instructions == instructions.instructions(True)
 

@@ -63,26 +63,72 @@ def open_client(open_server, monkeypatch):
     ("probe", "status"),
     [("/health", 200), ("/started", 200), ("/ready", GRID_DOWN), ("/info", 200)],
 )
-def test_the_ops_endpoints_need_no_credentials(client, probe, status):
+def test_the_ops_endpoints_need_no_credentials(server, probe, status):
     """A kubelet has no token, so none of these may require one. `/ready` is the
-    only one that asks the Grid, and the Grid is unroutable here."""
-    assert client.get(probe).status_code == status
+    only one that asks the Grid, and the Grid is unroutable here. The probes are
+    kubed-mcp's, so they answer once the server has started."""
+    with TestClient(server.mcp.server.http_app()) as probes:
+        assert probes.get(probe).status_code == status
 
 
-def test_liveness_does_not_depend_on_the_grid(client):
+def test_liveness_does_not_depend_on_the_grid(server):
     """The split Dr K asked for. A liveness probe that failed on a Grid outage
     would restart every replica for a fault in another service, which is why
     this cluster was probing `/openapi.json` instead."""
-    assert client.get("/health").json() == {"status": "ok"}
-    assert client.get("/started").json() == {"status": "started"}
+    with TestClient(server.mcp.server.http_app()) as probes:
+        health = probes.get("/health").json()
+        assert health["status"] == "ok"
+        assert health["components"]["grid"] == {
+            "url": "http://grid.invalid:4444",
+            "workspaces": "memory",
+        }
+        assert probes.get("/started").json() == {"status": "started"}
 
 
-def test_readiness_is_the_one_that_asks_the_grid(client):
+def test_the_probes_are_503_until_the_server_has_started(server):
+    """Outside the lifespan nothing has started: `/started` says so, and
+    `/ready` asks no component."""
+    probes = TestClient(server.mcp.server.http_app())
+    assert probes.get("/started").status_code == GRID_DOWN
+    assert probes.get("/started").json() == {"status": "starting"}
+    assert probes.get("/ready").json() == {"status": "failed", "components": {}}
+
+
+def test_readiness_is_the_one_that_asks_the_grid(server):
     """A server that cannot reach a Grid can accept a call and do nothing with
     it, so this is where a 503 belongs: out of the Service, still running."""
-    response = client.get("/ready")
+    with TestClient(server.mcp.server.http_app()) as probes:
+        response = probes.get("/ready")
     assert response.status_code == GRID_DOWN
-    assert response.json()["status"] == "degraded"
+    assert response.json() == {
+        "status": "failed",
+        "components": {
+            "grid": {"status": "failed", "detail": "the Grid does not answer"}
+        },
+    }
+
+
+def test_readiness_reports_a_ready_grid(server, monkeypatch):
+    monkeypatch.setattr(server.actions.grid, "status", lambda: {"value": {"ready": True}})
+    monkeypatch.setattr(server.actions.grid, "session_count", lambda: 2)
+    with TestClient(server.mcp.server.http_app()) as probes:
+        response = probes.get("/ready")
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "ok",
+        "components": {"grid": {"status": "ok", "detail": "2 browsers"}},
+    }
+
+
+def test_a_grid_that_is_not_ready_is_a_503(server, monkeypatch):
+    monkeypatch.setattr(server.actions.grid, "status", lambda: {"value": {"ready": False}})
+    with TestClient(server.mcp.server.http_app()) as probes:
+        response = probes.get("/ready")
+    assert response.status_code == GRID_DOWN
+    assert response.json()["components"]["grid"] == {
+        "status": "failed",
+        "detail": "the Grid is not ready",
+    }
 
 
 def test_no_ops_endpoint_hands_out_the_grids_credentials(monkeypatch):
@@ -98,12 +144,12 @@ def test_no_ops_endpoint_hands_out_the_grids_credentials(monkeypatch):
         raise requests.exceptions.InvalidURL(f"Failed to parse: {grid}/status")
 
     monkeypatch.setattr(server.actions.grid, "status", quotes_the_url)
-    client = TestClient(server.mcp.server.http_app())
-    for probe in ("/ready", "/info"):
-        body = client.get(probe).text
-        assert "hunter2" not in body and "user:" not in body, probe
-    # Still a usable address: an IPv6 host keeps its brackets (Copilot, #35).
-    assert client.get("/info").json()["grid"] == "http://[fd00::1]:4444"
+    with TestClient(server.mcp.server.http_app()) as client:
+        for probe in ("/ready", "/health", "/info"):
+            body = client.get(probe).text
+            assert "hunter2" not in body and "user:" not in body, probe
+        # Still a usable address: an IPv6 host keeps its brackets (Copilot, #35).
+        assert client.get("/info").json()["grid"] == "http://[fd00::1]:4444"
 
 
 def test_readiness_asks_the_grid_off_the_event_loop(server, monkeypatch):
@@ -124,8 +170,8 @@ def test_readiness_asks_the_grid_off_the_event_loop(server, monkeypatch):
 
     monkeypatch.setattr(server.actions.grid, "status", status)
     monkeypatch.setattr(server.actions.grid, "session_count", lambda: 0)
-    client = TestClient(server.mcp.server.http_app())
-    assert client.get("/ready").status_code == 200
+    with TestClient(server.mcp.server.http_app()) as client:
+        assert client.get("/ready").status_code == 200
     assert on_loop == [False], "the Grid was dialled on the event loop"
 
 
@@ -186,11 +232,13 @@ def test_the_probes_answer_when_the_grid_url_is_malformed():
 
     # No closing bracket: `urlsplit().port` raises on this.
     server = SeleniumMCP({"grid": {"url": "http://user:hunter2@[fd00::1:4444"}})
-    client = TestClient(server.mcp.server.http_app())
-    info = client.get("/info")
-    assert info.status_code == 200 and "hunter2" not in info.text
-    ready = client.get("/ready")
-    assert ready.status_code == GRID_DOWN and "hunter2" not in ready.text
+    with TestClient(server.mcp.server.http_app()) as client:
+        info = client.get("/info")
+        assert info.status_code == 200 and "hunter2" not in info.text
+        health = client.get("/health")
+        assert health.status_code == 200 and "hunter2" not in health.text
+        ready = client.get("/ready")
+        assert ready.status_code == GRID_DOWN and "hunter2" not in ready.text
 
 
 def test_endpoints_reject_a_wrong_token(client):
@@ -604,11 +652,15 @@ def test_the_ui_is_at_the_mount_root_and_the_old_path_redirects(prefixed):
 
 def test_the_ops_endpoints_answer_at_the_root_whatever_the_prefix(prefixed):
     """The one path whose reader did not choose the mount. A readiness probe
-    that 404s after a config change is the failure this avoids."""
-    client = TestClient(prefixed.mcp.server.http_app())
-    for probe in ("/health", "/started", "/ready", "/info"):
-        assert client.get(probe).status_code in (200, GRID_DOWN), probe
-        assert client.get(f"/flow{probe}").status_code in (200, GRID_DOWN), probe
+    that 404s after a config change is the failure this avoids. The probes are
+    kubed-mcp's and are served at the root only: under the mount they are 404,
+    where `/info` still answers."""
+    with TestClient(prefixed.mcp.server.http_app()) as client:
+        for probe in ("/health", "/started", "/ready", "/info"):
+            assert client.get(probe).status_code in (200, GRID_DOWN), probe
+        assert client.get("/flow/info").status_code == 200
+        for probe in ("/health", "/started", "/ready"):
+            assert client.get(f"/flow{probe}").status_code == 404, probe
 
 
 async def test_the_published_spec_describes_the_paths_actually_served(prefixed):
@@ -777,11 +829,12 @@ def test_the_browser_resource_says_admin_to_the_token(client):
 
 def test_readiness_remembers_the_grids_answer_for_two_seconds(server, monkeypatch):
     """A probe is unauthenticated and frequent; each hit dialled the Grid twice.
-    Both the ok answer and the failing one are kept, then asked again."""
-    from kubed.selenium_flow import routes
+    Both the ok answer and the failing one are kept, then asked again. The
+    window is kubed-mcp's `health.ready_ttl`, 2 s by default."""
+    from kubed.mcp import health as probes
 
     now = [100.0]
-    monkeypatch.setattr(routes, "clock", lambda: now[0])
+    monkeypatch.setattr(probes, "clock", lambda: now[0])
     dialled = []
     grid_up = [True]
 
@@ -793,21 +846,21 @@ def test_readiness_remembers_the_grids_answer_for_two_seconds(server, monkeypatc
 
     monkeypatch.setattr(server.actions.grid, "status", status)
     monkeypatch.setattr(server.actions.grid, "session_count", lambda: 3)
-    client = TestClient(server.mcp.server.http_app())
-    assert client.get("/ready").status_code == 200
-    grid_up[0] = False
-    now[0] += 1.9
-    assert client.get("/ready").json()["browsers"] == 3
-    assert len(dialled) == 1, "a second hit inside the window dialled the Grid"
-    now[0] += 0.2
-    down = client.get("/ready")
-    assert down.status_code == GRID_DOWN and len(dialled) == 2
-    grid_up[0] = True
-    now[0] += 1.9
-    assert client.get("/ready").status_code == GRID_DOWN, "the failure is kept too"
-    assert len(dialled) == 2
-    now[0] += 0.2
-    assert client.get("/ready").status_code == 200 and len(dialled) == 3
+    with TestClient(server.mcp.server.http_app()) as client:
+        assert client.get("/ready").status_code == 200
+        grid_up[0] = False
+        now[0] += 1.9
+        assert client.get("/ready").json()["components"]["grid"]["detail"] == "3 browsers"
+        assert len(dialled) == 1, "a second hit inside the window dialled the Grid"
+        now[0] += 0.2
+        down = client.get("/ready")
+        assert down.status_code == GRID_DOWN and len(dialled) == 2
+        grid_up[0] = True
+        now[0] += 1.9
+        assert client.get("/ready").status_code == GRID_DOWN, "the failure is kept too"
+        assert len(dialled) == 2
+        now[0] += 0.2
+        assert client.get("/ready").status_code == 200 and len(dialled) == 3
 
 
 @pytest.mark.parametrize(

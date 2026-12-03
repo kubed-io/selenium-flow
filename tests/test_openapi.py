@@ -51,7 +51,8 @@ async def test_it_is_openapi_31(spec):
 async def test_every_endpoint_is_documented(spec):
     for path, action in ENDPOINTS.items():
         assert route_for(path, action) in spec["paths"]
-    assert "/health" in spec["paths"]
+    # The probes are kubed-mcp's and not described here; `/info` is.
+    assert "/info" in spec["paths"]
 
 
 async def test_the_browser_resource_carries_its_three_methods(spec):
@@ -155,9 +156,9 @@ async def test_every_action_declares_a_response_shape(spec):
     assert {"open_session", "end_browser"} <= set(RESPONSES)
 
 
-async def test_health_is_exempt_from_security(spec):
-    """A kubelet has no token; the document must say so."""
-    assert spec["paths"]["/health"]["get"]["security"] == []
+async def test_info_is_exempt_from_security(spec):
+    """An operator has no token; the document must say so."""
+    assert spec["paths"]["/info"]["get"]["security"] == []
     assert spec["security"] == [{"bearerAuth": []}]
 
 

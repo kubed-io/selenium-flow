@@ -25,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Adopts kubed-mcp 0.9 (#260). **BREAKING:** `/ready` answers `{status, components: {grid: {status, detail}}}` (503 when the Grid is down or not ready), `/health` carries `name`, `version` and `components`, and `/started` is 503 until the server has started; the three answer at the root only, not under `ROUTE_PREFIX`.
+- **BREAKING:** `prompts://selenium-flow/…` is `prompt://selenium-flow/…` and `agents://selenium-flow/…` is `agent://selenium-flow/…`. Behind `Sf-Resource-Prefix: sf+`, served text writes `skill://sf/…`.
+- `serving.log_level` is `logging.level` in the config file; `LOG_LEVEL` and `--log-level` are unchanged. The access line is held at DEBUG: set `LOG_LEVELS` to `{"uvicorn.access": "INFO"}` to keep it.
 - The admin page lists a workspace's sessions alike: a chip each with its browser and last use, `main` on the first, End *name* and End all in the toolbar; the admin API's per-session routes require `?session=` (#249).
 - **BREAKING:** `open_session` on a live session you hold joins it and ends nothing (`joined: true`); results and `workspace://current` say `main` where they said `default`, and `label` is gone (#247).
 - When the main session is idle, `open_session` in another session makes that one main, and the old main's next result says so (`main_moved`) (#247).

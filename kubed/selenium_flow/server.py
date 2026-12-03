@@ -35,6 +35,7 @@ from .core.actions import Actions
 from .core.browser import SHOWN_TIMEOUT, Grid
 from .flows import api as flowapi
 from .flows import store as flowstore
+from .health import GridHealth
 from .http import access_log, admin, files
 from .http import auth as http_auth
 from .http.access_log import RouteTemplates
@@ -174,11 +175,15 @@ class SeleniumMCP:
             if argv is not None or environ is not None
             else {"config": config or {}}
         )
+        # The probes are kubed-mcp's; the Grid is this server's part of them.
+        # It is handed the Grid once that is built.
+        self.health = GridHealth()
         try:
             # The name is the skill's namespace too: skill://<SERVER_NAME>/<skill>.
             self.mcp = QuickMCP(
                 SERVER_NAME,
                 sections=SECTIONS,
+                components=[self.health],
                 **loading,
                 instructions=instructions.instructions(),
                 # kubed-mcp's delivery inputs in this server's spelling too:
@@ -512,6 +517,7 @@ class SeleniumMCP:
         # Inside `failures`, so a read that cannot be scrubbed answers the
         # fixed sentence and `Explained` passes it on as it is.
         scrubbed.install(self.mcp, self.workspaces)
+        self.health.bind(self.grid, self.workspaces)
         routes.register(
             self.mcp,
             self.actions,

@@ -26,13 +26,10 @@ from .schemas import (
     ERROR,
     FILE_SCHEMAS,
     FLOW_SCHEMAS,
-    HEALTH,
     INFO,
-    READY,
     RESPONSES,
     SECRET_SCHEMAS,
     SITE_DATA_SCHEMAS,
-    STARTED,
     WORKSPACE_PARAMETERS,
 )
 
@@ -130,7 +127,7 @@ async def build_spec(
         for action in set(endpoints.values())
     }
 
-    schemas: dict[str, dict] = {"Error": ERROR, "Health": HEALTH}
+    schemas: dict[str, dict] = {"Error": ERROR}
     paths: dict[str, dict] = {}
 
     for path, action in endpoints.items():
@@ -274,64 +271,23 @@ async def build_spec(
     paths.update(_site_data_paths(prefix))
     _held(paths)
 
-    # One ops endpoint per question a probe asks. Each also answers at the
-    # root; the document names the mounted one.
-    schemas["Started"] = STARTED
-    schemas["Ready"] = READY
+    # `/info` also answers at the root; the document names the mounted one. The
+    # probes (`/health`, `/started`, `/ready`) are kubed-mcp's, at the root.
     schemas["Info"] = INFO
-    ops = (
-        (
-            "health",
-            "Liveness: is this process still working?",
-            "Says nothing about the Grid deliberately — a liveness probe that "
-            "failed on a Grid outage would restart every replica for a fault in "
-            "another service. Also answers at the root, whatever the mount.",
-            "Health",
-            False,
-        ),
-        (
-            "started",
-            "Startup: has this process finished coming up?",
-            "Answers once the routes are registered. Separate from liveness "
-            "because the two differ in what a failure means: not yet, versus no "
-            "longer.",
-            "Started",
-            False,
-        ),
-        (
-            "ready",
-            "Readiness: can this process serve a request right now?",
-            "The one that depends on the Grid: a server that cannot reach one "
-            "can accept a call and do nothing with it. A 503 takes the pod out "
-            "of the Service and leaves it running.",
-            "Ready",
-            True,
-        ),
-        (
-            "info",
-            "What this process is: version, mount, and what it is wired to.",
-            "Not a probe — the question an operator asks when a call went "
-            "somewhere unexpected. The Grid is named without its credentials.",
-            "Info",
-            False,
-        ),
-    )
-    for name, summary, description, schema_name, grid in ops:
-        answers = {"200": _answer(summary, _ref(schema_name))}
-        if grid:
-            answers["503"] = _answer(
-                "The Grid is unreachable or not ready.", _ref("Ready")
-            )
-        paths[f"{prefix}/{name}"] = {
-            "get": {
-                "operationId": name,
-                "summary": summary,
-                "description": description,
-                "tags": ["ops"],
-                "security": [],
-                "responses": answers,
-            }
+    summary = "What this process is: version, mount, and what it is wired to."
+    paths[f"{prefix}/info"] = {
+        "get": {
+            "operationId": "info",
+            "summary": summary,
+            "description": (
+                "Not a probe — the question an operator asks when a call went "
+                "somewhere unexpected. The Grid is named without its credentials."
+            ),
+            "tags": ["ops"],
+            "security": [],
+            "responses": {"200": _answer(summary, _ref("Info"))},
         }
+    }
 
     spec = {
         "openapi": "3.1.0",

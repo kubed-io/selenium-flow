@@ -14,10 +14,14 @@ the Grid, which runs Chrome and Firefox.
 GRID_URL=http://selenium-grid-selenium-hub.<namespace>.svc.cluster.local:4444
 ```
 
-`GET /ready` reports whether the Grid is reachable and how many browsers are
-live; a server that cannot see a Grid is not ready. `/health` says the process is
-up, `/started` that it finished starting, `/info` what it is wired to. None needs
-credentials, and all four answer at the root as well as under `ROUTE_PREFIX`.
+`GET /ready` reports whether the Grid is reachable: `{"status": "ok", "components":
+{"grid": {"status": "ok", "detail": "2 browsers"}}}`, or a 503 with `"status": "failed"`
+when the Grid does not answer or is not ready. An answer is reused for
+`HEALTH_READY_TTL` seconds (2 by default). `/health` says the process is up, and
+never asks the Grid; `/started` is 503 until the server has started. These three
+answer at the root only, whatever `ROUTE_PREFIX` is, so point the probes there.
+`/info` says what the server is wired to and answers under `ROUTE_PREFIX` too.
+None needs credentials.
 
 ```bash
 docker compose up --build      # server + a standalone Grid, auth off
@@ -49,7 +53,8 @@ key in it stops the server.
 | `RECORDING_WATCH` / `RECORDING_POLL` | `auto` / `1000` | `events` or `poll` to watch that folder, and the poll interval in ms |
 | `SECRETS_DIRS` | unset | colon-separated directories of secrets; unset means none (*Secrets on the server*) |
 | `PUBLIC_BASE_URL` | unset | where browsers reach this server: file links become absolute, and `workspace://current` gains `config_url` |
-| `LOG_LEVEL` | `INFO` | `DEBUG`, `WARNING`, `ERROR` or `CRITICAL` |
+| `LOG_LEVEL` | `INFO` | `DEBUG`, `WARNING`, `ERROR` or `CRITICAL` (config key `logging.level`) |
+| `LOG_LEVELS` | unset | a logger's own level over the root's, as JSON: `{"uvicorn.access": "INFO"}` brings the access line back, which 0.9 holds at DEBUG |
 | `GRACEFUL_TIMEOUT` | `15` | seconds a stop gives the calls in flight |
 
 On Kubernetes, keep `terminationGracePeriodSeconds` above `GRACEFUL_TIMEOUT` plus any preStop sleep,
