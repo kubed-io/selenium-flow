@@ -100,8 +100,8 @@ async def test_the_tools_are_what_they_were(server, resources):
 
 ROOTS = {
     "skill://selenium-flow/": "plugin/skills/",
-    "prompts://selenium-flow/": "plugin/commands/",
-    "agents://selenium-flow/": "plugin/agents/",
+    "prompt://selenium-flow/": "plugin/commands/",
+    "agent://selenium-flow/": "plugin/agents/",
 }
 SERVER_INFO = "io.modelcontextprotocol/serverInfo"
 DIRECTORY = "inode/directory"
@@ -240,8 +240,8 @@ async def plugin_surface(
     the wire: ``request`` sends even the methods a client knows, so a result is
     the server's dict and not a client model's reading of it.
 
-    It reads only the plugin's URIs (``skill://``, ``prompts://``,
-    ``agents://``): the others ask the Grid. A skill is walked when either
+    It reads only the plugin's URIs (``skill://``, ``prompt://``,
+    ``agent://``): the others ask the Grid. A skill is walked when either
     listing names it, and is read through ``skills/get``, which answers under
     every Via.
     """
@@ -297,7 +297,7 @@ async def plugin_surface(
 
         for entry in entries:
             await walk(entry["uri"].removesuffix("/SKILL.md"))
-        for start in ("prompts://selenium-flow", "agents://selenium-flow"):
+        for start in ("prompt://selenium-flow", "agent://selenium-flow"):
             await walk(start)
         cell["resources/directory/read"] = directories
 
@@ -393,7 +393,7 @@ def test_a_file_unlike_its_disk_copy_keeps_its_text():
     assert stood_in(uri, text) == f"<{relative(uri)}>"
     assert stood_in(uri, text.replace("\n", "\r\n")) == text.replace("\n", "\r\n")
     assert stood_in(uri, text + "\n") == text + "\n"
-    uri = "prompts://selenium-flow/build_flow.md"
+    uri = "prompt://selenium-flow/build_flow.md"
     text = on_disk(uri).read_text(encoding="utf-8")
     assert stood_in(uri, text) == "<plugin/commands/build_flow.md>"
     assert stood_in(uri, text.replace("\n", "\r\n")) == text.replace("\n", "\r\n")
@@ -406,14 +406,14 @@ def test_on_disk_maps_only_plugin_files():
     assert on_disk("skill://selenium-flow/signing-in/_manifest") is None
     assert on_disk("skill://selenium-flow/signing-in/_index.md") is None
     assert on_disk("workspace://current") is None
-    assert on_disk("prompts://selenium-flow/build_flow.md") == (
+    assert on_disk("prompt://selenium-flow/build_flow.md") == (
         skill.plugin_path() / "commands/build_flow.md"
     )
-    assert on_disk("agents://selenium-flow/explorer.md") == (
+    assert on_disk("agent://selenium-flow/explorer.md") == (
         skill.plugin_path() / "agents/explorer.md"
     )
-    assert on_disk("prompts://selenium-flow/_index.json") is None
-    assert on_disk("agents://selenium-flow") is None
+    assert on_disk("prompt://selenium-flow/_index.json") is None
+    assert on_disk("agent://selenium-flow") is None
 
 
 # ---- the OpenAPI document ----------------------------------------------------

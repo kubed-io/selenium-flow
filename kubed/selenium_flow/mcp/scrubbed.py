@@ -50,7 +50,7 @@ from . import clients
 log = logging.getLogger(__name__)
 
 # Text this server wrote, which holds no value.
-EXEMPT = ("skill://", "prompts://", "agents://", "ui://", "flow://schema", "secret://secrets")
+EXEMPT = ("skill://", "prompt://", "agent://", "ui://", "flow://schema", "secret://secrets")
 
 # Media types that are text whatever their `text/` prefix says.
 TEXT_TYPES = frozenset(
