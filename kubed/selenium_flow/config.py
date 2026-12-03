@@ -430,8 +430,9 @@ class LiveSettings(Section):
         env="LIVE_GRACE",
         arg="--live-grace",
     )
-    # At least 30: two of the progress heartbeat's 15 s (`mcp/progress.py`), and
-    # under Claude Code's two-minute move of a slow call to the background.
+    # At least 30: two of the progress heartbeat's 15 s (kubed-mcp's `heartbeat`
+    # default, `progress.HEARTBEAT`), and under Claude Code's two-minute move of
+    # a slow call to the background.
     await_cap: int = Field(
         90,
         ge=30,
@@ -704,7 +705,9 @@ SECTION_CLASSES: dict[str, type[BaseModel]] = {
 }
 
 # What `QuickMCP(sections=)` registers: the root, then this server's own, and
-# the built-in `openapi` section with its default overridden.
+# the built-in `openapi` section with its default overridden. `mcp.waiting.Tasks`,
+# the tasks component's section, joins it in `server.py`: its module imports
+# FastMCP, which this one must not.
 SECTIONS: tuple[type[BaseModel], ...] = (
     ServerSettings,
     *(

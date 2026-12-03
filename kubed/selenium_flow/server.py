@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from kubed.mcp import Config, QuickMCP
+from kubed.mcp.tasks import TasksComponent
 from starlette.middleware import Middleware
 
 from . import capture as capture_module
@@ -157,8 +158,8 @@ class SeleniumMCP:
                 if telemetry is not None:
                     telemetry.stop()
                 # First, every waiter is let go before anything it waits on
-                # stops. `waiting.Tasks` has already done it; again here is a
-                # no-op.
+                # stops. The tasks component has already done it; again here is
+                # a no-op.
                 controls.stop()
                 if collector is not None:
                     await collector.stop()
@@ -182,8 +183,13 @@ class SeleniumMCP:
             # The name is the skill's namespace too: skill://<SERVER_NAME>/<skill>.
             self.mcp = QuickMCP(
                 SERVER_NAME,
-                sections=SECTIONS,
-                components=[self.health],
+                sections=(*SECTIONS, waiting.Tasks),
+                components=[
+                    self.health,
+                    # Docket's worker waits for its tasks when it stops, so the
+                    # controls let every waiter go first.
+                    TasksComponent(before_drain=[self._release_waiters]),
+                ],
                 **loading,
                 instructions=instructions.instructions(),
                 # kubed-mcp's delivery inputs in this server's spelling too:
@@ -405,9 +411,6 @@ class SeleniumMCP:
         # Built above, because the routes and the workspaces hold it too; the
         # tools are handed it as `Inject[Actions]`.
         self.mcp.singleton(Actions, instance=self.actions)
-        # Docket's worker waits for its tasks when it stops, so the controls
-        # let every waiter go first.
-        self.mcp.add_extension(waiting.Tasks(first=self.controls.stop))
         tools.register(self.mcp, self.workspaces, self.secrets, live=settings.live)
 
         # The skill, the prompts a person picks (a failed run's hint names
@@ -562,6 +565,11 @@ class SeleniumMCP:
         self.bus.subscribe(
             "call.finished", lambda _event: broadcast.mark(), name="admin-calls"
         )
+
+    async def _release_waiters(self) -> None:
+        """Docket's worker waits for the tasks it runs when it stops: every waiter
+        goes first (`TasksComponent`'s ``before_drain``)."""
+        self.controls.stop()
 
     def run(self) -> None:
         """Serve as the settings say, blocking until the process is stopped.
