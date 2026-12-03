@@ -299,7 +299,8 @@ async def test_the_declaration_stands_without_the_skills_one(tmp_path):
     mcp = plugin(tmp_path, {"explorer.md": GOOD}, with_skill=False)
     async with Client(mcp.server, mode="legacy") as client:
         extensions = client.session.server_capabilities.extensions
-    assert extensions == {EXTENSION_ID: {"listChanged": False}}
+    # 0.9 declares the rules extension on every server, plugins with a rule or not.
+    assert extensions == {EXTENSION_ID: {"listChanged": False}, "io.kubed/rules": {}}
 
 
 async def test_a_caller_cannot_change_what_the_next_caller_is_served():
