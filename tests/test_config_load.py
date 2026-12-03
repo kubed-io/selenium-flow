@@ -51,10 +51,10 @@ def test_a_malformed_section_in_the_file_stops_the_boot_even_when_args_set_its_k
 
 
 def test_the_config_file_comes_from_env_when_no_flag(tmp_path):
-    path = _file(tmp_path, "serving:\n  log_level: DEBUG\n")
+    path = _file(tmp_path, "logging:\n  level: DEBUG\n")
     cfg, sources = loaded(environ={"CONFIG_FILE": path})
-    assert cfg.serving.log_level == "DEBUG"
-    assert sources["serving.log_level"] == Source("file", path)
+    assert cfg.logging.level == "DEBUG"
+    assert sources["logging.level"] == Source("file", path)
     assert config.config_file(sources) == path
 
 
@@ -110,7 +110,7 @@ def test_browser_is_not_read_from_the_unix_convention_env_var():
         pytest.param(
             "WORKSPACE_TTL", {"WORKSPACE_TTL": "soon"}, id="a-bad-env-value-names-the-variable"
         ),
-        pytest.param("log_level", {"LOG_LEVEL": "loud"}, id="a-bad-log-level-stops-the-boot"),
+        pytest.param(r"logging\.level", {"LOG_LEVEL": "loud"}, id="a-bad-log-level-stops-the-boot"),
         pytest.param(
             r"live\.grace", {"LIVE_GRACE": "10"}, id="a-live-grace-under-fifteen-is-refused"
         ),
@@ -165,7 +165,7 @@ def test_a_malformed_secrets_dirs_is_a_config_error_not_a_crash(tmp_path, body):
 
 @pytest.mark.parametrize("body, field", [
     ("data:\n  dir: 1\n", r"data\.dir"),
-    ("serving:\n  log_level: 5\n", r"serving\.log_level"),
+    ("logging:\n  level: 5\n", r"logging\.level"),
     ("session:\n  browser: 5\n", r"session\.browser"),
 ])
 def test_a_wrong_typed_before_validated_setting_is_a_config_error_not_a_crash(tmp_path, body, field):
@@ -174,7 +174,7 @@ def test_a_wrong_typed_before_validated_setting_is_a_config_error_not_a_crash(tm
     (`dirs`) was fixed to. `dir`'s validator is `mode="after"`, so
     pydantic's own str|None check already rejects a non-string before the
     validator ever sees it — this locks that in alongside the two that do
-    run `mode="before"` (`browser`, `log_level`)."""
+    run `mode="before"` (`browser`)."""
     path = _file(tmp_path, body)
     with pytest.raises(ValueError, match=field):
         loaded(environ={"CONFIG_FILE": path})
@@ -305,10 +305,10 @@ def test_a_blank_redis_address_in_the_config_file_counts_as_unset(tmp_path, text
 
 
 def test_a_blank_log_level_in_the_config_file_is_the_default(tmp_path):
-    path = _file(tmp_path, 'serving:\n  log_level: ""\n')
+    path = _file(tmp_path, 'logging:\n  level: ""\n')
     cfg, sources = loaded(environ={"CONFIG_FILE": path})
-    assert cfg.serving.log_level == "INFO"
-    assert sources["serving.log_level"] == Source("default")
+    assert cfg.logging.level == "INFO"
+    assert sources["logging.level"] == Source("default")
 
 
 def test_the_file_cannot_define_entries_through_env(tmp_path):
@@ -350,7 +350,7 @@ def test_a_config_file_key_inside_the_file_is_unknown(tmp_path):
 
 @pytest.mark.parametrize("value", ["debug", "Debug", "DEBUG"])
 def test_log_level_is_case_insensitive(value):
-    assert loaded(environ={"LOG_LEVEL": value})[0].serving.log_level == "DEBUG"
+    assert loaded(environ={"LOG_LEVEL": value})[0].logging.level == "DEBUG"
 
 
 def test_describe_is_the_payload_the_tab_renders(tmp_path):

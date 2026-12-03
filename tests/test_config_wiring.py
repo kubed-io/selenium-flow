@@ -84,7 +84,7 @@ def test_on_loaded_runs_before_the_rest_is_built(monkeypatch):
     seen = []
     monkeypatch.setattr(server_module.secrets, "from_settings",
                         lambda *a, **k: seen.append("secrets"))
-    SeleniumMCP({"grid": GRID}, on_loaded=lambda c: seen.append(c.serving.log_level))
+    SeleniumMCP({"grid": GRID}, on_loaded=lambda c: seen.append(c.logging.level))
     assert seen == ["INFO", "secrets"]
 
 

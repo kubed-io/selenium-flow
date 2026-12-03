@@ -564,13 +564,6 @@ class ServingSettings(kubed.mcp.ServingSettings):
     port: int = Field(
         8000, ge=1, le=65535, doc="Port to listen on.", env="PORT", arg="--port"
     )
-    # Case-folded by the built-in's own validator, before the Literal check.
-    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = Field(
-        "INFO",
-        doc="DEBUG, INFO, WARNING or ERROR.",
-        env="LOG_LEVEL",
-        arg="--log-level",
-    )
     # kubed-mcp's own leaf and bounds; redeclared only for a one-line description.
     graceful_timeout: float = Field(
         15,

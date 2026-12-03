@@ -23,15 +23,15 @@ pytestmark = pytest.mark.unit
 def test_the_serving_section_keeps_this_server_s_defaults():
     serving = configured().serving
     assert isinstance(serving, ServingSettings)
-    assert (serving.transport, serving.host, serving.port, serving.log_level) == (
-        "http", "0.0.0.0", 8000, "INFO")
+    assert (serving.transport, serving.host, serving.port) == ("http", "0.0.0.0", 8000)
 
 
 def test_serving_keeps_its_names():
     cfg, sources = loaded(["--port", "9000"],
                           {"HOST": "127.0.0.1", "TRANSPORT": "stdio", "LOG_LEVEL": "debug"})
-    assert (cfg.serving.transport, cfg.serving.host, cfg.serving.port, cfg.serving.log_level) == (
-        "stdio", "127.0.0.1", 9000, "DEBUG")
+    assert (cfg.serving.transport, cfg.serving.host, cfg.serving.port) == (
+        "stdio", "127.0.0.1", 9000)
+    assert cfg.logging.level == "DEBUG"
     assert sources["serving.port"] == Source("arg", "--port")
     assert sources["serving.host"] == Source("env", "HOST")
 

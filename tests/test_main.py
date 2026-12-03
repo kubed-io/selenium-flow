@@ -31,7 +31,7 @@ def listened(monkeypatch, fastmcp_logger, levels):
     """Boot without listening: ``listened`` is a list of (host, port) the server
     was told to serve on, empty if the boot never got that far. It also puts the
     ``fastmcp`` logger back, and the root's level, which ``QuickMCP.run()`` sets
-    to ``serving.log_level``."""
+    to ``logging.level``."""
     served = []
 
     async def serve(self, sockets=None):
@@ -106,7 +106,7 @@ def test_logging_is_configured_before_the_server_is_built(tmp_path, listened, mo
     real = server_module.secrets.from_settings
     monkeypatch.setattr(server_module.secrets, "from_settings",
                         lambda *a, **k: seen.append(("secrets",)) or real(*a, **k))
-    main_module.main(config(tmp_path, "serving:\n  log_level: debug\n"))
+    main_module.main(config(tmp_path, "logging:\n  level: debug\n"))
     assert seen[:2] == [("logging", "DEBUG"), ("secrets",)]
 
 
@@ -152,7 +152,7 @@ def test_selenium_wire_loggers_are_held_at_info_whatever_log_level_says(
     for name in WIRE_LOGGERS:
         logging.getLogger(name).setLevel(logging.DEBUG)
     logging.getLogger().setLevel(logging.DEBUG)
-    main_module.main(config(tmp_path, "serving:\n  log_level: DEBUG\n"))
+    main_module.main(config(tmp_path, "logging:\n  level: DEBUG\n"))
     for name in WIRE_LOGGERS:
         assert logging.getLogger(name).level == logging.INFO, name
 
@@ -164,7 +164,7 @@ def test_fastmcp_logs_through_the_root_handler_at_info_or_the_root_level(
     LOG_LEVEL=WARNING still quiets it. The handlers go in ``QuickMCP.run()``,
     which ``main`` reaches here."""
     logging.getLogger().setLevel(logging.WARNING)
-    main_module.main(config(tmp_path, "serving:\n  log_level: WARNING\n"))
+    main_module.main(config(tmp_path, "logging:\n  level: WARNING\n"))
     assert fastmcp_logger.handlers == []
     assert fastmcp_logger.propagate is True
     assert fastmcp_logger.level == logging.WARNING
@@ -175,7 +175,7 @@ def test_fastmcp_is_never_opened_below_info_whatever_log_level_says(
 ):
     """FastMCP logs every tool's arguments at DEBUG: scripts, typed text."""
     logging.getLogger().setLevel(logging.DEBUG)
-    main_module.main(config(tmp_path, "serving:\n  log_level: DEBUG\n"))
+    main_module.main(config(tmp_path, "logging:\n  level: DEBUG\n"))
     ops = logging.getLogger("fastmcp.server.mixins.mcp_operations")
     assert not ops.isEnabledFor(logging.DEBUG)
 

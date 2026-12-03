@@ -79,7 +79,7 @@ def main(argv: list[str] | None = None) -> None:
         # built, so the build's own lines reach the log.
         server = create_app(
             argv=argv,
-            on_loaded=lambda loaded: configure_logging(loaded.serving.log_level),
+            on_loaded=lambda loaded: configure_logging(loaded.logging.level),
         )
     except (config.ConfigError, StoreUnavailable, PluginError) as exc:
         # Restarted until fixed beats started on something misread. A PluginError is
