@@ -55,6 +55,8 @@ key in it stops the server.
 | `PUBLIC_BASE_URL` | unset | where browsers reach this server: file links become absolute, and `workspace://current` gains `config_url` |
 | `LOG_LEVEL` | `INFO` | `DEBUG`, `WARNING`, `ERROR` or `CRITICAL` (config key `logging.level`) |
 | `LOG_LEVELS` | unset | a logger's own level over the root's, as JSON: `{"uvicorn.access": "INFO"}` brings the access line back, which 0.9 holds at DEBUG |
+| `TASKS_URL` | `memory://` | where background tasks (`await_control`) keep their state, `memory://` or `redis://` (config key `tasks.url`, flag `--tasks-url`) |
+| `TASKS_CHECK_INTERVAL` | `1` | seconds between an idle task worker's turns, and how late a task scheduled for later may start (config key `tasks.check_interval`, flag `--tasks-check-interval`) |
 | `GRACEFUL_TIMEOUT` | `15` | seconds a stop gives the calls in flight |
 
 On Kubernetes, keep `terminationGracePeriodSeconds` above `GRACEFUL_TIMEOUT` plus any preStop sleep,
