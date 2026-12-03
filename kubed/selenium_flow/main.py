@@ -3,13 +3,22 @@
 from __future__ import annotations
 
 import logging
-import sys
+import weakref
 
-from kubed.mcp import TelemetrySettings
+from kubed.mcp import (
+    Cli,
+    Command,
+    LoadedConfig,
+    QuickMCP,
+    Refused,
+    TelemetrySettings,
+)
+from kubed.mcp.cli import Invocation
 from kubed.mcp.plugins import PluginError
 
 from . import config
-from .server import create_app
+from .health import GridHealth
+from .server import SeleniumMCP, create_app
 from .urls import without_userinfo
 from .workspace.store import StoreUnavailable
 
@@ -68,23 +77,18 @@ def _loopback(host: str) -> bool:
     return host in ("localhost", "::1", "127.0.0.1")
 
 
-def main(argv: list[str] | None = None) -> None:
-    """Entry point for the ``selenium-flow`` console script."""
-    argv = sys.argv[1:] if argv is None else argv
-    if "-h" in argv or "--help" in argv:
-        sys.stdout.write(config.help_text())
-        raise SystemExit(0)
-    try:
-        # Logging is configured once the config loads and before the rest is
-        # built, so the build's own lines reach the log.
-        server = create_app(
-            argv=argv,
-            on_loaded=lambda loaded: configure_logging(loaded.logging.level),
-        )
-    except (config.ConfigError, StoreUnavailable, PluginError) as exc:
-        # Restarted until fixed beats started on something misread. A PluginError is
-        # a plugin/ folder kubed-mcp refuses: missing package data, a broken manifest.
-        raise SystemExit(f"selenium-flow: {exc}") from None
+# The probes' Grid part. One instance for the process: the `Cli` composes the
+# config with it, and the server built from that config binds the Grid to it.
+HEALTH = GridHealth()
+
+# The `SeleniumMCP` each `QuickMCP` that `build` returned belongs to: the
+# commands need the server, which the `Cli` knows only as its `QuickMCP`.
+_SERVERS: weakref.WeakKeyDictionary[QuickMCP, SeleniumMCP] = weakref.WeakKeyDictionary()
+
+
+def _announce(server: SeleniumMCP) -> None:
+    """The boot line and the warnings a config can earn, logged once the server
+    is built and before it runs."""
     settings = server.settings
     log.info(
         "config=%s grid=%s auth=%s oidc=%s workspaces=%s skill=%s flows=%s secrets=%s "
@@ -117,8 +121,49 @@ def main(argv: list[str] | None = None) -> None:
             serving.host,
             serving.port,
         )
-    server.run()
 
 
-if __name__ == "__main__":
-    main()
+def build(loaded: LoadedConfig) -> QuickMCP:
+    """The server for a loaded config, announced.
+
+    Restarted until fixed beats started on something misread: a store or a
+    plugin/ folder the server refuses is a `Refused`, which `Cli` prints as one
+    line and exits 1 on. (A `ConfigError` is `Cli`'s own, exit 2.)
+    """
+    # Once the config loads and before the rest is built, so the build's own
+    # lines reach the log.
+    configure_logging(loaded.config.logging.level)
+    try:
+        server = create_app(loaded=loaded, health=HEALTH)
+    except (StoreUnavailable, PluginError) as exc:
+        raise Refused(str(exc)) from None
+    _SERVERS[server.mcp] = server
+    _announce(server)
+    return server.mcp
+
+
+def _serve(invocation: Invocation) -> None:
+    """`serve`: `SeleniumMCP.run`, which gives the HTTP app its path and middleware."""
+    assert invocation.mcp is not None
+    _SERVERS[invocation.mcp].run()
+
+
+def _check(invocation: Invocation) -> None:
+    """`check`: the boot line, with the userinfo of its URLs cut out as the log's
+    is (the built-in prints it whole)."""
+    assert invocation.loaded is not None
+    print(config.without_config_userinfo(invocation.loaded._loaded.boot_line))
+
+
+cli = Cli(
+    "selenium-flow",
+    build=build,
+    sections=config.SECTIONS,
+    components=[HEALTH],
+    commands={
+        "serve": Command(_serve, "build", "run the server (the default)"),
+        "check": Command(
+            _check, "load", "load the config, print its boot line and exit"
+        ),
+    },
+)

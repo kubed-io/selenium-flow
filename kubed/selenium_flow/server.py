@@ -13,7 +13,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from kubed.mcp import Config, QuickMCP
+from kubed.mcp import Config, LoadedConfig, QuickMCP
 from starlette.middleware import Middleware
 
 from . import capture as capture_module
@@ -125,8 +125,13 @@ class SeleniumMCP:
         pointers=None,
         telemetry: Telemetry | None = None,
         on_loaded: Callable[[Config], None] | None = None,
+        loaded: LoadedConfig | None = None,
+        health: GridHealth | None = None,
     ):
         """Load the config, then build everything from it.
+
+        ``loaded`` is a config `Cli` already loaded, with ``health`` the
+        component it composed it with: nothing is read again.
 
         Given ``argv`` or ``environ``, kubed-mcp reads the file, the environment
         (the process's when ``environ`` is None) and the flags. Otherwise
@@ -169,21 +174,27 @@ class SeleniumMCP:
 
         # On the logger, not a handler, so every builder of a server has it.
         logging.getLogger("kubed.mcp.config").addFilter(BOOT_LINE_FILTER)
-        # A server built in code reads no environment: only `main` passes argv.
-        loading = (
-            {"config": config, "argv": list(argv or ()), "environ": environ}
-            if argv is not None or environ is not None
-            else {"config": config or {}}
-        )
         # The probes are kubed-mcp's; the Grid is this server's part of them.
         # It is handed the Grid once that is built.
-        self.health = GridHealth()
+        self.health = health or GridHealth()
+        # A server built in code reads no environment: only `Cli` passes a
+        # loaded config, and only `argv` or `environ` read one.
+        if loaded is not None:
+            loading = {"loaded": loaded}
+        else:
+            loading = {"sections": SECTIONS, "components": [self.health]}
+            if argv is not None or environ is not None:
+                loading |= {
+                    "config": config,
+                    "argv": list(argv or ()),
+                    "environ": environ,
+                }
+            else:
+                loading["config"] = config or {}
         try:
             # The name is the skill's namespace too: skill://<SERVER_NAME>/<skill>.
             self.mcp = QuickMCP(
                 SERVER_NAME,
-                sections=SECTIONS,
-                components=[self.health],
                 **loading,
                 instructions=instructions.instructions(),
                 # kubed-mcp's delivery inputs in this server's spelling too:
@@ -590,6 +601,8 @@ def create_app(
     pointers=None,
     telemetry: Telemetry | None = None,
     on_loaded: Callable[[Config], None] | None = None,
+    loaded: LoadedConfig | None = None,
+    health: GridHealth | None = None,
 ) -> SeleniumMCP:
     """The server for ``config``, or for what ``argv`` and ``environ`` say: its
     `mcp` is the `QuickMCP` that serves it."""
@@ -601,6 +614,8 @@ def create_app(
         pointers=pointers,
         telemetry=telemetry,
         on_loaded=on_loaded,
+        loaded=loaded,
+        health=health,
     )
 
 

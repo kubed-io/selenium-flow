@@ -286,6 +286,35 @@ def mcp_log():
         yield lines
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _cli_logging_is_set_up():
+    """`Cli`'s first boot in a process takes the root logger's handlers off for its
+    own, and under pytest that is the running test's ``caplog``. Done once up front,
+    a boot leaves them (as quick-mcp's conftest does). FastMCP's logger is put back
+    as it was: only a test that boots has it propagate, and restores it."""
+    from kubed.mcp.logs import LOGS, LoggingSettings
+
+    logger = logging.getLogger("fastmcp")
+    handlers, propagate, level = list(logger.handlers), logger.propagate, logger.level
+    LOGS._setup(LoggingSettings(), replace_root=True)
+    logger.handlers[:] = handlers
+    logger.propagate = propagate
+    logger.setLevel(level)
+
+
+@pytest.fixture(autouse=True)
+def _fastmcp_logger_kept():
+    """A boot through `Cli` has FastMCP's logger propagate, as logging's setup does
+    for every library logger. No test leaves it so: a later one that attaches its
+    own handler to it would log each record twice."""
+    logger = logging.getLogger("fastmcp")
+    handlers, propagate, level = list(logger.handlers), logger.propagate, logger.level
+    yield
+    logger.handlers[:] = handlers
+    logger.propagate = propagate
+    logger.setLevel(level)
+
+
 @pytest.fixture(autouse=True)
 def _no_config_environment(request, monkeypatch):
     """No test reads the runner's config: every setting's env name and CONFIG_FILE are

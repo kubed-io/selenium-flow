@@ -131,15 +131,14 @@ def test_no_settings_is_every_default(monkeypatch):
 def test_main_refuses_a_bad_config_with_the_reason(tmp_path, capsys):
     bad = tmp_path / "c.yaml"
     bad.write_text("redis:\n  bogus: 1\n")
-    with pytest.raises(SystemExit) as caught:
-        main_module.main(["--config-file", str(bad)])
-    assert "redis.bogus" in str(caught.value)
+    assert main_module.cli(["--config-file", str(bad)]) == 2
+    assert "redis.bogus" in capsys.readouterr().err
 
 
 def test_the_startup_log_says_secrets_off_when_none_are_configured(monkeypatch, caplog):
     monkeypatch.setattr(SeleniumMCP, "run", lambda self, **kw: None)
     with caplog.at_level(logging.INFO, logger="kubed.selenium_flow.main"):
-        main_module.main([])
+        main_module.cli([])
     assert "secrets=off" in caplog.text
 
 
@@ -154,7 +153,7 @@ def test_the_startup_log_counts_dirs_and_config_entries_separately(monkeypatch, 
         f"secrets:\n  dirs: [{d}]\n  entries:\n    a: {{}}\n    b: {{}}\n    c: {{}}\n"
     )
     with caplog.at_level(logging.INFO, logger="kubed.selenium_flow.main"):
-        main_module.main(["--config-file", str(cfg)])
+        main_module.cli(["--config-file", str(cfg)])
     assert "secrets=1 dir, 3 from config" in caplog.text
 
 
@@ -194,7 +193,7 @@ def test_the_startup_log_never_shows_a_urls_credentials(monkeypatch, caplog):
     for name, value in CREDENTIALED.items():
         monkeypatch.setenv(name, value)
     with caplog.at_level(logging.INFO):
-        main_module.main([])
+        main_module.cli([])
     [boot] = [r.getMessage() for r in caplog.records if r.name == "kubed.mcp.config"]
     urls = dict(re.findall(r'([\w.]+)="([^"]*)"', boot))
     assert urls == {
@@ -231,7 +230,7 @@ def test_the_boot_line_filter_is_installed_once_and_touches_nothing_else():
 def test_the_startup_log_says_telemetry_off_by_default(monkeypatch, caplog):
     monkeypatch.setattr(SeleniumMCP, "run", lambda self, **kw: None)
     with caplog.at_level(logging.INFO, logger="kubed.selenium_flow.main"):
-        main_module.main([])
+        main_module.cli([])
     assert "telemetry=off" in caplog.text
 
 
@@ -240,7 +239,7 @@ def test_the_startup_log_never_shows_the_profiles_address(monkeypatch, caplog):
     monkeypatch.setenv("TELEMETRY_PROFILES", "http://u:hunter2@pyroscope.example.com:4040")
     monkeypatch.setenv("TELEMETRY_OTEL", "true")
     with caplog.at_level(logging.INFO, logger="kubed.selenium_flow.main"):
-        main_module.main([])
+        main_module.cli([])
     assert "telemetry=profiles, otel" in caplog.text
     assert "pyroscope.example.com" not in caplog.text and "hunter2" not in caplog.text
 

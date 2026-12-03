@@ -11,7 +11,6 @@ from kubed.selenium_flow.site_data import snapshot as sd
 from kubed.selenium_flow.site_data import transfer
 from kubed.selenium_flow.workspace.store import Session
 
-from .fakes import configured
 from .site_data_fakes import cookie
 
 pytestmark = pytest.mark.unit
@@ -86,32 +85,20 @@ def test_the_wire_loggers_never_log_at_debug(monkeypatch):
     """LOG_LEVEL=DEBUG would otherwise write every BiDi frame, cookie values
     included. Through the real entry point."""
     import logging
-    from types import SimpleNamespace
 
     from kubed.selenium_flow import main as entry
+    from kubed.selenium_flow.server import SeleniumMCP
 
-    settings = configured(grid={"url": "http://grid.invalid:4444"}, logging={"level": "DEBUG"})
-
-    class Server:
-        auth_token = flows = secrets = collector = None
-        workspaces = SimpleNamespace(kind="memory")
-        plugin = SimpleNamespace(skills=())
-
-        def __init__(self, *a, on_loaded, **kw):
-            self.settings, self.sources = settings, {}
-            on_loaded(settings)
-
-        def run(self, **kw):
-            pass
-
-    monkeypatch.setattr(entry, "create_app", Server)
+    # Everything is built for real; only the listening is left out.
+    monkeypatch.setattr(SeleniumMCP, "run", lambda self, **kw: None)
     root = logging.getLogger()
-    monkeypatch.setattr(logging, "basicConfig", lambda level: root.setLevel(level))
     names = ("selenium.webdriver.remote.websocket_connection",
              "selenium.webdriver.remote.remote_connection")
     before = root.level, [logging.getLogger(n).level for n in names]
+    mcp = logging.getLogger("fastmcp")
+    kept = list(mcp.handlers), mcp.propagate, mcp.level
     try:
-        entry.main([])
+        assert entry.cli(["--log-level", "DEBUG"]) == 0
         assert root.isEnabledFor(logging.DEBUG)
         for name in names:
             assert not logging.getLogger(name).isEnabledFor(logging.DEBUG), name
@@ -119,3 +106,5 @@ def test_the_wire_loggers_never_log_at_debug(monkeypatch):
         root.setLevel(before[0])
         for name, level in zip(names, before[1], strict=True):
             logging.getLogger(name).setLevel(level)
+        mcp.handlers[:], mcp.propagate = kept[0], kept[1]
+        mcp.setLevel(kept[2])
