@@ -2644,15 +2644,6 @@
         },
         "type": "object"
       },
-      "Health": {
-        "properties": {
-          "status": {
-            "const": "ok",
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
       "Info": {
         "properties": {
           "grid": {
@@ -4616,41 +4607,6 @@
         },
         "type": "object"
       },
-      "Ready": {
-        "properties": {
-          "browsers": {
-            "description": "Browsers held Grid-wide.",
-            "type": "integer"
-          },
-          "error": {
-            "description": "Only present when degraded.",
-            "type": "string"
-          },
-          "grid": {
-            "description": "Grid hub this server dials, without any credentials.",
-            "type": "string"
-          },
-          "grid_ready": {
-            "type": "boolean"
-          },
-          "status": {
-            "enum": [
-              "ok",
-              "degraded"
-            ],
-            "type": "string"
-          },
-          "workspaces": {
-            "description": "Where workspace records are kept.",
-            "enum": [
-              "memory",
-              "redis"
-            ],
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
       "ResizeRequest": {
         "additionalProperties": false,
         "properties": {
@@ -5830,15 +5786,6 @@
             "type": "array"
           },
           "uri": {
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "Started": {
-        "properties": {
-          "status": {
-            "const": "started",
             "type": "string"
           }
         },
@@ -11042,29 +10989,6 @@
         "x-mcp-tool": "run_flow"
       }
     },
-    "/health": {
-      "get": {
-        "description": "Says nothing about the Grid deliberately — a liveness probe that failed on a Grid outage would restart every replica for a fault in another service. Also answers at the root, whatever the mount.",
-        "operationId": "health",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Health"
-                }
-              }
-            },
-            "description": "Liveness: is this process still working?"
-          }
-        },
-        "security": [],
-        "summary": "Liveness: is this process still working?",
-        "tags": [
-          "ops"
-        ]
-      }
-    },
     "/info": {
       "get": {
         "description": "Not a probe — the question an operator asks when a call went somewhere unexpected. The Grid is named without its credentials.",
@@ -11083,39 +11007,6 @@
         },
         "security": [],
         "summary": "What this process is: version, mount, and what it is wired to.",
-        "tags": [
-          "ops"
-        ]
-      }
-    },
-    "/ready": {
-      "get": {
-        "description": "The one that depends on the Grid: a server that cannot reach one can accept a call and do nothing with it. A 503 takes the pod out of the Service and leaves it running.",
-        "operationId": "ready",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Ready"
-                }
-              }
-            },
-            "description": "Readiness: can this process serve a request right now?"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Ready"
-                }
-              }
-            },
-            "description": "The Grid is unreachable or not ready."
-          }
-        },
-        "security": [],
-        "summary": "Readiness: can this process serve a request right now?",
         "tags": [
           "ops"
         ]
@@ -11460,29 +11351,6 @@
           "browser"
         ],
         "x-mcp-resource": "workspace://site-data/{site}"
-      }
-    },
-    "/started": {
-      "get": {
-        "description": "Answers once the routes are registered. Separate from liveness because the two differ in what a failure means: not yet, versus no longer.",
-        "operationId": "started",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Started"
-                }
-              }
-            },
-            "description": "Startup: has this process finished coming up?"
-          }
-        },
-        "security": [],
-        "summary": "Startup: has this process finished coming up?",
-        "tags": [
-          "ops"
-        ]
       }
     }
   },

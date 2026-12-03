@@ -215,35 +215,6 @@ ERROR = {
     "required": ["error"],
 }
 
-HEALTH = {
-    "type": "object",
-    "properties": {"status": {"type": "string", "const": "ok"}},
-}
-
-STARTED = {
-    "type": "object",
-    "properties": {"status": {"type": "string", "const": "started"}},
-}
-
-READY = {
-    "type": "object",
-    "properties": {
-        "status": {"type": "string", "enum": ["ok", "degraded"]},
-        "grid": {
-            "type": "string",
-            "description": "Grid hub this server dials, without any credentials.",
-        },
-        "grid_ready": {"type": "boolean"},
-        "browsers": {"type": "integer", "description": "Browsers held Grid-wide."},
-        "workspaces": {
-            "type": "string",
-            "enum": ["memory", "redis"],
-            "description": "Where workspace records are kept.",
-        },
-        "error": {"type": "string", "description": "Only present when degraded."},
-    },
-}
-
 INFO = {
     "type": "object",
     "properties": {

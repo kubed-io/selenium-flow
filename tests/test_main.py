@@ -382,9 +382,20 @@ def test_the_access_log_names_the_route_never_the_workspace(
 
 
 @pytest.mark.parametrize("prefix", ["", "/flow"])
-def test_the_probes_log_as_themselves(tmp_path, listened, prefix):
+def test_the_info_route_logs_as_itself_and_the_probes_not_at_all(
+    tmp_path, listened, prefix
+):
+    """kubed-mcp leaves the three probes' access lines out of the log (HLT-6); `/info`
+    is not a probe and keeps its line."""
     main_module.main(config(tmp_path, f"route_prefix: {prefix or '/'}\n"))
-    assert access_line("/health") == '1.2.3.4:5 - "GET /health HTTP/1.1" 200'
+    assert access_line("/info") == '1.2.3.4:5 - "GET /info HTTP/1.1" 200'
+    for probe in ("/health", "/started", "/ready"):
+        record = logging.LogRecord(
+            "uvicorn.access", logging.INFO, __file__, 1, '%s - "%s %s HTTP/%s" %d',
+            ("1.2.3.4:5", "GET", probe, "1.1", 200), None,
+        )
+        access = logging.getLogger("uvicorn.access")
+        assert not all(f.filter(record) for f in access.filters), probe
 
 
 def test_a_path_no_route_serves_keeps_only_its_first_segment(tmp_path, listened):
