@@ -20,7 +20,15 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import kubed.mcp
-from kubed.mcp import Config, Field, NoDecode, Source, config, config_schema
+from kubed.mcp import (
+    Config,
+    Field,
+    NoDecode,
+    OpenAPISettings,
+    Source,
+    config,
+    config_schema,
+)
 from pydantic import (
     AfterValidator,
     BaseModel,
@@ -656,6 +664,24 @@ class ServerSettings(Section):
         return derive_store(data)
 
 
+@config("openapi")
+class OpenAPI(OpenAPISettings):
+    """kubed-mcp's ``openapi`` section, off by default.
+
+    This server serves its own hand-built document at ``/openapi.yaml`` and
+    ``/openapi.json`` (``routes.py``). kubed-mcp's built-in would answer those
+    paths first, serve ``/config.schema.json`` besides, and warn at boot about every
+    route it does not describe. Set ``OPENAPI_ENABLED`` to take its document instead.
+    """
+
+    enabled: bool = Field(
+        False,
+        doc="Whether the server serves kubed-mcp's OpenAPI document and config schema.",
+        env="OPENAPI_ENABLED",
+        arg="--openapi-enabled",
+    )
+
+
 # Each key and its section, in the Settings tab's order. kubed-mcp composes
 # its own telemetry and delivery.
 SECTION_CLASSES: dict[str, type[BaseModel]] = {
@@ -677,7 +703,8 @@ SECTION_CLASSES: dict[str, type[BaseModel]] = {
     "delivery": kubed.mcp.DeliverySettings,
 }
 
-# What `QuickMCP(sections=)` registers: the root, then this server's own.
+# What `QuickMCP(sections=)` registers: the root, then this server's own, and
+# the built-in `openapi` section with its default overridden.
 SECTIONS: tuple[type[BaseModel], ...] = (
     ServerSettings,
     *(
@@ -685,6 +712,7 @@ SECTIONS: tuple[type[BaseModel], ...] = (
         for key, cls in SECTION_CLASSES.items()
         if key not in ("telemetry", "delivery")
     ),
+    OpenAPI,
 )
 
 SECTION_ORDER = ["server", *SECTION_CLASSES]
@@ -706,7 +734,7 @@ SECTION_DESCRIPTIONS = {
     "secrets": "Where secrets are read from.",
     "mcp": "What MCP clients are offered beyond tools.",
     "security": "Who may frame the admin page.",
-    "serving": "Where it listens, what it logs, and how long a stop waits.",
+    "serving": "Where it listens and how long a stop waits.",
     "telemetry": "Profiles, traces and metrics, run by kubed-mcp; all off unless set.",
     "delivery": "What a request gets when it sends no delivery header.",
 }

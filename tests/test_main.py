@@ -167,7 +167,9 @@ def test_fastmcp_logs_through_the_root_handler_at_info_or_the_root_level(
     main_module.main(config(tmp_path, "logging:\n  level: WARNING\n"))
     assert fastmcp_logger.handlers == []
     assert fastmcp_logger.propagate is True
-    assert fastmcp_logger.level == logging.WARNING
+    # kubed-mcp's logging leaves the logger's own level unset, so it follows the
+    # root's: what matters is the level it logs at.
+    assert fastmcp_logger.getEffectiveLevel() == logging.WARNING
 
 
 def test_fastmcp_is_never_opened_below_info_whatever_log_level_says(
