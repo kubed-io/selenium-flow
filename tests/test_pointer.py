@@ -102,7 +102,8 @@ class _DeadRedis:
 def test_an_unreachable_redis_costs_the_position_and_nothing_else():
     """Not knowing where the pointer is is a state this module handles. Raising
     here would turn every click into an outage."""
-    store = RedisPointers(_DeadRedis())
+    dead = _DeadRedis()
+    store = RedisPointers(lambda: dead)
     store.set("a", 1, 2)
     store.forget("a")
     assert store.get("a") is None
@@ -155,7 +156,8 @@ def test_a_redis_failure_is_logged_without_its_credentials(caplog):
 
             return refuse
 
-    store = RedisPointers(_Leaky())
+    leaky = _Leaky()
+    store = RedisPointers(lambda: leaky)
     with caplog.at_level(logging.DEBUG, logger="kubed.selenium_flow.core.pointer"):
         store.get("a")
         store.set("a", 1, 2)
@@ -181,7 +183,7 @@ class _Redis:
 
 def test_redis_round_trips_a_position_under_its_own_prefix():
     client = _Redis()
-    store = RedisPointers(client, prefix="p:")
+    store = RedisPointers(lambda: client, prefix="p:")
     store.set("abc", 12.5, 7.0)
     assert store.get("abc") == (12.5, 7.0)
     assert list(client.data) == ["p:abc"]

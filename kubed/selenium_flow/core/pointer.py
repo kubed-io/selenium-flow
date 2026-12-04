@@ -18,6 +18,8 @@ from __future__ import annotations
 import json
 import logging
 import time
+from collections.abc import Callable
+from typing import Any
 
 from selenium.webdriver.common.actions.action_builder import ActionBuilder
 from selenium.webdriver.common.actions.mouse_button import MouseButton
@@ -73,12 +75,18 @@ class MemoryPointers:
 
 
 class RedisPointers:
-    """Shared positions, so any replica plots a path from the same start."""
+    """Shared positions, so any replica plots a path from the same start.
+
+    ``client`` is a callable read on each call, since the store's client may be
+    bound after this is built."""
 
     kind = "redis"
 
     def __init__(
-        self, client, prefix: str = DEFAULT_PREFIX, ttl: int = DEFAULT_TTL_SECONDS
+        self,
+        client: Callable[[], Any],
+        prefix: str = DEFAULT_PREFIX,
+        ttl: int = DEFAULT_TTL_SECONDS,
     ):
         self._client = client
         self._prefix = prefix
@@ -89,7 +97,7 @@ class RedisPointers:
 
     def get(self, session_id: str) -> tuple[float, float] | None:
         try:
-            raw = self._client.get(self._k(session_id))
+            raw = self._client().get(self._k(session_id))
             if not raw:
                 return None
             point = json.loads(raw)
@@ -101,13 +109,13 @@ class RedisPointers:
 
     def set(self, session_id: str, x: float, y: float) -> None:
         try:
-            self._client.set(self._k(session_id), json.dumps([x, y]), ex=self._ttl)
+            self._client().set(self._k(session_id), json.dumps([x, y]), ex=self._ttl)
         except Exception as exc:  # noqa: BLE001 - see `get`
             log.debug("could not record the pointer:\n%s", Traceback(exc))
 
     def forget(self, session_id: str) -> None:
         try:
-            self._client.delete(self._k(session_id))
+            self._client().delete(self._k(session_id))
         except Exception as exc:  # noqa: BLE001 - see `get`
             log.debug("could not clear the pointer:\n%s", Traceback(exc))
 
@@ -127,7 +135,9 @@ def matching(store):
         return MemoryPointers(ttl=ttl)
     from ..workspace.store import POINTER_NAMESPACE
 
-    return RedisPointers(store.client, prefix=store.prefix + POINTER_NAMESPACE, ttl=ttl)
+    return RedisPointers(
+        lambda: store.client, prefix=store.prefix + POINTER_NAMESPACE, ttl=ttl
+    )
 
 
 # The in-view center point, WebDriver's definition of where an element-origin

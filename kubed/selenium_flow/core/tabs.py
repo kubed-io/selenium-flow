@@ -18,8 +18,9 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 # Long enough to outlive any browser.
 DEFAULT_TTL_SECONDS = 86400
@@ -187,11 +188,14 @@ class MemoryTabs:
 
 
 class RedisTabs:
-    """Shared tab state, so any replica numbers a browser's tabs the same way."""
+    """Shared tab state, so any replica numbers a browser's tabs the same way.
+
+    ``client`` is a callable read on each call, since the store's client may be
+    bound after this is built."""
 
     kind = "redis"
 
-    def __init__(self, client, prefix: str, ttl: int):
+    def __init__(self, client: Callable[[], Any], prefix: str, ttl: int):
         self._client = client
         self._prefix = prefix
         self._ttl = ttl
@@ -200,14 +204,14 @@ class RedisTabs:
         return f"{self._prefix}{session_id}"
 
     def get(self, session_id: str) -> TabState | None:
-        raw = self._client.get(self._k(session_id))
+        raw = self._client().get(self._k(session_id))
         return TabState.from_json(raw) if raw else None
 
     def set(self, session_id: str, state: TabState) -> None:
-        self._client.set(self._k(session_id), state.to_json(), ex=self._ttl)
+        self._client().set(self._k(session_id), state.to_json(), ex=self._ttl)
 
     def forget(self, session_id: str) -> None:
-        self._client.delete(self._k(session_id))
+        self._client().delete(self._k(session_id))
 
 
 def matching(store):
@@ -221,4 +225,6 @@ def matching(store):
         return MemoryTabs(ttl=ttl)
     from ..workspace.store import TABS_NAMESPACE
 
-    return RedisTabs(store.client, prefix=store.prefix + TABS_NAMESPACE, ttl=ttl)
+    return RedisTabs(
+        lambda: store.client, prefix=store.prefix + TABS_NAMESPACE, ttl=ttl
+    )

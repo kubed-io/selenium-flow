@@ -15,6 +15,7 @@ from pydantic import ValidationError
 
 from kubed.selenium_flow import faults
 from kubed.selenium_flow.config import RedisSettings, WorkspaceSettings
+from kubed.selenium_flow.core import pointer
 from kubed.selenium_flow.mcp import clients as clients_module
 from kubed.selenium_flow.names import GLOBAL_WORKSPACE
 from kubed.selenium_flow.principal import Principal
@@ -2283,6 +2284,22 @@ def test_a_resize_marks_the_window_as_the_callers():  # ruling 13
         "width": "caller",
         "height": "caller",
     }
+
+
+def test_a_redis_store_built_without_a_client_reads_it_once_bound():
+    store = RedisStore(prefix="p:")
+    pointers = pointer.matching(store)
+    assert not store.bound
+    with pytest.raises(RuntimeError, match="bound when serving starts"):
+        store.get("shop")
+    assert pointers.get("b-1") is None  # a pointer never fails a call
+    fake = FakeRedis()
+    store.bind(fake)
+    assert store.bound and store.client is fake
+    assert store.get("shop") is None
+    pointers.set("b-1", 1.0, 2.0)
+    assert fake.get("p:pointer:b-1") is not None
+    assert pointers.get("b-1") == (1.0, 2.0)
 
 
 def test_a_bind_with_no_sources_reads_back_whole_through_redis():

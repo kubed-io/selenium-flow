@@ -962,13 +962,14 @@ class MemoryStore(_Writes):
 
 class RedisStore(_Writes):
     """Shared mapping, so any replica resolves the same key. Entries expire
-    natively."""
+    natively. The client may be bound after construction, when serving starts;
+    until then a call raises."""
 
     kind = "redis"
 
     def __init__(
         self,
-        client,
+        client=None,
         prefix: str = DEFAULT_PREFIX,
         ttl: int = DEFAULT_TTL_SECONDS,
         sub_ttl: int = DEFAULT_SUB_TTL_SECONDS,
@@ -976,7 +977,8 @@ class RedisStore(_Writes):
         # Readable (`client`, `prefix`), so anything that shares this backend
         # (`pointer.matching`) is built from this object, never from a second
         # reading of the environment.
-        self._redis = client
+        # Held until `bind` when the client is not ready at construction.
+        self._client = client
         self._prefix = prefix
         self._ttl = ttl
         self._sub_ttl = sub_ttl
@@ -986,10 +988,22 @@ class RedisStore(_Writes):
     def sub_ttl(self) -> int:
         return self._sub_ttl
 
+    def bind(self, client) -> None:
+        """Give the store its connected client, once serving starts."""
+        self._client = client
+
+    @property
+    def bound(self) -> bool:
+        return self._client is not None
+
     @property
     def client(self):
         """The connected Redis client this store writes through."""
-        return self._redis
+        if self._client is None:
+            raise RuntimeError(
+                "the workspace store's Redis client is bound when serving starts"
+            )
+        return self._client
 
     @property
     def prefix(self) -> str:
@@ -1003,7 +1017,7 @@ class RedisStore(_Writes):
         return f"{self._prefix}{key}"
 
     def get(self, key: str) -> Record | None:
-        value = self._redis.get(self._k(key))
+        value = self.client.get(self._k(key))
         if value is None:
             return None
         return _parsed(key, value)
@@ -1012,7 +1026,7 @@ class RedisStore(_Writes):
         """One MGET; a key that is absent or does not read is None."""
         if not keys:
             return []
-        values = self._redis.mget([self._k(key) for key in keys])
+        values = self.client.mget([self._k(key) for key in keys])
         return [
             _parsed(key, value) if value is not None else None
             for key, value in zip(keys, values, strict=True)
@@ -1042,7 +1056,7 @@ class RedisStore(_Writes):
 
     def set(self, key: str, record: Record) -> None:
         ex = self._ex(key)
-        with self._redis.pipeline() as pipe:
+        with self.client.pipeline() as pipe:
             pipe.multi()
             self._write(pipe, key, record, ex)
             pipe.execute()
@@ -1056,7 +1070,7 @@ class RedisStore(_Writes):
 
         k = self._k(key)
         ex = self._ex(key)
-        with self._redis.pipeline() as pipe:
+        with self.client.pipeline() as pipe:
             for _ in range(UPDATE_RETRIES):
                 try:
                     pipe.watch(k)
@@ -1079,14 +1093,14 @@ class RedisStore(_Writes):
         )
 
     def delete(self, key: str) -> None:
-        self._redis.delete(self._k(key))
+        self.client.delete(self._k(key))
 
     def retain(self, workspace: str) -> None:
         ex = self._ex(workspace)
-        self._expiry(self._redis, self._k(workspace), ex)
+        self._expiry(self.client, self._k(workspace), ex)
         head = self._head_key(workspace, self.get(workspace))
         if head is not None:
-            self._expiry(self._redis, self._k(head), ex)
+            self._expiry(self.client, self._k(head), ex)
 
     def _live(self, match: str = "*") -> dict[str, Record]:
         """Every live record under ``match``, sessions' too.
@@ -1095,7 +1109,7 @@ class RedisStore(_Writes):
         services, and KEYS would block the server while it walked all of it.
         """
         keys = []
-        for raw in self._redis.scan_iter(match=f"{self._prefix}{match}", count=100):
+        for raw in self.client.scan_iter(match=f"{self._prefix}{match}", count=100):
             key = raw.decode() if isinstance(raw, bytes) else raw
             skipped = (self._prefix + POINTER_NAMESPACE, self._prefix + TABS_NAMESPACE)
             if not key.startswith(skipped):
@@ -1105,7 +1119,7 @@ class RedisStore(_Writes):
         # One MGET: this runs on every poll of every open admin page. A key
         # that expired since the SCAN comes back None and is skipped.
         found: dict[str, Record] = {}
-        for key, value in zip(keys, self._redis.mget(keys), strict=True):
+        for key, value in zip(keys, self.client.mget(keys), strict=True):
             name = key[len(self._prefix) :]
             record = _parsed(name, value or b"")
             if record:
