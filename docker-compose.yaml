@@ -41,7 +41,8 @@ services:
       GRID_URL: ${GRID_URL:-http://selenium:4444}
       # Empty disables auth, which is what you want locally.
       AUTH_TOKEN: ${AUTH_TOKEN:-}
-      REDIS_URL: ${REDIS_URL:-}
+      STORE_ENGINE: ${STORE_ENGINE:-}
+      REDIS_HOST: ${REDIS_HOST:-}
       # Opt in to saved flows, kept files and recordings: off by default, since
       # Docker creates a missing bind-mount folder as root and this image runs
       # as 65534, which then cannot write it. First, once:

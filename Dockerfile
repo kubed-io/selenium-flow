@@ -79,7 +79,7 @@ set -eu
 # Read out of pyproject.toml rather than restated here: a second copy is a
 # second thing to keep in step, and the way that fails is an image built
 # against dependencies nobody declared. [redis] is baked in so that turning on
-# workspaces that survive a restart is a matter of setting REDIS_URL, not a different image.
+# workspaces that survive a restart is a matter of setting STORE_ENGINE=redis and REDIS_HOST, not a different image.
 # [telemetry] likewise, so profiles and traces are TELEMETRY_PROFILES and
 # TELEMETRY_OTEL away.
 pip install --no-cache-dir --upgrade pip
@@ -132,16 +132,17 @@ ENV PATH=/opt/venv/bin:$PATH
 RUN python -c "from kubed.selenium_flow.server import SeleniumMCP; import pyroscope, opentelemetry.sdk"
 
 # Pyroscope opens a profiled frame's source at this repository and commit (kubed-mcp 0.8).
-# Unlike serving.*, config still wins: a telemetry.tags key of the same name beats these.
+# Unlike TRANSPORT, config still wins: a telemetry.tags key of the same name beats these.
 ENV SERVICE_REPOSITORY=https://github.com/kubed-io/selenium-flow
 ARG GIT_SHA
 ENV SERVICE_GIT_REF=${GIT_SHA}
 
-# No TRANSPORT/HOST/PORT here: precedence is file < env, so a baked env var
-# would always beat a config.yaml's `serving.transport`, `serving.host` or
-# `serving.port` — silently, since the Settings tab would then show them as
-# `env` rather than `config`. The schema's own defaults are these same three
-# values, so nothing is lost.
+# TRANSPORT is baked: kubed-mcp serves stdio by default, and an image overridden
+# at the command line must not quietly stop serving HTTP. The cost is that a
+# config file's `transport:` loses to it; `-e TRANSPORT` and `--transport` still
+# win. HOST and PORT stay unbaked: `server.host` and `server.port` already default
+# to 0.0.0.0 and 8000, and a config file can still set them.
+ENV TRANSPORT=http
 EXPOSE 8000
 # Numeric UID, not the name: with runAsNonRoot set, the kubelet cannot verify a
 # non-numeric USER and refuses to start the container.

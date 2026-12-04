@@ -575,3 +575,13 @@ def test_kubed_mcp_is_installed_beside_the_server():
     import kubed.mcp
 
     assert isinstance(kubed.mcp.__version__, str) and kubed.mcp.__version__
+
+
+def test_the_image_serves_http_and_compose_names_the_store_engine():
+    """kubed-mcp's transport defaults to stdio, so the image bakes http; -e TRANSPORT
+    and --transport still win, a config file's transport: does not."""
+    assert "ENV TRANSPORT=http" in dockerfile_stages()["runner"]
+    env = yaml.safe_load((REPO / "docker-compose.yaml").read_text())[
+        "services"]["selenium-flow"]["environment"]
+    assert "REDIS_URL" not in env
+    assert (env["STORE_ENGINE"], env["REDIS_HOST"]) == ("${STORE_ENGINE:-}", "${REDIS_HOST:-}")
