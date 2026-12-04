@@ -23,8 +23,8 @@ Needs two settings, and skips without them:
   browser runs in another container or pod. CI uses ``host.docker.internal``;
   in a cluster it is this pod's IP.
 
-``REDIS_URL`` is passed through when set, because production runs Redis and the
-blank list was a Redis-only fault.
+``STORE_ENGINE`` and ``REDIS_*`` are passed through when set, because production
+runs Redis and the blank list was a Redis-only fault.
 """
 
 import contextlib
@@ -103,6 +103,7 @@ def server(tmp_path_factory):
         "AUTH_TOKEN": TOKEN,
         "DATA_DIR": str(root / "data"),
         "SECRETS_DIRS": str(root / "secrets"),
+        "TRANSPORT": "http",
         "HOST": "0.0.0.0",
         "PORT": str(port),
     }

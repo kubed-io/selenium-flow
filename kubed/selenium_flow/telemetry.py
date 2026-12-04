@@ -24,6 +24,7 @@ from opentelemetry.trace import Span, SpanKind, Status, StatusCode
 
 from .core.defaults import BROWSERS
 from .monitor.events import CallFinished
+from .names import DISTRIBUTION
 
 log = logging.getLogger(__name__)
 
@@ -39,7 +40,7 @@ BUCKETS: tuple[float, ...] = (
 
 def _version() -> str | None:
     try:
-        return importlib.metadata.version("kubed-selenium-flow")
+        return importlib.metadata.version(DISTRIBUTION)
     except importlib.metadata.PackageNotFoundError:
         return None
 

@@ -1,4 +1,7 @@
-"""The HTTP surface: the browser actions as REST, the probes and the spec.
+"""The HTTP surface: the browser actions as REST, `/info` and the spec.
+
+kubed-mcp answers the probes, `/started`, `/health` and `/ready`, at the root,
+from what this server's components report (``components.py``).
 
 The handlers go through the same ``Workspaces`` the tools use, so both surfaces
 agree on what an action does and whose browser it does it to. Each action's
@@ -15,7 +18,6 @@ from __future__ import annotations
 
 import inspect
 import logging
-import time
 from dataclasses import replace
 
 import yaml
@@ -24,8 +26,8 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
-from . import faults, urls
 from . import secrets as secrets_module
+from . import urls
 from .config import LiveSettings
 from .core.actions import Actions
 from .core.capabilities import CAPABILITIES, ENDPOINTS, Capability
@@ -39,10 +41,6 @@ from .workspace.workspaces import Workspaces
 
 log = logging.getLogger(__name__)
 
-# `/ready` remembers the Grid's answer this long, since anyone may call it and
-# each call dials the Grid twice. Read at call time, so a test can swap the clock.
-READY_TTL = 2.0
-clock = time.monotonic
 
 def mount(value: str | None) -> str:
     """``ROUTE_PREFIX`` as a path segment every route hangs off, or "" for root.
@@ -64,15 +62,15 @@ def register(
     *,
     live: LiveSettings | None = None,
 ) -> None:
-    """Register the ops endpoints, the spec, and the browser resource on ``mcp``.
+    """Register `/info`, the spec, and the browser resource on ``mcp``.
 
-    Everything hangs under ``prefix``. The four ops endpoints also answer at
-    the root, because a kubelet did not choose the mount.
+    Everything hangs under ``prefix``. Only `/info` also answers at the root;
+    kubed-mcp answers the probes at the root alone.
     """
     browser_root = f"{prefix}/browser"
     live = live if live is not None else LiveSettings()
 
-    # ---- the ops endpoints: one question each -------------------------------
+    # ---- the ops endpoint ---------------------------------------------------
 
     def ops_route(path: str, name: str):
         """Bind one ops endpoint at the root and under the mount."""
@@ -86,59 +84,6 @@ def register(
             return handler
 
         return bind
-
-    @ops_route("/health", "health")
-    async def health(_request: Request) -> JSONResponse:
-        """Liveness: is this process still working?
-
-        Says nothing about the Grid: a probe that failed on a Grid outage would
-        restart every replica for another service's fault.
-        """
-        return JSONResponse({"status": "ok"})
-
-    @ops_route("/started", "started")
-    async def started(_request: Request) -> JSONResponse:
-        """Startup: has this process finished coming up? It answers once the
-        routes are registered."""
-        return JSONResponse({"status": "started"})
-
-    # [when, body, status] of the last Grid answer, ok or failing alike.
-    answered: list = []
-
-    @ops_route("/ready", "ready")
-    async def ready(_request: Request) -> JSONResponse:
-        """Readiness: can this process serve a request right now?
-
-        The one that asks the Grid. A 503 takes the pod out of the Service and
-        leaves it running.
-        """
-        now = clock()
-        if answered and now - answered[0] < READY_TTL:
-            return JSONResponse(answered[1], status_code=answered[2])
-        grid = urls.public_url(actions.grid.url)
-        try:
-            # In a thread: a Grid that has gone away blocks these synchronous
-            # calls until they time out, and on the loop `/health` would stall too.
-            status = await run_in_threadpool(actions.grid.status)
-            ready = bool(status["value"]["ready"])
-            running = await run_in_threadpool(actions.grid.session_count)
-        except Exception as exc:  # noqa: BLE001 - the probe must never raise
-            body, code = {
-                "status": "degraded",
-                "grid": grid,
-                "error": urls.scrub(faults.message(exc), actions.grid.url),
-            }, 503
-        else:
-            body, code = {
-                "status": "ok" if ready else "degraded",
-                "grid": grid,
-                "grid_ready": ready,
-                "browsers": running,
-                "workspaces": workspaces.kind,
-            }, (200 if ready else 503)
-        # Measured after the dial, so a slow Grid does not use up its own window.
-        answered[:] = [clock(), body, code]
-        return JSONResponse(body, status_code=code)
 
     @ops_route("/info", "info")
     async def info(_request: Request) -> JSONResponse:

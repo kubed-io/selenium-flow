@@ -14,10 +14,14 @@ the Grid, which runs Chrome and Firefox.
 GRID_URL=http://selenium-grid-selenium-hub.<namespace>.svc.cluster.local:4444
 ```
 
-`GET /ready` reports whether the Grid is reachable and how many browsers are
-live; a server that cannot see a Grid is not ready. `/health` says the process is
-up, `/started` that it finished starting, `/info` what it is wired to. None needs
-credentials, and all four answer at the root as well as under `ROUTE_PREFIX`.
+`GET /ready` reports the Grid as `components.grid`: `ok` with how many
+browsers are live, or `failed` with the reason, and then it answers 503; a
+server that cannot see a Grid is not ready. With `STORE_ENGINE=redis` it also
+reports Redis as `components.store`, and a Redis that does not answer fails it
+too. `/health` says the process is up and names the Grid, `/started` that it
+finished starting, `/info` what it is wired to. None needs credentials. The
+three probes answer at the root only, and `/info` at the root as well as under
+`ROUTE_PREFIX`.
 
 ```bash
 docker compose up --build      # server + a standalone Grid, auth off
@@ -30,15 +34,16 @@ UI's Live tab.
 
 A setting can be in a YAML config file, the environment or the command line, and
 a later one wins: `default < config < env < args`. The file path is the name:
-`redis.host` is `REDIS_HOST` and `--redis-host`. The `serving` keys drop their
-section: `serving.port` is `PORT` and `--port`. Point at the file with
+`redis.host` is `REDIS_HOST` and `--redis-host`. The `server` keys drop their
+section: `server.port` is `PORT` and `--port`; the `logging` keys are `LOG_*`,
+so `logging.level` is `LOG_LEVEL`. Point at the file with
 `--config-file` or `CONFIG_FILE`; there is no default location, and an unknown
 key in it stops the server.
 
 | Env | Default | Change it to |
 |---|---|---|
 | `AUTH_TOKEN` | unset | set the bearer token for both surfaces; unset means no auth |
-| `WORKSPACE_STORE` | `memory` | `redis`, to keep workspaces across a restart |
+| `STORE_ENGINE` | `memory` | `redis`, with `REDIS_HOST`, to keep workspaces across a restart |
 | `WORKSPACE_TTL` | `86400` | keep a workspace longer after its last use; it does not bound the browser |
 | `SESSION_KEEP_ALIVE` | `900` | keep a browser alive longer between calls |
 | `SESSION_SUB_TTL` | `3600` | seconds a session that is not first in its workspace's list is kept after its last use |

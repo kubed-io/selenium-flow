@@ -43,6 +43,7 @@ from __future__ import annotations
 import logging
 import os
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Protocol
 from urllib.parse import urlsplit
@@ -1002,3 +1003,8 @@ def matching_secrets(secrets: list[dict] | None, host: str) -> list[dict]:
         and not s.get("allowed_urls_rejected")
         and any(host_of(u) == host for u in s.get("allowed_urls") or [])
     ]
+
+
+def process_environ() -> Mapping[str, str]:
+    """The process's environment. This module is the one that reads it."""
+    return os.environ

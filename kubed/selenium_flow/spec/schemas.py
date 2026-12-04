@@ -215,32 +215,119 @@ ERROR = {
     "required": ["error"],
 }
 
+# What kubed-mcp reports for a component whose `health()` raised.
+_HEALTH_FAILED = {
+    "type": "object",
+    "properties": {
+        "status": {"type": "string", "const": "failed"},
+        "detail": {"type": "null"},
+    },
+    "required": ["status"],
+}
+
+# kubed-mcp's probe shapes, for the components this server reports: the Grid,
+# and kubed-mcp's store.
 HEALTH = {
     "type": "object",
-    "properties": {"status": {"type": "string", "const": "ok"}},
+    "properties": {
+        "status": {"type": "string", "const": "ok"},
+        "name": {"type": "string"},
+        "version": {"type": "string"},
+        "components": {
+            "type": "object",
+            "properties": {
+                "grid": {
+                    "oneOf": [
+                        {
+                            "type": "object",
+                            "properties": {
+                                "grid": {
+                                    "type": "string",
+                                    "description": (
+                                        "Grid hub this server dials, without any "
+                                        "credentials."
+                                    ),
+                                },
+                                "workspaces": {
+                                    "type": "string",
+                                    "enum": ["memory", "redis"],
+                                    "description": "Where workspace records are kept.",
+                                },
+                            },
+                            "required": ["grid", "workspaces"],
+                        },
+                        _HEALTH_FAILED,
+                    ],
+                },
+                "store": {
+                    "oneOf": [
+                        {
+                            "type": "object",
+                            "properties": {
+                                "engine": {
+                                    "type": "string",
+                                    "enum": ["memory", "redis"],
+                                    "description": "The store's engine.",
+                                },
+                                "prefix": {
+                                    "type": "string",
+                                    "description": "The prefix of every key it writes.",
+                                },
+                            },
+                            "required": ["engine", "prefix"],
+                        },
+                        _HEALTH_FAILED,
+                    ],
+                },
+            },
+        },
+    },
 }
 
 STARTED = {
     "type": "object",
-    "properties": {"status": {"type": "string", "const": "started"}},
+    "properties": {"status": {"type": "string", "enum": ["started", "starting"]}},
 }
+
+_READINESS = ["ok", "degraded", "failed"]
 
 READY = {
     "type": "object",
     "properties": {
-        "status": {"type": "string", "enum": ["ok", "degraded"]},
-        "grid": {
+        "status": {
             "type": "string",
-            "description": "Grid hub this server dials, without any credentials.",
+            "enum": _READINESS,
+            "description": "The worst of the components'.",
         },
-        "grid_ready": {"type": "boolean"},
-        "browsers": {"type": "integer", "description": "Browsers held Grid-wide."},
-        "workspaces": {
-            "type": "string",
-            "enum": ["memory", "redis"],
-            "description": "Where workspace records are kept.",
+        "components": {
+            "type": "object",
+            "properties": {
+                "grid": {
+                    "type": "object",
+                    "properties": {
+                        "status": {"type": "string", "enum": _READINESS},
+                        "detail": {
+                            "type": ["string", "null"],
+                            "description": (
+                                "How many browsers the Grid holds, or why it "
+                                "cannot serve one."
+                            ),
+                        },
+                    },
+                },
+                # Only on the redis engine: kubed-mcp pings it.
+                "store": {
+                    "type": "object",
+                    "properties": {
+                        "status": {"type": "string", "enum": _READINESS},
+                        "detail": {
+                            "type": ["string", "null"],
+                            "description": "Why the store did not answer its ping.",
+                        },
+                    },
+                },
+            },
         },
-        "error": {"type": "string", "description": "Only present when degraded."},
     },
 }
 

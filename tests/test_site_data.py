@@ -90,7 +90,7 @@ def test_the_wire_loggers_never_log_at_debug(monkeypatch):
 
     from kubed.selenium_flow import main as entry
 
-    settings = configured(grid={"url": "http://grid.invalid:4444"}, serving={"log_level": "DEBUG"})
+    settings = configured(grid={"url": "http://grid.invalid:4444"}, logging={"level": "DEBUG"})
 
     class Server:
         auth_token = flows = secrets = collector = None
@@ -106,7 +106,7 @@ def test_the_wire_loggers_never_log_at_debug(monkeypatch):
 
     monkeypatch.setattr(entry, "create_app", Server)
     root = logging.getLogger()
-    monkeypatch.setattr(logging, "basicConfig", lambda level: root.setLevel(level))
+    monkeypatch.setattr(logging, "basicConfig", lambda level, **_: root.setLevel(level))
     names = ("selenium.webdriver.remote.websocket_connection",
              "selenium.webdriver.remote.remote_connection")
     before = root.level, [logging.getLogger(n).level for n in names]

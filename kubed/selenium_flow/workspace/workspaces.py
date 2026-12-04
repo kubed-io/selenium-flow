@@ -605,7 +605,7 @@ class Workspaces:
 
     @property
     def kind(self) -> str:
-        """Which backend is in play, for /ready, /info and the config log line."""
+        """Which backend is in play, for /health, /info and the config log line."""
         return getattr(self.store, "kind", "memory")
 
     def describe(self, caller: Caller, at: str = "") -> dict:

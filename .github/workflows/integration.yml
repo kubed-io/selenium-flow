@@ -33,8 +33,8 @@ env:
   # than beside it. host-gateway is Docker's name for that host.
   ADMIN_ORIGIN: http://host.docker.internal:8765
   # Production runs Redis, and the blank admin list only happened on Redis.
-  WORKSPACE_STORE: redis
-  REDIS_URL: redis://localhost:6379/0
+  STORE_ENGINE: redis
+  REDIS_HOST: localhost
 
 jobs:
 

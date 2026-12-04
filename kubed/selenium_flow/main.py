@@ -4,14 +4,15 @@ from __future__ import annotations
 
 import logging
 import sys
+from typing import NoReturn
 
 from kubed.mcp import TelemetrySettings
 from kubed.mcp.plugins import PluginError
+from kubed.mcp.store import StoreUnavailable
 
 from . import config
 from .server import create_app
 from .urls import without_userinfo
-from .workspace.store import StoreUnavailable
 
 log = logging.getLogger(__name__)
 
@@ -33,9 +34,11 @@ WIRE_LOGGERS = (
 )
 
 
-def configure_logging(level: str) -> None:
-    """The root handler at ``level``, with FastMCP's and Selenium's wire
-    loggers held at the higher of INFO and the root's level.
+def configure_logging(level: str, format: str = logging.BASIC_FORMAT) -> None:
+    """The root handler at ``level``, writing ``format`` (`logging.format`),
+    with FastMCP's and Selenium's wire loggers held at the higher of INFO and
+    the root's level. kubed-mcp's own setup then finds the handler in place and
+    keeps it, so the format is set here.
 
     FastMCP configures its own logger at import: Rich handlers on stderr and no
     propagation. In a pod there is no TTY, so Rich wraps at 80 columns, and Loki
@@ -44,7 +47,7 @@ def configure_logging(level: str) -> None:
     arguments at DEBUG (scripts, typed text, upload content), so DEBUG never
     opens it, while WARNING still quiets it.
     """
-    logging.basicConfig(level=level)
+    logging.basicConfig(level=level, format=format)
     # The root's level, not ``level``: basicConfig does nothing when the root
     # already has a handler.
     floor = max(logging.INFO, logging.getLogger().getEffectiveLevel())
@@ -68,6 +71,11 @@ def _loopback(host: str) -> bool:
     return host in ("localhost", "::1", "127.0.0.1")
 
 
+def _stop(exc: Exception) -> NoReturn:
+    """Exit 1 with one line naming ``exc``, and no traceback."""
+    raise SystemExit(f"selenium-flow: {exc}") from None
+
+
 def main(argv: list[str] | None = None) -> None:
     """Entry point for the ``selenium-flow`` console script."""
     argv = sys.argv[1:] if argv is None else argv
@@ -79,12 +87,14 @@ def main(argv: list[str] | None = None) -> None:
         # built, so the build's own lines reach the log.
         server = create_app(
             argv=argv,
-            on_loaded=lambda loaded: configure_logging(loaded.serving.log_level),
+            on_loaded=lambda loaded: configure_logging(
+                loaded.logging.level, loaded.logging.format
+            ),
         )
-    except (config.ConfigError, StoreUnavailable, PluginError) as exc:
+    except (config.ConfigError, PluginError) as exc:
         # Restarted until fixed beats started on something misread. A PluginError is
         # a plugin/ folder kubed-mcp refuses: missing package data, a broken manifest.
-        raise SystemExit(f"selenium-flow: {exc}") from None
+        _stop(exc)
     settings = server.settings
     log.info(
         "config=%s grid=%s auth=%s oidc=%s workspaces=%s skill=%s flows=%s secrets=%s "
@@ -106,18 +116,26 @@ def main(argv: list[str] | None = None) -> None:
             settings.oidc.issuer,
             settings.oidc.audience,
         )
-    serving = settings.serving
+    # Every transport but stdio listens on an address: sse and
+    # streamable-http are HTTP too.
+    listening = settings.server
     if (
         not server.auth_token
-        and serving.transport == "http"
-        and not _loopback(serving.host)
+        and settings.transport != "stdio"
+        and not _loopback(listening.host)
     ):
         log.warning(
             "AUTH_TOKEN is not set: anyone who can reach %s:%s can drive every browser",
-            serving.host,
-            serving.port,
+            listening.host,
+            listening.port,
         )
-    server.run()
+    try:
+        server.run()
+    except StoreUnavailable as exc:
+        # kubed-mcp pings the store as the lifespan enters, which FastMCP runs
+        # before uvicorn starts, so it fails here; its message names the host
+        # and port and no credential.
+        _stop(exc)
 
 
 if __name__ == "__main__":

@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import json
-import time
 
 import pytest
 from fastmcp import Client
@@ -16,68 +15,32 @@ from kubed.selenium_flow.names import SCREENSHOTS_DIR
 from kubed.selenium_flow.principal import ADMIN, Principal
 from kubed.selenium_flow.server import SeleniumMCP
 from kubed.selenium_flow.workspace import sessions
-from kubed.selenium_flow.workspace.store import DEFAULT_PREFIX, RedisStore
+from kubed.selenium_flow.workspace.store import RedisStore
 from kubed.selenium_flow.workspace.workspaces import Caller, Workspaces
 
 from .conftest import TOKEN, calling_as
-from .fakes import FakeGrid, FakeRedis, RecordingActions, untabbed
+from .fakes import (
+    SET_BY,
+    SETTINGS,
+    SITE,
+    SITE_DATA,
+    SUB_SITE,
+    FakeGrid,
+    FakeRedis,
+    RecordingActions,
+    k,
+    old,
+    raw,
+    sub,
+    untabbed,
+)
 from .test_golden import Acting, handed_to
 
 pytestmark = pytest.mark.unit
 
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
 GRID = {"grid": {"url": "http://grid.invalid:4444"}}
-SITE = "https://shop.example.com/cart"
-SUB_SITE = "https://a.example.com/"
-SITE_DATA = {
-    "cookies": [{"name": "sid", "value": "v", "domain": "shop.example.com", "path": "/"}],
-    "origins": {},
-    "saved_at": 1.0,
-}
-SETTINGS = {"browser": "firefox", "width": 1400, "height": 900}
-SET_BY = {"browser": "caller", "width": "config", "height": "config"}
 DOWNLOAD = {"name": "report.pdf", "size": 3, "creationTime": 1}
-
-
-def k(key):
-    return DEFAULT_PREFIX + key
-
-
-def old(fake, workspace="shop", owner="sub-a"):
-    """Write ``workspace`` as a record before WS-81 kept it: the default's
-    fields inline, its owner, its sub-sessions' names, and their records with
-    the label each stored."""
-    now = time.time()
-    record = {
-        "session_id": "b-1",
-        "opened_at": now - 10,
-        "settings": SETTINGS,
-        "set_by": SET_BY,
-        "site_data": SITE_DATA,
-        "history": [
-            {"origin": "https://shop.example.com", "url": SITE, "at": now},
-            {
-                "origin": "https://a.example.com", "url": SUB_SITE,
-                "at": now - 1, "session": "tester",
-            },
-        ],
-        "subs": ["tester", "sub-b"],
-    }
-    if owner is not None:
-        record["owner"] = owner
-    fake.set(k(workspace), json.dumps(record))
-    fake.set(k(f"{workspace}/tester"), sub("b-2", "tester"))
-    fake.set(k(f"{workspace}/sub-b"), sub("", "second"))
-
-
-def sub(session_id, label):
-    return json.dumps(
-        {"session_id": session_id, "settings": {}, "set_by": {}, "label": label}
-    )
-
-
-def raw(fake, key):
-    return json.loads(fake.data[k(key)])
 
 
 def moved(owner="sub-a", unnamed="default"):
@@ -158,9 +121,11 @@ def test_a_jwts_own_sub_session_labelled_by_its_name_is_reached_and_adopted(who)
 
 def test_the_server_picks_the_unnamed_subject():
     token = {"auth": {"token": TOKEN}}
-    assert SeleniumMCP({**GRID, **token}).workspaces.unnamed == "admin"
-    assert SeleniumMCP({**GRID}).workspaces.unnamed == "default"
-    stdio = {**GRID, **token, "serving": {"transport": "stdio"}}
+    for transport in ("http", "sse", "streamable-http"):
+        http = {**GRID, **token, "transport": transport}
+        assert SeleniumMCP(http).workspaces.unnamed == "admin", transport
+    assert SeleniumMCP({**GRID, "transport": "http"}).workspaces.unnamed == "default"
+    stdio = {**GRID, **token, "transport": "stdio"}
     assert SeleniumMCP(stdio).workspaces.unnamed == "default"
 
 
@@ -271,7 +236,9 @@ async def test_kept_state_reads_through_default_after_the_move(tmp_path, monkeyp
     server = untabbed(
         SeleniumMCP({**GRID, "data": {"dir": str(tmp_path)}}, store=RedisStore(fake))
     )
-    assert "sessions" in raw(fake, "shop"), "moved at boot"
+    app = server.mcp.server.http_app()
+    async with app.router.lifespan_context(app):
+        assert "sessions" in raw(fake, "shop"), "moved at boot"
     server.actions.grid = FakeGrid([DOWNLOAD])
     server.actions.grid.alive.add("b-1")
     server.flows.write_file("shop", "kept.txt", b"kept")
@@ -291,14 +258,16 @@ async def test_kept_state_reads_through_default_after_the_move(tmp_path, monkeyp
     assert current["url"] == SITE
 
 
-def test_boot_moves_every_old_record():
+async def test_boot_moves_every_old_record():
     fake = FakeRedis()
     old(fake, "shop")
     old(fake, "cart")
-    SeleniumMCP({**GRID}, store=RedisStore(fake))
-    for workspace in ("shop", "cart"):
-        assert raw(fake, workspace)["sessions"] == ["default", "tester", "sub-b"]
-        assert raw(fake, f"{workspace}/default")["session_id"] == "b-1"
+    server = SeleniumMCP({**GRID}, store=RedisStore(fake))
+    app = server.mcp.server.http_app()
+    async with app.router.lifespan_context(app):
+        for workspace in ("shop", "cart"):
+            assert raw(fake, workspace)["sessions"] == ["default", "tester", "sub-b"]
+            assert raw(fake, f"{workspace}/default")["session_id"] == "b-1"
 
 
 def test_a_record_written_old_after_boot_moves_at_its_first_read():
@@ -324,17 +293,18 @@ def test_the_token_names_default_to_reach_its_migrated_browser(monkeypatch):
     monkeypatch.setattr(Actions, "navigate", handed_to(double, "navigate"))
     fake = FakeRedis()
     old(fake, owner=None)
-    server = untabbed(
-        SeleniumMCP({**GRID, "auth": {"token": TOKEN}}, store=RedisStore(fake))
-    )
+    # Over HTTP the token's unnamed calls reached the old default (WS-90).
+    server = untabbed(SeleniumMCP(
+        {**GRID, "auth": {"token": TOKEN}, "transport": "http"}, store=RedisStore(fake)
+    ))
     server.actions.grid = double.grid
     double.grid.alive.add("b-1")
-    assert raw(fake, "shop/default")["holder"] == "admin"
-    client = TestClient(server.mcp.server.http_app(), headers=AUTH)
-    answered = client.post(
-        "/browser/navigate?workspace=shop",
-        json={"url": "https://example.com/a", "session": "default"},
-    )
+    with TestClient(server.mcp.server.http_app(), headers=AUTH) as client:
+        assert raw(fake, "shop/default")["holder"] == "admin"
+        answered = client.post(
+            "/browser/navigate?workspace=shop",
+            json={"url": "https://example.com/a", "session": "default"},
+        )
     assert answered.status_code == 200, answered.text
     assert double.calls == [("navigate", "b-1", {"url": "https://example.com/a"})]
     caller = Caller("shop", "query", principal=ADMIN)

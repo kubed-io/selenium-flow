@@ -8,6 +8,7 @@ import asyncio
 import inspect
 import json
 import threading
+import time
 from collections.abc import Mapping, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import replace
@@ -39,7 +40,7 @@ from kubed.selenium_flow.redaction import Forms
 from kubed.selenium_flow.telemetry import Telemetry
 from kubed.selenium_flow.urls import origin_of, scope_origin
 from kubed.selenium_flow.workspace import sessions
-from kubed.selenium_flow.workspace.store import Session, Workspace
+from kubed.selenium_flow.workspace.store import DEFAULT_PREFIX, Session, Workspace
 from kubed.selenium_flow.workspace.workspaces import Caller, Workspaces
 
 MAIN = "main-1"
@@ -505,6 +506,60 @@ class FakeRedis:
 
     def pipeline(self):
         return FakePipeline(self)
+
+
+# A workspace kept in the shape before WS-81, written straight into a FakeRedis
+# under the default prefix, and the values a moved record must still hold.
+SITE = "https://shop.example.com/cart"
+SUB_SITE = "https://a.example.com/"
+SITE_DATA = {
+    "cookies": [{"name": "sid", "value": "v", "domain": "shop.example.com", "path": "/"}],
+    "origins": {},
+    "saved_at": 1.0,
+}
+SETTINGS = {"browser": "firefox", "width": 1400, "height": 900}
+SET_BY = {"browser": "caller", "width": "config", "height": "config"}
+
+
+def k(key):
+    return DEFAULT_PREFIX + key
+
+
+def old(fake, workspace="shop", owner="sub-a"):
+    """Write ``workspace`` as a record before WS-81 kept it: the default's
+    fields inline, its owner, its sub-sessions' names, and their records with
+    the label each stored."""
+    now = time.time()
+    record = {
+        "session_id": "b-1",
+        "opened_at": now - 10,
+        "settings": SETTINGS,
+        "set_by": SET_BY,
+        "site_data": SITE_DATA,
+        "history": [
+            {"origin": "https://shop.example.com", "url": SITE, "at": now},
+            {
+                "origin": "https://a.example.com", "url": SUB_SITE,
+                "at": now - 1, "session": "tester",
+            },
+        ],
+        "subs": ["tester", "sub-b"],
+    }
+    if owner is not None:
+        record["owner"] = owner
+    fake.set(k(workspace), json.dumps(record))
+    fake.set(k(f"{workspace}/tester"), sub("b-2", "tester"))
+    fake.set(k(f"{workspace}/sub-b"), sub("", "second"))
+
+
+def sub(session_id, label):
+    return json.dumps(
+        {"session_id": session_id, "settings": {}, "set_by": {}, "label": label}
+    )
+
+
+def raw(fake, key):
+    return json.loads(fake.data[k(key)])
 
 
 class FakePipeline:

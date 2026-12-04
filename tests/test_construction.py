@@ -45,14 +45,18 @@ def ran(monkeypatch):
 
 
 def _config(tmp_path, text):
+    """The flags naming a config file holding ``text``, served over HTTP unless
+    it names a transport: kubed-mcp's own default is stdio."""
+    if not text.startswith("transport:"):
+        text = "transport: http\n" + text
     path = tmp_path / "config.yaml"
     path.write_text(text, encoding="utf-8")
     return ["--config-file", str(path)]
 
 
 def test_main_serves_http_through_run_with_the_config_s_settings(tmp_path, ran):
-    main_module.main(_config(tmp_path, "route_prefix: /flow\n"))
-    # `run()` reads transport, host and port off the config's `serving`.
+    main_module.main(_config(tmp_path, "server:\n  route_prefix: /flow\n"))
+    # `run()` reads the transport off the config's top, host and port off `server`.
     [options] = ran
     assert options["path"] == "/flow/mcp"
     assert [m.cls for m in options["middleware"]] == [
@@ -67,7 +71,7 @@ def test_main_serves_the_route_spans_when_otel_is_on(tmp_path, ran):
 
 
 def test_main_serves_stdio_through_run_too(tmp_path, ran):
-    main_module.main(_config(tmp_path, "serving:\n  transport: stdio\n"))
+    main_module.main(_config(tmp_path, "transport: stdio\n"))
     [options] = ran
     assert [m.cls for m in options["middleware"]] == [RelativeSlashRedirects]
 

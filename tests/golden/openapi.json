@@ -2646,8 +2646,99 @@
       },
       "Health": {
         "properties": {
+          "components": {
+            "properties": {
+              "grid": {
+                "oneOf": [
+                  {
+                    "properties": {
+                      "grid": {
+                        "description": "Grid hub this server dials, without any credentials.",
+                        "type": "string"
+                      },
+                      "workspaces": {
+                        "description": "Where workspace records are kept.",
+                        "enum": [
+                          "memory",
+                          "redis"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "grid",
+                      "workspaces"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "properties": {
+                      "detail": {
+                        "type": "null"
+                      },
+                      "status": {
+                        "const": "failed",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "status"
+                    ],
+                    "type": "object"
+                  }
+                ]
+              },
+              "store": {
+                "oneOf": [
+                  {
+                    "properties": {
+                      "engine": {
+                        "description": "The store's engine.",
+                        "enum": [
+                          "memory",
+                          "redis"
+                        ],
+                        "type": "string"
+                      },
+                      "prefix": {
+                        "description": "The prefix of every key it writes.",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "engine",
+                      "prefix"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "properties": {
+                      "detail": {
+                        "type": "null"
+                      },
+                      "status": {
+                        "const": "failed",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "status"
+                    ],
+                    "type": "object"
+                  }
+                ]
+              }
+            },
+            "type": "object"
+          },
+          "name": {
+            "type": "string"
+          },
           "status": {
             "const": "ok",
+            "type": "string"
+          },
+          "version": {
             "type": "string"
           }
         },
@@ -4618,33 +4709,57 @@
       },
       "Ready": {
         "properties": {
-          "browsers": {
-            "description": "Browsers held Grid-wide.",
-            "type": "integer"
-          },
-          "error": {
-            "description": "Only present when degraded.",
-            "type": "string"
-          },
-          "grid": {
-            "description": "Grid hub this server dials, without any credentials.",
-            "type": "string"
-          },
-          "grid_ready": {
-            "type": "boolean"
+          "components": {
+            "properties": {
+              "grid": {
+                "properties": {
+                  "detail": {
+                    "description": "How many browsers the Grid holds, or why it cannot serve one.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "status": {
+                    "enum": [
+                      "ok",
+                      "degraded",
+                      "failed"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "store": {
+                "properties": {
+                  "detail": {
+                    "description": "Why the store did not answer its ping.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "status": {
+                    "enum": [
+                      "ok",
+                      "degraded",
+                      "failed"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "type": "object"
           },
           "status": {
+            "description": "The worst of the components'.",
             "enum": [
               "ok",
-              "degraded"
-            ],
-            "type": "string"
-          },
-          "workspaces": {
-            "description": "Where workspace records are kept.",
-            "enum": [
-              "memory",
-              "redis"
+              "degraded",
+              "failed"
             ],
             "type": "string"
           }
@@ -5838,7 +5953,10 @@
       "Started": {
         "properties": {
           "status": {
-            "const": "started",
+            "enum": [
+              "started",
+              "starting"
+            ],
             "type": "string"
           }
         },
@@ -11044,7 +11162,7 @@
     },
     "/health": {
       "get": {
-        "description": "Says nothing about the Grid deliberately — a liveness probe that failed on a Grid outage would restart every replica for a fault in another service. Also answers at the root, whatever the mount.",
+        "description": "Says nothing about whether the Grid answers, deliberately: a liveness probe that failed on a Grid outage would restart every replica for a fault in another service. kubed-mcp answers it at the root only, whatever the mount.",
         "operationId": "health",
         "responses": {
           "200": {
@@ -11090,7 +11208,7 @@
     },
     "/ready": {
       "get": {
-        "description": "The one that depends on the Grid: a server that cannot reach one can accept a call and do nothing with it. A 503 takes the pod out of the Service and leaves it running.",
+        "description": "The one that depends on the Grid: a server that cannot reach one can accept a call and do nothing with it. A 503 takes the pod out of the Service and leaves it running. kubed-mcp answers it at the root only, whatever the mount.",
         "operationId": "ready",
         "responses": {
           "200": {
@@ -11111,7 +11229,7 @@
                 }
               }
             },
-            "description": "The Grid is unreachable or not ready."
+            "description": "A component failed: the Grid is unreachable or not ready."
           }
         },
         "security": [],
@@ -11464,7 +11582,7 @@
     },
     "/started": {
       "get": {
-        "description": "Answers once the routes are registered. Separate from liveness because the two differ in what a failure means: not yet, versus no longer.",
+        "description": "Answers once every component has started. Separate from liveness because the two differ in what a failure means: not yet, versus no longer. kubed-mcp answers it at the root only, whatever the mount.",
         "operationId": "started",
         "responses": {
           "200": {
@@ -11476,6 +11594,16 @@
               }
             },
             "description": "Startup: has this process finished coming up?"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Started"
+                }
+              }
+            },
+            "description": "Still starting."
           }
         },
         "security": [],

@@ -1,0 +1,106 @@
+"""What this server starts with kubed-mcp, and what it reports on kubed-mcp's
+probes.
+
+Each component is handed the server before the server has built what it
+reads, and reads it only when called: at start, or when a probe asks.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from typing import TYPE_CHECKING, Literal
+
+from kubed.mcp import Component, Readiness
+from kubed.mcp.redis import Redis
+from pydantic import BaseModel
+
+from . import faults, urls
+from .core.browser import SHOWN_TIMEOUT
+from .workspace.store import RedisStore
+
+if TYPE_CHECKING:
+    from kubed.mcp import QuickMCP
+
+    from .server import SeleniumMCP
+
+
+class WorkspaceStoreComponent(Component):
+    """Binds kubed-mcp's Redis client into the workspace store, then moves the
+    records kept in the shape before WS-81, before the first call."""
+
+    name = "workspaces"
+
+    def __init__(self, server: SeleniumMCP) -> None:
+        self._server = server
+        self._mcp: QuickMCP | None = None
+
+    def register(self, mcp: QuickMCP, section: BaseModel | None) -> None:
+        super().register(mcp, section)
+        self._mcp = mcp
+
+    async def start(self, section: BaseModel | None) -> None:
+        server = self._server
+        store = server.store
+        # An injected store keeps its client: a test's fake must never be
+        # swapped for a real Redis.
+        if isinstance(store, RedisStore) and not store.bound:
+            if self._mcp is None:
+                raise RuntimeError(
+                    "the workspace store component started before it was registered"
+                )
+            store.bind((await self._mcp.resolve(Redis)).sync_client())
+        await asyncio.to_thread(server.workspaces.migrate_all)
+
+
+class GridHealth(BaseModel):
+    """What `/health` says of the Grid: its address without credentials, and
+    where workspaces are kept."""
+
+    grid: str
+    workspaces: Literal["memory", "redis"]
+
+
+class GridComponent(Component):
+    """The Grid on kubed-mcp's probes: `/ready` fails while it cannot serve a
+    browser, and `/health` names it."""
+
+    name = "grid"
+    health_model = GridHealth
+
+    def __init__(self, server: SeleniumMCP) -> None:
+        self._server = server
+
+    def health(self, section: BaseModel | None) -> GridHealth:
+        server = self._server
+        return GridHealth(
+            grid=urls.public_url(server.actions.grid.url),
+            workspaces=server.workspaces.kind,
+        )
+
+    async def ready(self, section: BaseModel | None) -> Readiness:
+        # Read when called: a test swaps the Grid after the server is built.
+        grid = self._server.actions.grid
+
+        def ask() -> tuple[bool, int]:
+            # Briefly and once, as the telemetry gauge asks: kubed-mcp stops
+            # waiting at its health built-in's 5 s, and a worker left behind on a
+            # hung Grid would hold a thread for the default 30 s and its retry.
+            # `session_count` takes no timeout and keeps the Grid's default.
+            status = grid.status(timeout=SHOWN_TIMEOUT, retry=False)
+            return bool(status["value"]["ready"]), grid.session_count()
+
+        try:
+            # In a thread: a Grid that has gone away blocks these synchronous
+            # calls until they time out, and on the loop every request would
+            # stall with them.
+            ready, running = await asyncio.to_thread(ask)
+        except Exception as exc:  # noqa: BLE001 - a probe answers, never raises
+            return Readiness(
+                status="failed", detail=urls.scrub(faults.message(exc), grid.url)
+            )
+        if not ready:
+            return Readiness(status="failed", detail="the Grid is not ready")
+        return Readiness(
+            status="ok",
+            detail=f"{running} browser{'s' if running != 1 else ''} on the Grid",
+        )

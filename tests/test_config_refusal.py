@@ -14,6 +14,7 @@ from fastmcp.exceptions import ToolError
 from mcp.shared.exceptions import MCPError
 from starlette.testclient import TestClient
 
+from kubed.selenium_flow.config import ConfigError
 from kubed.selenium_flow.names import CONFIG_FILE
 from kubed.selenium_flow.server import SeleniumMCP
 
@@ -27,13 +28,14 @@ BROKEN = "colour: blue\n"
 REFUSED = "this workspace's config is invalid"
 
 
-def built(tmp_path, **settings) -> SeleniumMCP:
+def built(tmp_path, **server) -> SeleniumMCP:
+    """A server with a data dir; ``server`` is its `server` section."""
     return SeleniumMCP(
         {
             "grid": {"url": "http://grid.invalid:4444"},
             "auth": {"token": TOKEN},
             "data": {"dir": str(tmp_path)},
-            **settings,
+            "server": server,
         }
     )
 
@@ -255,3 +257,66 @@ def test_a_token_door_request_for_another_workspace_is_not_refused(broken):
     client = TestClient(broken.mcp.server.http_app(), headers=AUTH)
     assert client.get("/browser", params={"workspace": OTHER}).status_code == 200
     assert client.get("/flows").status_code == 200
+
+
+ENV = {"GRID_URL": "http://grid.invalid:4444"}
+
+
+@pytest.mark.parametrize(("name", "replacement"), [
+    ("REDIS_URL", "STORE_ENGINE=redis"),
+    ("REDIS_PREFIX", "STORE_PREFIX"),
+    ("WORKSPACE_STORE", "STORE_ENGINE"),
+])
+def test_a_retired_variable_stops_the_boot_naming_its_replacement(name, replacement):
+    with pytest.raises(ConfigError) as caught:
+        SeleniumMCP(argv=[], environ={**ENV, name: "redis://user:hunter2@r.example.com:6379"})
+    text = str(caught.value)
+    assert text.startswith("the config did not load:\n")
+    assert f"  the environment (env {name}): no item reads it any more; " in text
+    assert replacement in text and "hunter2" not in text
+
+
+def test_every_retired_variable_set_is_named_at_once():
+    with pytest.raises(ConfigError) as caught:
+        SeleniumMCP(argv=[], environ={**ENV, "REDIS_URL": "x", "WORKSPACE_STORE": "redis"})
+    assert "(env REDIS_URL)" in str(caught.value) and "(env WORKSPACE_STORE)" in str(caught.value)
+
+
+def test_blank_store_variables_read_as_unset(caplog):
+    server = SeleniumMCP(argv=[], environ={
+        **ENV, "REDIS_URL": "", "WORKSPACE_STORE": " ", "STORE_ENGINE": "", "REDIS_HOST": ""})
+    assert server.store.kind == "memory"
+    assert "store.engine is memory" not in caplog.text
+
+
+def test_a_config_given_in_code_reads_no_environment(monkeypatch):
+    monkeypatch.setenv("REDIS_URL", "redis://r.example.com")
+    SeleniumMCP({"grid": {"url": "http://grid.invalid:4444"}})
+
+
+def test_a_redis_host_with_the_memory_engine_is_warned_of(caplog):
+    SeleniumMCP(argv=[], environ={**ENV, "REDIS_HOST": "r.example.com"})
+    assert "redis.host is set but store.engine is memory" in caplog.text
+
+
+@pytest.mark.parametrize(("name", "replacement"), [
+    ("OPENAPI_ENABLED", "server.openapi (OPENAPI)"),
+    ("HEALTH_READY_TIMEOUT", "HealthComponent(ready_timeout=...)"),
+    ("HEALTH_READY_TTL", "HealthComponent(ready_ttl=...)"),
+])
+def test_kubed_mcps_retired_variables_stop_the_boot_too(name, replacement):
+    with pytest.raises(ConfigError) as caught:
+        SeleniumMCP(argv=[], environ={**ENV, name: "true"})
+    assert f"(env {name}): no item reads it any more; " in str(caught.value)
+    assert replacement in str(caught.value)
+
+
+@pytest.mark.parametrize(("openapi", "status"), [(None, 404), ("true", 200)])
+def test_kubed_mcps_openapi_document_is_off_unless_openapi_is_set(openapi, status):
+    # Under a mount, so the root's /openapi.json can only be kubed-mcp's.
+    environ = {**ENV, "ROUTE_PREFIX": "/flow", **({"OPENAPI": openapi} if openapi else {})}
+    server = SeleniumMCP(argv=[], environ=environ)
+    assert server.mcp.config.server.openapi is bool(openapi)
+    with TestClient(server.mcp.server.http_app()) as client:
+        assert client.get("/openapi.json").status_code == status
+        assert client.get("/flow/openapi.json").status_code == 200

@@ -176,7 +176,8 @@ STATE = state("t2", ("t1", "h1", None), ("t2", "h2", "t1"))
 def make(kind):
     if kind == "memory":
         return MemoryTabs()
-    return RedisTabs(FakeRedis(), prefix="sf:tabs:", ttl=60)
+    fake = FakeRedis()
+    return RedisTabs(lambda: fake, prefix="sf:tabs:", ttl=60)
 
 
 @pytest.mark.parametrize("kind", ["memory", "redis"])
@@ -215,7 +216,7 @@ def test_matching_follows_the_workspace_store_backend_and_ttl():
 def test_an_unreadable_stored_state_is_absent():
     fake = FakeRedis()
     fake.set("sf:tabs:abc", "garbage")
-    assert RedisTabs(fake, prefix="sf:tabs:", ttl=60).get("abc") is None
+    assert RedisTabs(lambda: fake, prefix="sf:tabs:", ttl=60).get("abc") is None
 
 
 def test_redis_failures_raise():
@@ -225,7 +226,8 @@ def test_redis_failures_raise():
 
         set = delete = get
 
-    tabs = RedisTabs(Down(), prefix="p:", ttl=60)
+    down = Down()
+    tabs = RedisTabs(lambda: down, prefix="p:", ttl=60)
     with pytest.raises(ConnectionError):
         tabs.get("abc")
     with pytest.raises(ConnectionError):

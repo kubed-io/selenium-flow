@@ -219,7 +219,7 @@ def keeping_server(tmp_path):
     return untabbed(SeleniumMCP({
         "grid": {"url": "http://grid.invalid:4444"},
         "auth": {"token": "tok"},
-        "public_base_url": "https://selenium.example.com",
+        "server": {"public_base_url": "https://selenium.example.com"},
         "data": {"dir": str(tmp_path)},
     }))
 
@@ -289,8 +289,7 @@ def test_a_mounted_server_hands_out_links_it_serves(tmp_path, public, expected):
     server = SeleniumMCP({
         "grid": {"url": "http://grid.invalid:4444"},
         "auth": {"token": "tok"},
-        "public_base_url": public,
-        "route_prefix": "/flow",
+        "server": {"public_base_url": public, "route_prefix": "/flow"},
         "data": {"dir": str(tmp_path)},
     })
     described = server.actions.keep("shot.png", b"png", "files")

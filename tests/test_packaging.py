@@ -316,11 +316,13 @@ def test_the_telemetry_extra_is_kubed_mcps_and_nothing_else_carries_it():
     assert all(d.startswith("opentelemetry-sdk") for d in test if "telemetry" in d)
 
 
-def test_the_telemetry_extra_pins_kubed_mcp_as_the_dependency_does():
+def test_the_telemetry_and_redis_extras_pin_kubed_mcp_as_the_dependency_does():
     project = tomllib.loads(PYPROJECT.read_text())["project"]
     pin = next(d for d in project["dependencies"] if d.startswith("kubed-mcp["))
-    extra = project["optional-dependencies"]["telemetry"][0]
-    assert extra.split("]", 1)[1] == pin.split("]", 1)[1]
+    for name in ("telemetry", "redis"):
+        [extra] = project["optional-dependencies"][name]
+        assert extra.startswith("kubed-mcp["), name
+        assert extra.split("]", 1)[1] == pin.split("]", 1)[1], name
 
 
 def test_the_image_installs_both_extras():
@@ -573,3 +575,14 @@ def test_kubed_mcp_is_installed_beside_the_server():
     import kubed.mcp
 
     assert isinstance(kubed.mcp.__version__, str) and kubed.mcp.__version__
+
+
+def test_the_image_serves_http_and_compose_names_the_store_engine():
+    """kubed-mcp's transport defaults to stdio, so the image bakes http; -e TRANSPORT
+    and --transport still win, a config file's transport: does not."""
+    assert "ENV TRANSPORT=http" in dockerfile_stages()["runner"]
+    env = yaml.safe_load((REPO / "docker-compose.yaml").read_text())[
+        "services"]["selenium-flow"]["environment"]
+    # Passed through only so the boot refuses it, naming STORE_ENGINE and the redis section.
+    assert env["REDIS_URL"] == "${REDIS_URL:-}"
+    assert (env["STORE_ENGINE"], env["REDIS_HOST"]) == ("${STORE_ENGINE:-}", "${REDIS_HOST:-}")

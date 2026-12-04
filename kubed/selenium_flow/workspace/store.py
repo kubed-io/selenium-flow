@@ -20,8 +20,8 @@ Both backends honour ``ttl``, so swapping one for the other cannot change
 behaviour. Redis does it natively with ``EX``; memory keeps an expiry stamp and
 treats a lapsed entry as absent.
 
-Selection is explicit via ``workspace.store`` in the config. Left unset it infers
-redis from ``redis.host`` or ``redis.url`` being set.
+``store.engine`` picks the backend, and the Redis client is kubed-mcp's, bound
+when serving starts.
 """
 
 from __future__ import annotations
@@ -37,29 +37,29 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Protocol
 
-from .. import faults
 from ..core.session_caps import SOURCES
-from ..urls import origin_of, page_of, without_userinfo
+from ..urls import origin_of, page_of
 from . import sessions as session_keys
 from .settings import CALLER, SET_BY
 
 if TYPE_CHECKING:
-    from ..config import RedisSettings, SessionSettings, WorkspaceSettings
+    from ..config import SessionSettings, WorkspaceSettings
 
 log = logging.getLogger(__name__)
 
+# The workspace keys' part of the prefix, after kubed-mcp's `store_prefix`, so
+# what kubed-mcp's own store writes under the same base never meets them.
+WORKSPACE_NAMESPACE = "workspace:"
 # Every key is written under this prefix, which is what makes sharing a database
-# with other applications safe.
-DEFAULT_PREFIX = "selenium-flow:workspace:"
+# with other applications safe: kubed-mcp's default base, the server's name,
+# with the workspace namespace.
+DEFAULT_PREFIX = f"selenium-flow:{WORKSPACE_NAMESPACE}"
 # The pointer store writes under the workspace prefix too, in this sub-namespace.
 # No caller key has this shape, but a SCAN of the prefix finds it, so
 # `records()` skips it.
 POINTER_NAMESPACE = "pointer:"
 # So does the tab store, for the same reason.
 TABS_NAMESPACE = "tabs:"
-# Redis's own default: an install with an index convention passes REDIS_DB,
-# and the prefix keeps it safe if not.
-DEFAULT_DB = 0
 # How long a workspace is kept after it was last used: a day, since records are
 # the history the admin view shows. The browser it names is still reaped on the
 # Grid's schedule.
@@ -80,17 +80,6 @@ Change = Callable[["Record"], "Record | None"]
 Create = Callable[["Record | None"], "Record | None"]
 # For `change`: the same, and a note on what the write found, handed back.
 Noted = Callable[["Record | None"], "tuple[Record | None, Any]"]
-
-
-class StoreUnavailable(RuntimeError):
-    """Redis was asked for and cannot be used.
-
-    Raised by ``redis_client`` and left to propagate out of ``from_settings``,
-    never downgraded to :class:`MemoryStore`: a pod that refuses to start is
-    restarted by Kubernetes until Redis answers, while one that started on the
-    wrong store is never corrected. Memory is the answer only when nothing
-    asked for Redis.
-    """
 
 
 class StoreConflict(RuntimeError):
@@ -962,13 +951,14 @@ class MemoryStore(_Writes):
 
 class RedisStore(_Writes):
     """Shared mapping, so any replica resolves the same key. Entries expire
-    natively."""
+    natively. The client may be bound after construction, when serving starts;
+    until then a call raises."""
 
     kind = "redis"
 
     def __init__(
         self,
-        client,
+        client=None,
         prefix: str = DEFAULT_PREFIX,
         ttl: int = DEFAULT_TTL_SECONDS,
         sub_ttl: int = DEFAULT_SUB_TTL_SECONDS,
@@ -976,7 +966,8 @@ class RedisStore(_Writes):
         # Readable (`client`, `prefix`), so anything that shares this backend
         # (`pointer.matching`) is built from this object, never from a second
         # reading of the environment.
-        self._redis = client
+        # Held until `bind` when the client is not ready at construction.
+        self._client = client
         self._prefix = prefix
         self._ttl = ttl
         self._sub_ttl = sub_ttl
@@ -986,10 +977,22 @@ class RedisStore(_Writes):
     def sub_ttl(self) -> int:
         return self._sub_ttl
 
+    def bind(self, client) -> None:
+        """Give the store its connected client, once serving starts."""
+        self._client = client
+
+    @property
+    def bound(self) -> bool:
+        return self._client is not None
+
     @property
     def client(self):
         """The connected Redis client this store writes through."""
-        return self._redis
+        if self._client is None:
+            raise RuntimeError(
+                "the workspace store's Redis client is bound when serving starts"
+            )
+        return self._client
 
     @property
     def prefix(self) -> str:
@@ -1003,7 +1006,7 @@ class RedisStore(_Writes):
         return f"{self._prefix}{key}"
 
     def get(self, key: str) -> Record | None:
-        value = self._redis.get(self._k(key))
+        value = self.client.get(self._k(key))
         if value is None:
             return None
         return _parsed(key, value)
@@ -1012,7 +1015,7 @@ class RedisStore(_Writes):
         """One MGET; a key that is absent or does not read is None."""
         if not keys:
             return []
-        values = self._redis.mget([self._k(key) for key in keys])
+        values = self.client.mget([self._k(key) for key in keys])
         return [
             _parsed(key, value) if value is not None else None
             for key, value in zip(keys, values, strict=True)
@@ -1042,7 +1045,7 @@ class RedisStore(_Writes):
 
     def set(self, key: str, record: Record) -> None:
         ex = self._ex(key)
-        with self._redis.pipeline() as pipe:
+        with self.client.pipeline() as pipe:
             pipe.multi()
             self._write(pipe, key, record, ex)
             pipe.execute()
@@ -1056,7 +1059,7 @@ class RedisStore(_Writes):
 
         k = self._k(key)
         ex = self._ex(key)
-        with self._redis.pipeline() as pipe:
+        with self.client.pipeline() as pipe:
             for _ in range(UPDATE_RETRIES):
                 try:
                     pipe.watch(k)
@@ -1079,14 +1082,14 @@ class RedisStore(_Writes):
         )
 
     def delete(self, key: str) -> None:
-        self._redis.delete(self._k(key))
+        self.client.delete(self._k(key))
 
     def retain(self, workspace: str) -> None:
         ex = self._ex(workspace)
-        self._expiry(self._redis, self._k(workspace), ex)
+        self._expiry(self.client, self._k(workspace), ex)
         head = self._head_key(workspace, self.get(workspace))
         if head is not None:
-            self._expiry(self._redis, self._k(head), ex)
+            self._expiry(self.client, self._k(head), ex)
 
     def _live(self, match: str = "*") -> dict[str, Record]:
         """Every live record under ``match``, sessions' too.
@@ -1095,7 +1098,7 @@ class RedisStore(_Writes):
         services, and KEYS would block the server while it walked all of it.
         """
         keys = []
-        for raw in self._redis.scan_iter(match=f"{self._prefix}{match}", count=100):
+        for raw in self.client.scan_iter(match=f"{self._prefix}{match}", count=100):
             key = raw.decode() if isinstance(raw, bytes) else raw
             skipped = (self._prefix + POINTER_NAMESPACE, self._prefix + TABS_NAMESPACE)
             if not key.startswith(skipped):
@@ -1105,7 +1108,7 @@ class RedisStore(_Writes):
         # One MGET: this runs on every poll of every open admin page. A key
         # that expired since the SCAN comes back None and is skipped.
         found: dict[str, Record] = {}
-        for key, value in zip(keys, self._redis.mget(keys), strict=True):
+        for key, value in zip(keys, self.client.mget(keys), strict=True):
             name = key[len(self._prefix) :]
             record = _parsed(name, value or b"")
             if record:
@@ -1157,66 +1160,18 @@ def _owners(live: dict[str, Record]) -> dict[str, str]:
 
 def from_settings(
     workspace: WorkspaceSettings,
-    conn: RedisSettings,
+    engine: str,
+    prefix: str,
     session: SessionSettings | None = None,
 ) -> WorkspaceStore:
-    """Build the workspace store the config asks for.
+    """Build the workspace store ``engine`` names, its keys under ``prefix``.
 
-    Redis configured and unreachable, or missing its package, is a startup
-    error, never a silent step down to memory. The config refuses an unknown
-    backend at load.
+    A Redis store is built with no client: kubed-mcp connects, and pings, when
+    serving starts, and the client is bound then.
     """
     sub_ttl = session.sub_ttl if session else DEFAULT_SUB_TTL_SECONDS
-    if workspace.store == "memory":
+    if engine == "memory":
         log.info("workspace store: memory, ttl %ss", workspace.ttl)
         return MemoryStore(ttl=workspace.ttl, sub_ttl=sub_ttl)
-    client = redis_client(conn)  # raises StoreUnavailable rather than returning None
-    log.info(
-        "workspace store: redis db %s, prefix %s, ttl %ss",
-        conn.db, conn.prefix, workspace.ttl,
-    )
-    return RedisStore(
-        client, prefix=conn.prefix, ttl=workspace.ttl, sub_ttl=sub_ttl
-    )
-
-
-def redis_client(conn: RedisSettings):
-    """A connected Redis client, or raises ``StoreUnavailable``.
-
-    ``where`` never carries the connection's password, and the driver's
-    exception text goes through ``faults.message``. Both raises are ``from
-    None``: chaining the driver exception would put its unscrubbed ``str()``,
-    URL and userinfo included, back into any traceback printed for this one.
-    """
-    url = conn.url.get_secret_value() if conn.url else None
-    where = (
-        without_userinfo(url) if url else f"{conn.host}:{conn.port}/{conn.db}"
-    )
-    try:
-        import redis  # imported here: an optional dependency must not be a hard import
-    except ImportError:
-        raise StoreUnavailable(
-            "Redis is configured but the redis package is missing; "
-            "pip install kubed-selenium-flow[redis]"
-        ) from None
-    try:
-        if url:
-            # Passed explicitly, so redis.db is honoured with no /<index> in the URL.
-            client = redis.Redis.from_url(url, db=conn.db)
-        else:
-            client = redis.Redis(
-                host=conn.host,
-                port=conn.port,
-                db=conn.db,
-                password=conn.password.get_secret_value() if conn.password else None,
-                username=conn.username or None,
-                ssl=conn.ssl,
-            )
-        client.ping()
-    except Exception as exc:  # noqa: BLE001 - any failure here is Redis's, not this package's
-        raise StoreUnavailable(
-            f"Redis is configured but unreachable at {where} "
-            f"({type(exc).__name__}: {faults.message(exc)}); "
-            "refusing to start on in-memory workspaces"
-        ) from None
-    return client
+    log.info("workspace store: redis, prefix %s, ttl %ss", prefix, workspace.ttl)
+    return RedisStore(prefix=prefix, ttl=workspace.ttl, sub_ttl=sub_ttl)

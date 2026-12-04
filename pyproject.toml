@@ -30,7 +30,7 @@ dependencies = [
   # The platform this server shares with mcp-kb (kubed.mcp, a namespace package
   # beside kubed.selenium_flow). Every FastMCP name comes through its facade, and
   # it owns the FastMCP pin (>=4.2,<5).
-  "kubed-mcp[tasks]>=0.8.0,<0.9",
+  "kubed-mcp[tasks]>=0.10.0,<0.11",
   "selenium>=4.48.0,<5",
   "requests>=2.32.0",
   "pyyaml>=6.0",
@@ -67,17 +67,17 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Only needed to keep workspaces across a restart. The
-# image installs it so the feature is a config change, not a rebuild.
+# Kept for `pip install kubed-selenium-flow[redis]`: kubed-mcp's store extra, which `[tasks]`
+# already pulls in.
 redis = [
-  "redis>=5.0,<9",
+  "kubed-mcp[store]>=0.10.0,<0.11",
 ]
 # Profiles, traces and metrics (kubed-mcp's telemetry). The image installs it so
 # turning one on is a config change, not a rebuild; a plain install leaves it out,
 # and a signal switched on without it logs a warning and the server still serves.
 # Its range is the kubed-mcp dependency's (test_packaging holds them equal).
 telemetry = [
-  "kubed-mcp[telemetry]>=0.8.0,<0.9",
+  "kubed-mcp[telemetry]>=0.10.0,<0.11",
 ]
 build = [
   "setuptools_scm",
@@ -103,7 +103,7 @@ test = [
   # The in-memory span exporter and metric reader the telemetry tests read (CI
   # installs .[test] only).
   "opentelemetry-sdk>=1.45.2,<2",
-  "redis>=5.0,<9",
+  "redis>=6.2,!=8.1.0,<9",
 ]
 
 [build-system]

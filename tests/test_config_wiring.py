@@ -38,7 +38,7 @@ def test_the_environment_is_read_in_one_module_only():
 
 
 def test_a_server_built_from_a_mapping_uses_it(tmp_path):
-    server = SeleniumMCP({"grid": GRID, "auth": {"token": "t"}, "route_prefix": "/flow",
+    server = SeleniumMCP({"grid": GRID, "auth": {"token": "t"}, "server": {"route_prefix": "/flow"},
                           "data": {"dir": str(tmp_path)},
                           "session": {"browser": "firefox", "keep_alive": 600},
                           "workspace": {"ttl": 42}})
@@ -61,13 +61,13 @@ def test_a_server_built_in_code_reads_no_environment(monkeypatch):
     monkeypatch.setenv("PORT", "1")
     monkeypatch.setenv("AUTH_TOKEN", "t0ken")
     server = SeleniumMCP()
-    assert server.settings.serving.port == 8000 and server.auth_token is None
+    assert server.settings.server.port == 8000 and server.auth_token is None
 
 
 def test_a_server_built_from_argv_reads_them_and_the_environ_given():
     server = SeleniumMCP(argv=["--port", "9001"], environ={"AUTH_TOKEN": "t", "GRID_URL": GRID["url"]})
-    assert (server.settings.serving.port, server.auth_token) == (9001, "t")
-    assert server.sources["serving.port"] == Source("arg", "--port")
+    assert (server.settings.server.port, server.auth_token) == (9001, "t")
+    assert server.sources["server.port"] == Source("arg", "--port")
 
 
 def test_the_auth_is_set_after_the_config_loads():
@@ -76,15 +76,15 @@ def test_the_auth_is_set_after_the_config_loads():
 
 
 def test_a_config_kubed_mcp_refuses_is_a_config_error():
-    with pytest.raises(ConfigError, match=r"^the config did not load:\n  serving\.port \(code\)"):
-        SeleniumMCP({"serving": {"port": 0}})
+    with pytest.raises(ConfigError, match=r"^the config did not load:\n  server\.port \(code\)"):
+        SeleniumMCP({"server": {"port": 0}})
 
 
 def test_on_loaded_runs_before_the_rest_is_built(monkeypatch):
     seen = []
     monkeypatch.setattr(server_module.secrets, "from_settings",
                         lambda *a, **k: seen.append("secrets"))
-    SeleniumMCP({"grid": GRID}, on_loaded=lambda c: seen.append(c.serving.log_level))
+    SeleniumMCP({"grid": GRID}, on_loaded=lambda c: seen.append(c.logging.level))
     assert seen == ["INFO", "secrets"]
 
 
@@ -97,12 +97,12 @@ def test_the_oidc_and_recording_checks_keep_their_messages():
 
 
 def test_a_refused_config_stops_before_anything_is_built(tmp_path):
-    """The checks run before the store pings Redis and before the data folder
-    is touched: the refusal is the one named, and `sessions/` stays put."""
+    """The checks run before anything is built and before the data folder is
+    touched: the refusal is the one named, and `sessions/` stays put."""
     oidc = {"issuer": "https://id.example.com", "audience": "a",
             "jwks_uri": "https://id.example.com/jwks"}
     with pytest.raises(ConfigError, match=r"^oidc needs auth.token"):
-        SeleniumMCP({"grid": GRID, "oidc": oidc, "workspace": {"store": "redis"},
+        SeleniumMCP({"grid": GRID, "oidc": oidc, "store": {"engine": "redis"},
                      "redis": {"host": "127.0.0.1", "port": 1}})
     (tmp_path / "sessions" / "w").mkdir(parents=True)
     with pytest.raises(ConfigError, match=r"must not overlap"):
@@ -198,7 +198,7 @@ def test_the_startup_log_never_shows_a_urls_credentials(monkeypatch, caplog):
     [boot] = [r.getMessage() for r in caplog.records if r.name == "kubed.mcp.config"]
     urls = dict(re.findall(r'([\w.]+)="([^"]*)"', boot))
     assert urls == {
-        "public_base_url": "https://flow.example.com",
+        "server.public_base_url": "https://flow.example.com",
         "grid.url": "http://grid.invalid:4444",
         "grid.console_url": "https://console.example.com/ui",
     }

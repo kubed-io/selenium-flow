@@ -21,15 +21,15 @@ def _file(tmp_path, text):
 
 def test_nothing_set_is_every_default():
     cfg, sources = loaded()
-    assert cfg.serving.port == 8000
+    assert cfg.server.port == 8000
     assert set(sources.values()) == {Source("default")}
 
 
 def test_precedence_per_leaf(tmp_path):
-    path = _file(tmp_path, "serving:\n  port: 1\nworkspace:\n  ttl: 1\nredis:\n  port: 1\n")
+    path = _file(tmp_path, "server:\n  port: 1\nworkspace:\n  ttl: 1\nredis:\n  port: 1\n")
     s, src = loaded(["--port", "3", "--config-file", path],
                     {"PORT": "2", "WORKSPACE_TTL": "2", "REDIS_HOST": "h"})
-    assert (s.serving.port, src["serving.port"]) == (3, Source("arg", "--port"))
+    assert (s.server.port, src["server.port"]) == (3, Source("arg", "--port"))
     assert (s.workspace.ttl, src["workspace.ttl"]) == (2, Source("env", "WORKSPACE_TTL"))
     # A partial section survives another layer setting a sibling.
     assert (s.redis.port, src["redis.port"]) == (1, Source("file", path))
@@ -51,34 +51,27 @@ def test_a_malformed_section_in_the_file_stops_the_boot_even_when_args_set_its_k
 
 
 def test_the_config_file_comes_from_env_when_no_flag(tmp_path):
-    path = _file(tmp_path, "serving:\n  log_level: DEBUG\n")
+    path = _file(tmp_path, "logging:\n  level: DEBUG\n")
     cfg, sources = loaded(environ={"CONFIG_FILE": path})
-    assert cfg.serving.log_level == "DEBUG"
-    assert sources["serving.log_level"] == Source("file", path)
+    assert cfg.logging.level == "DEBUG"
+    assert sources["logging.level"] == Source("file", path)
     assert config.config_file(sources) == path
 
 
-def test_session_store_is_derived_from_a_redis_setting():
-    assert loaded()[0].workspace.store == "memory"
-    assert loaded(environ={"REDIS_HOST": "r"})[0].workspace.store == "redis"
-    assert loaded(["--redis-url", "redis://r:6379"])[0].workspace.store == "redis"
-    assert loaded(environ={"REDIS_HOST": "r", "WORKSPACE_STORE": "memory"})[0].workspace.store == "memory"
-    # A port alone configures nothing: it is not host or url, so naming only
-    # it must not flip the store to redis.
-    assert loaded(environ={"REDIS_PORT": "6380"})[0].workspace.store == "memory"
-
-
-def test_an_explicit_store_beside_redis_reports_its_own_source():
-    # No redis setting at all: memory IS the default, so the source stays default.
+def test_the_store_engine_defaults_to_memory():
     cfg, sources = loaded()
-    assert cfg.workspace.store == "memory"
-    assert sources["workspace.store"] == Source("default")
+    assert cfg.store.engine == "memory"
+    assert sources["store.engine"] == Source("default")
+    cfg, sources = loaded(environ={"STORE_ENGINE": "redis"})
+    assert cfg.store.engine == "redis"
+    assert sources["store.engine"] == Source("env", "STORE_ENGINE")
 
-    # Explicit WORKSPACE_STORE=memory alongside REDIS_HOST: the explicit env
-    # value wins, and its own source is reported, not derived.
-    cfg, sources = loaded(environ={"REDIS_HOST": "r", "WORKSPACE_STORE": "memory"})
-    assert cfg.workspace.store == "memory"
-    assert sources["workspace.store"] == Source("env", "WORKSPACE_STORE")
+
+def test_a_redis_host_alone_leaves_the_engine_memory():
+    """Naming Redis no longer picks the engine: `store.engine` does."""
+    cfg, sources = loaded(environ={"REDIS_HOST": "r.example.com"})
+    assert (cfg.store.engine, cfg.redis.host) == ("memory", "r.example.com")
+    assert sources["store.engine"] == Source("default")
 
 
 @pytest.mark.parametrize("name", ["FLOW_UI_PORT", "MCP_KB_PORT", "SESSION_FOO_PORT", "BROWSER", "SELENIUM_FLOW_PORT", "SECRETS_ENTRIES"])
@@ -110,7 +103,9 @@ def test_browser_is_not_read_from_the_unix_convention_env_var():
         pytest.param(
             "WORKSPACE_TTL", {"WORKSPACE_TTL": "soon"}, id="a-bad-env-value-names-the-variable"
         ),
-        pytest.param("log_level", {"LOG_LEVEL": "loud"}, id="a-bad-log-level-stops-the-boot"),
+        pytest.param(
+            r"logging\.level", {"LOG_LEVEL": "loud"}, id="a-bad-log-level-stops-the-boot"
+        ),
         pytest.param(
             r"live\.grace", {"LIVE_GRACE": "10"}, id="a-live-grace-under-fifteen-is-refused"
         ),
@@ -165,7 +160,7 @@ def test_a_malformed_secrets_dirs_is_a_config_error_not_a_crash(tmp_path, body):
 
 @pytest.mark.parametrize("body, field", [
     ("data:\n  dir: 1\n", r"data\.dir"),
-    ("serving:\n  log_level: 5\n", r"serving\.log_level"),
+    ("logging:\n  level: 5\n", r"logging\.level"),
     ("session:\n  browser: 5\n", r"session\.browser"),
 ])
 def test_a_wrong_typed_before_validated_setting_is_a_config_error_not_a_crash(tmp_path, body, field):
@@ -174,7 +169,7 @@ def test_a_wrong_typed_before_validated_setting_is_a_config_error_not_a_crash(tm
     (`dirs`) was fixed to. `dir`'s validator is `mode="after"`, so
     pydantic's own str|None check already rejects a non-string before the
     validator ever sees it — this locks that in alongside the two that do
-    run `mode="before"` (`browser`, `log_level`)."""
+    run `mode="before"` (`browser`, `logging.level`)."""
     path = _file(tmp_path, body)
     with pytest.raises(ValueError, match=field):
         loaded(environ={"CONFIG_FILE": path})
@@ -247,17 +242,17 @@ def test_a_load_error_names_the_path_and_the_layer_and_never_the_value():
                         "REDIS_PASSWORD": "hunter2"})
     text = str(caught.value)
     assert text.startswith("the config did not load:\n")
-    assert "  serving.port (env PORT): " in text
+    assert "  server.port (env PORT): " in text
     assert "  session.capabilities (env SESSION_CAPABILITIES): must be a JSON object" in text
     assert "hunter2" not in text
 
 
 def test_an_empty_redis_env_value_counts_as_unset():
-    """`REDIS_URL=""` and `REDIS_HOST=""` are what an unset docker-compose
-    interpolation (`${REDIS_URL:-}`) actually sends — not absence."""
-    cfg, sources = loaded(environ={"REDIS_URL": "", "REDIS_HOST": ""})
-    assert cfg.workspace.store == "memory"
-    assert sources["redis.url"] == Source("default")
+    """`REDIS_HOST=""` and `STORE_ENGINE=""` are what an unset docker-compose
+    interpolation (`${REDIS_HOST:-}`) actually sends — not absence."""
+    cfg, sources = loaded(environ={"REDIS_HOST": "", "STORE_ENGINE": ""})
+    assert cfg.store.engine == "memory"
+    assert sources["store.engine"] == Source("default")
     assert sources["redis.host"] == Source("default")
 
 
@@ -291,24 +286,24 @@ def test_an_empty_arg_value_also_counts_as_unset():
             id="a-blank-redis-host-in-the-config-file-counts-as-unset",
         ),
         pytest.param(
-            'redis:\n  url: "  "\n',
-            "redis.url",
-            id="a-whitespace-only-redis-url-in-the-config-file-counts-as-unset",
+            'store:\n  engine: "  "\n',
+            "store.engine",
+            id="a-whitespace-only-store-engine-in-the-config-file-counts-as-unset",
         ),
     ],
 )
 def test_a_blank_redis_address_in_the_config_file_counts_as_unset(tmp_path, text, key):
     path = _file(tmp_path, text)
     cfg, sources = loaded(environ={"CONFIG_FILE": path})
-    assert cfg.workspace.store == "memory"
+    assert cfg.store.engine == "memory"
     assert sources[key] == Source("default")
 
 
 def test_a_blank_log_level_in_the_config_file_is_the_default(tmp_path):
-    path = _file(tmp_path, 'serving:\n  log_level: ""\n')
+    path = _file(tmp_path, 'logging:\n  level: ""\n')
     cfg, sources = loaded(environ={"CONFIG_FILE": path})
-    assert cfg.serving.log_level == "INFO"
-    assert sources["serving.log_level"] == Source("default")
+    assert cfg.logging.level == "INFO"
+    assert sources["logging.level"] == Source("default")
 
 
 def test_the_file_cannot_define_entries_through_env(tmp_path):
@@ -325,7 +320,7 @@ def test_env_merges_into_the_file_s_object(tmp_path):
 
 def test_a_retired_name_is_ignored_in_env_and_unknown_in_the_file(tmp_path):
     cfg, _ = loaded(environ={"FLOW_DATA_DIR": "/d", "SESSION_STORE": "redis"})
-    assert cfg.data.dir is None and cfg.workspace.store == "memory"
+    assert cfg.data.dir is None and cfg.store.engine == "memory"
     path = tmp_path / "c.yaml"
     path.write_text("session:\n  ttl: 5\n")
     with pytest.raises(ValueError, match=re.escape(f"session.ttl (file {path}): Extra inputs")):
@@ -350,7 +345,7 @@ def test_a_config_file_key_inside_the_file_is_unknown(tmp_path):
 
 @pytest.mark.parametrize("value", ["debug", "Debug", "DEBUG"])
 def test_log_level_is_case_insensitive(value):
-    assert loaded(environ={"LOG_LEVEL": value})[0].serving.log_level == "DEBUG"
+    assert loaded(environ={"LOG_LEVEL": value})[0].logging.level == "DEBUG"
 
 
 def test_describe_is_the_payload_the_tab_renders(tmp_path):
@@ -359,7 +354,7 @@ def test_describe_is_the_payload_the_tab_renders(tmp_path):
     body = config.describe(cfg, sources)
     assert [s["name"] for s in body["sections"]] == config.SECTION_ORDER
     rows = {r["key"]: r for s in body["sections"] for r in s["settings"]}
-    assert rows["redis.db"] == {"key": "redis.db", "name": "db", "description": "Redis database number.", "value": 2, "source": "config"}
+    assert rows["redis.db"] == {"key": "redis.db", "name": "db", "description": "The database number.", "value": 2, "source": "config"}
     assert rows["auth.token"] == {"key": "auth.token", "name": "token", "description": "Bearer token for every request. Unset is open.", "value": None, "source": "env", "sensitive": True, "set": True}
     assert rows["redis.password"]["set"] is False
     assert "secrets.entries" not in rows

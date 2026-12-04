@@ -147,16 +147,25 @@ def test_the_mcp_pointer_gives_every_skill_its_address():  # PLG-58, PROT-29
         assert PATTERN not in instructions.instructions(True, via=via)
 
 
+def behind(target: str, uri: str) -> str:
+    """``uri`` as a gateway named ``target`` lists it: kubed-mcp writes a skill's
+    address `skill://<target>/...` (GW-13)."""
+    return uri.replace("skill://", f"skill://{target}/", 1)
+
+
 async def test_the_instructions_carry_the_gateway_prefix(reader):  # named difference 5
+    driving = "skill://selenium-flow/driving-a-browser/SKILL.md"
     async with over_http(reader, {"X-MCP-Resource-Prefix": "sf+"}) as c:
-        assert "sf+skill://selenium-flow/driving-a-browser/SKILL.md" in c.instructions
-        assert "sf+" + PATTERN in c.instructions and "sf+" + EXAMPLE in c.instructions
+        assert behind("sf", driving) in c.instructions
+        assert behind("sf", PATTERN) in c.instructions
+        assert behind("sf", EXAMPLE) in c.instructions
     async with over_http(reader, {"Sf-Resource-Prefix": "sf+"}) as c:
-        assert "sf+skill://selenium-flow/driving-a-browser/SKILL.md" in c.instructions
-        assert "sf+" + PATTERN in c.instructions and "sf+" + EXAMPLE in c.instructions
+        assert behind("sf", driving) in c.instructions
+        assert behind("sf", PATTERN) in c.instructions
+        assert behind("sf", EXAMPLE) in c.instructions
     both = {"Sf-Resource-Prefix": "sf+", "X-MCP-Resource-Prefix": "gw+"}
     async with over_http(reader, both) as c:
-        assert "sf+skill://" in c.instructions and "gw+" not in c.instructions
+        assert "skill://sf/" in c.instructions and "skill://gw/" not in c.instructions
     async with over_http(reader) as c:
         assert c.instructions == instructions.instructions(True)
 
