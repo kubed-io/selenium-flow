@@ -29,6 +29,7 @@ from .config import (
     oidc_problem,
     recording_dir,
     recording_problem,
+    retired_problem,
     store_problem,
     without_config_userinfo,
 )
@@ -176,6 +177,12 @@ class SeleniumMCP:
             if argv is not None or environ is not None
             else {"config": config or {}}
         )
+        if argv is not None or environ is not None:
+            retired = retired_problem(
+                environ if environ is not None else secrets.process_environ()
+            )
+            if retired:
+                raise ConfigError(retired)
         try:
             # The name is the skill's namespace too: skill://<SERVER_NAME>/<skill>.
             self.mcp = QuickMCP(
@@ -202,6 +209,15 @@ class SeleniumMCP:
         # Before anything else is built, so its own log lines are kept.
         if on_loaded is not None:
             on_loaded(settings)
+        # A default source means nothing set it, a blank value included.
+        if (
+            settings.store.engine == "memory"
+            and self.sources["redis.host"].kind != "default"
+        ):
+            logging.getLogger(__name__).warning(
+                "redis.host is set but store.engine is memory: workspaces are kept "
+                "in this process; set STORE_ENGINE=redis to keep them in Redis"
+            )
         # Checked here, where every server is built, so no config skips them,
         # and before anything is built: the flows move the data folder, and a
         # refused config must not.

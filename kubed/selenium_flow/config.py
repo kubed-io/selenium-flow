@@ -819,6 +819,33 @@ def store_problem(settings: Config) -> str | None:
     return None
 
 
+# Variables no item reads any more, each with what replaces it.
+RETIRED_ENV = {
+    "REDIS_URL": (
+        "set STORE_ENGINE=redis and the redis section (REDIS_HOST, REDIS_PORT, "
+        "REDIS_DB, REDIS_USERNAME, REDIS_PASSWORD, REDIS_SSL)"
+    ),
+    "REDIS_PREFIX": (
+        "set STORE_PREFIX, the server's part only: "
+        "the workspace keys add :workspace:"
+    ),
+    "WORKSPACE_STORE": "set STORE_ENGINE (memory or redis)",
+}
+
+
+def retired_problem(environ: Mapping[str, str]) -> str | None:
+    """The refusal for a retired variable that is set, or None. A blank one is
+    unset, and no value is read or quoted."""
+    lines = [
+        f"  the environment (env {name}): no item reads it any more; {replacement}"
+        for name, replacement in RETIRED_ENV.items()
+        if (environ.get(name) or "").strip()
+    ]
+    if not lines:
+        return None
+    return "the config did not load:\n" + "\n".join(lines)
+
+
 def recording_dir(settings: Config) -> str | None:
     """The inbox: recording.dir, else data.dir/recordings, else None."""
     if settings.recording.dir:
