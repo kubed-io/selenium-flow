@@ -549,21 +549,16 @@ class ServerSettings(kubed.mcp.ServerSettings):
         env="PUBLIC_BASE_URL",
         arg="--public-base-url",
     )
-
-
-@config("openapi")
-class OpenAPISettings(kubed.mcp.OpenAPISettings):
-    """kubed-mcp's openapi section, off: this server serves its own document
-    under its mount, and publishes no config schema."""
-
-    enabled: bool = Field(
+    # Off: this server serves its own document under its mount, and kubed-mcp's
+    # would take the same paths at the root.
+    openapi: bool = Field(
         False,
         doc=(
             "Serve kubed-mcp's /openapi.* and config schema; the server serves its"
             " own."
         ),
-        env="OPENAPI_ENABLED",
-        arg="--openapi-enabled",
+        env="OPENAPI",
+        arg="--openapi",
     )
 
 
@@ -612,14 +607,12 @@ SECTION_CLASSES: dict[str, type[BaseModel]] = {
     "mcp": McpSettings,
     "security": SecuritySettings,
     "logging": LoggingSettings,
-    "health": kubed.mcp.HealthSettings,
-    "openapi": OpenAPISettings,
     "telemetry": kubed.mcp.TelemetrySettings,
     "delivery": kubed.mcp.DeliverySettings,
 }
 
 # The sections kubed-mcp composes itself, which this server does not restate.
-BUILT_IN = frozenset({"store", "redis", "health", "telemetry", "delivery"})
+BUILT_IN = frozenset({"store", "redis", "telemetry", "delivery"})
 
 # What `QuickMCP(sections=)` registers: the root, then this server's own.
 SECTIONS: tuple[type[BaseModel], ...] = (
@@ -651,8 +644,6 @@ SECTION_DESCRIPTIONS = {
     "mcp": "What MCP clients are offered beyond tools.",
     "security": "Who may frame the admin page.",
     "logging": "What it logs, and how.",
-    "health": "How long /ready waits on the Grid, and keeps its answer.",
-    "openapi": "kubed-mcp's own OpenAPI routes, off: the server serves its own.",
     "telemetry": "Profiles, traces and metrics, run by kubed-mcp; all off unless set.",
     "delivery": "What a request gets when it sends no delivery header.",
 }

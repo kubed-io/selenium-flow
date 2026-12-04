@@ -215,7 +215,18 @@ ERROR = {
     "required": ["error"],
 }
 
-# kubed-mcp's probe shapes, for the components this server reports: the Grid.
+# What kubed-mcp reports for a component whose `health()` raised.
+_HEALTH_FAILED = {
+    "type": "object",
+    "properties": {
+        "status": {"type": "string", "const": "failed"},
+        "detail": {"type": "null"},
+    },
+    "required": ["status"],
+}
+
+# kubed-mcp's probe shapes, for the components this server reports: the Grid,
+# and kubed-mcp's store.
 HEALTH = {
     "type": "object",
     "properties": {
@@ -225,8 +236,6 @@ HEALTH = {
         "components": {
             "type": "object",
             "properties": {
-                # What the Grid component reports, or kubed-mcp's failed shape
-                # when its `health()` raised.
                 "grid": {
                     "oneOf": [
                         {
@@ -247,14 +256,27 @@ HEALTH = {
                             },
                             "required": ["grid", "workspaces"],
                         },
+                        _HEALTH_FAILED,
+                    ],
+                },
+                "store": {
+                    "oneOf": [
                         {
                             "type": "object",
                             "properties": {
-                                "status": {"type": "string", "const": "failed"},
-                                "detail": {"type": "null"},
+                                "engine": {
+                                    "type": "string",
+                                    "enum": ["memory", "redis"],
+                                    "description": "The store's engine.",
+                                },
+                                "prefix": {
+                                    "type": "string",
+                                    "description": "The prefix of every key it writes.",
+                                },
                             },
-                            "required": ["status"],
+                            "required": ["engine", "prefix"],
                         },
+                        _HEALTH_FAILED,
                     ],
                 },
             },
@@ -290,6 +312,17 @@ READY = {
                                 "How many browsers the Grid holds, or why it "
                                 "cannot serve one."
                             ),
+                        },
+                    },
+                },
+                # Only on the redis engine: kubed-mcp pings it.
+                "store": {
+                    "type": "object",
+                    "properties": {
+                        "status": {"type": "string", "enum": _READINESS},
+                        "detail": {
+                            "type": ["string", "null"],
+                            "description": "Why the store did not answer its ping.",
                         },
                     },
                 },

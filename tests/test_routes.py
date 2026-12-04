@@ -1,5 +1,6 @@
 """The HTTP surface, driven through the real ASGI app."""
 
+import jsonschema
 import pytest
 import requests
 import urllib3.exceptions
@@ -19,6 +20,7 @@ from starlette.testclient import TestClient
 from kubed.selenium_flow import errors, faults, urls
 from kubed.selenium_flow.core.browser import SHOWN_TIMEOUT
 from kubed.selenium_flow.server import SeleniumMCP
+from kubed.selenium_flow.spec import schemas
 
 from .conftest import TOKEN
 from .fakes import seated
@@ -111,6 +113,17 @@ def test_health_reports_the_version_info_reports(server):
         info = client.get("/info").json()
     assert health["version"] == info["version"]
     assert health["version"] != "0.0.0"
+
+
+def test_health_is_the_shape_the_document_publishes(server):
+    """Every component `/health` reports is one the Health schema describes."""
+    with TestClient(server.mcp.server.http_app()) as client:
+        health = client.get("/health").json()
+    assert health["components"]["store"] == {
+        "engine": "memory", "prefix": server.mcp.store_prefix}
+    documented = schemas.HEALTH["properties"]["components"]["properties"]
+    for key in ("grid", "store"):
+        jsonschema.validate(health["components"][key], documented[key])
 
 
 def test_a_grid_that_is_not_ready_fails_readiness(server, monkeypatch):

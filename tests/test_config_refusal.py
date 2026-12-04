@@ -297,3 +297,26 @@ def test_a_config_given_in_code_reads_no_environment(monkeypatch):
 def test_a_redis_host_with_the_memory_engine_is_warned_of(caplog):
     SeleniumMCP(argv=[], environ={**ENV, "REDIS_HOST": "r.example.com"})
     assert "redis.host is set but store.engine is memory" in caplog.text
+
+
+@pytest.mark.parametrize(("name", "replacement"), [
+    ("OPENAPI_ENABLED", "server.openapi (OPENAPI)"),
+    ("HEALTH_READY_TIMEOUT", "HealthComponent(ready_timeout=...)"),
+    ("HEALTH_READY_TTL", "HealthComponent(ready_ttl=...)"),
+])
+def test_kubed_mcps_retired_variables_stop_the_boot_too(name, replacement):
+    with pytest.raises(ConfigError) as caught:
+        SeleniumMCP(argv=[], environ={**ENV, name: "true"})
+    assert f"(env {name}): no item reads it any more; " in str(caught.value)
+    assert replacement in str(caught.value)
+
+
+@pytest.mark.parametrize(("openapi", "status"), [(None, 404), ("true", 200)])
+def test_kubed_mcps_openapi_document_is_off_unless_openapi_is_set(openapi, status):
+    # Under a mount, so the root's /openapi.json can only be kubed-mcp's.
+    environ = {**ENV, "ROUTE_PREFIX": "/flow", **({"OPENAPI": openapi} if openapi else {})}
+    server = SeleniumMCP(argv=[], environ=environ)
+    assert server.mcp.config.server.openapi is bool(openapi)
+    with TestClient(server.mcp.server.http_app()) as client:
+        assert client.get("/openapi.json").status_code == status
+        assert client.get("/flow/openapi.json").status_code == 200

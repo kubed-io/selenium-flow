@@ -83,7 +83,7 @@ class GridComponent(Component):
 
         def ask() -> tuple[bool, int]:
             # Briefly and once, as the telemetry gauge asks: kubed-mcp stops
-            # waiting at `health.ready_timeout`, and a worker left behind on a
+            # waiting at its health built-in's 5 s, and a worker left behind on a
             # hung Grid would hold a thread for the default 30 s and its retry.
             # `session_count` takes no timeout and keeps the Grid's default.
             status = grid.status(timeout=SHOWN_TIMEOUT, retry=False)

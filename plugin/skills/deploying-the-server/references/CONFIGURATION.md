@@ -14,12 +14,14 @@ the Grid, which runs Chrome and Firefox.
 GRID_URL=http://selenium-grid-selenium-hub.<namespace>.svc.cluster.local:4444
 ```
 
-`GET /ready` reports the Grid as `components.grid`: `ok` with how many browsers
-are live, or `failed` with the reason, and then it answers 503; a server that
-cannot see a Grid is not ready. `/health` says the process is up and names the
-Grid, `/started` that it finished starting, `/info` what it is wired to. None
-needs credentials. The three probes answer at the root only, and `/info` at the
-root as well as under `ROUTE_PREFIX`.
+`GET /ready` reports the Grid as `components.grid`: `ok` with how many
+browsers are live, or `failed` with the reason, and then it answers 503; a
+server that cannot see a Grid is not ready. With `STORE_ENGINE=redis` it also
+reports Redis as `components.store`, and a Redis that does not answer fails it
+too. `/health` says the process is up and names the Grid, `/started` that it
+finished starting, `/info` what it is wired to. None needs credentials. The
+three probes answer at the root only, and `/info` at the root as well as under
+`ROUTE_PREFIX`.
 
 ```bash
 docker compose up --build      # server + a standalone Grid, auth off

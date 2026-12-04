@@ -313,7 +313,8 @@ def test_the_tab_labels_kubed_mcp_s_sources(tmp_path):
     assert [s["name"] for s in payload["sections"]] == config.SECTION_ORDER
     assert [r["key"] for r in payload["sections"][0]["settings"]] == [
         "config_file", "transport", "link_ttl", "server.host", "server.port",
-        "server.graceful_timeout", "server.route_prefix", "server.public_base_url"]
+        "server.graceful_timeout", "server.openapi", "server.route_prefix",
+        "server.public_base_url"]
     assert (rows["config_file"]["value"], rows["config_file"]["source"]) == (str(path), "config")
     assert rows["grid.url"]["source"] == "config"
     assert rows["redis.db"]["source"] == "env"
