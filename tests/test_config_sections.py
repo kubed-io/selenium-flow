@@ -83,7 +83,8 @@ def test_every_section_is_registered_under_its_key():
         assert isinstance(getattr(cfg, key), cls), key
     assert SECTION_CLASSES["store"] is kubed.mcp.StoreSettings
     assert SECTION_CLASSES["redis"] is kubed.mcp.RedisSettings
-    assert SECTION_CLASSES["logging"] is kubed.mcp.LoggingSettings
+    assert issubclass(SECTION_CLASSES["logging"], kubed.mcp.LoggingSettings)
+    assert SECTION_CLASSES["logging"].model_fields["format"].default == "%(levelname)s:%(name)s:%(message)s"
     assert SECTION_CLASSES["health"] is kubed.mcp.HealthSettings
     assert SECTION_CLASSES["telemetry"] is kubed.mcp.TelemetrySettings
     assert SECTION_CLASSES["delivery"] is kubed.mcp.DeliverySettings

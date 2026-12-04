@@ -64,7 +64,7 @@ from .mcp import (
 )
 from .monitor.events import LocalBus
 from .monitor.monitor import Monitor
-from .names import SERVER_NAME
+from .names import DISTRIBUTION, SERVER_NAME
 from .principal import ADMIN_SUBJECT, NO_SUBJECT
 from .recordings import collector as recording_collector
 from .recordings import mounts
@@ -187,6 +187,8 @@ class SeleniumMCP:
             # The name is the skill's namespace too: skill://<SERVER_NAME>/<skill>.
             self.mcp = QuickMCP(
                 SERVER_NAME,
+                # kubed-mcp's `/health` reads the version off it, as `/info` does.
+                distribution=DISTRIBUTION,
                 sections=SECTIONS,
                 # Handed this server before it has built what they read: each
                 # reads it only when called, at start or on a probe.

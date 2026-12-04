@@ -106,7 +106,7 @@ def test_logging_is_configured_before_the_server_is_built(tmp_path, listened, mo
     # By order, not by records: under pytest the root already has handlers, so
     # basicConfig sets no level and a caplog check could not tell the two apart.
     seen = []
-    monkeypatch.setattr(main_module, "configure_logging", lambda level: seen.append(("logging", level)))
+    monkeypatch.setattr(main_module, "configure_logging", lambda level, *_: seen.append(("logging", level)))
     real = server_module.secrets.from_settings
     monkeypatch.setattr(server_module.secrets, "from_settings",
                         lambda *a, **k: seen.append(("secrets",)) or real(*a, **k))
@@ -123,6 +123,24 @@ def test_a_load_error_exits_naming_it_and_never_the_value(tmp_path, listened, mo
     assert text.startswith("selenium-flow: the config did not load:\n")
     assert "server.port (env PORT)" in text and "hunter2" not in text
     assert listened == []
+
+
+def test_an_unreachable_store_exits_in_one_line_not_a_traceback(tmp_path, listened, monkeypatch):
+    """kubed-mcp pings the store as the lifespan enters, which FastMCP runs
+    before uvicorn starts, so the failure comes out of `run()`."""
+    from kubed.mcp.store import StoreUnavailable
+
+    reason = "the store at r.example.com:6379 can't be reached: ConnectionError"
+
+    def run(self):
+        raise StoreUnavailable(reason)
+
+    monkeypatch.setattr(server_module.SeleniumMCP, "run", run)
+    with pytest.raises(SystemExit) as caught:
+        main_module.main(config(tmp_path))
+    # A str code: Python prints it alone on stderr and exits 1.
+    assert caught.value.code == f"selenium-flow: {reason}"
+    assert caught.value.__cause__ is None and caught.value.__suppress_context__
 
 
 def test_an_unknown_flag_stops_the_boot(listened):
@@ -144,6 +162,39 @@ def test_the_boot_line_names_the_file_or_none(tmp_path, listened, caplog, text, 
     [line] = [r.getMessage() for r in caplog.records if r.getMessage().startswith("config=")]
     expected = str(tmp_path / "config.yaml") if shown == "path" else "none"
     assert line.startswith(f"config={expected} ")
+
+
+def booted_on_a_bare_root(argv):
+    """The root handlers ``main(argv)`` leaves on a root that had none, as in a
+    fresh process; pytest's own handlers go back afterwards."""
+    root = logging.getLogger()
+    kept = root.handlers[:]
+    root.handlers.clear()
+    try:
+        main_module.main(argv)
+        return root.handlers[:]
+    finally:
+        for handler in root.handlers[:]:
+            root.removeHandler(handler)
+        root.handlers.extend(kept)
+
+
+def test_log_format_sets_the_root_handler_s_format(tmp_path, listened, levels):
+    [handler] = booted_on_a_bare_root(
+        config(tmp_path, "logging:\n  format: '%(name)s|%(message)s'\n"))
+    assert handler.formatter._fmt == "%(name)s|%(message)s"
+
+
+def test_log_format_from_the_environment_sets_it_too(tmp_path, listened, levels, monkeypatch):
+    monkeypatch.setenv("LOG_FORMAT", "%(levelname)s %(message)s")
+    [handler] = booted_on_a_bare_root(config(tmp_path))
+    assert handler.formatter._fmt == "%(levelname)s %(message)s"
+
+
+def test_the_default_log_line_is_level_logger_message(tmp_path, listened, levels):
+    [handler] = booted_on_a_bare_root(config(tmp_path))
+    record = logging.LogRecord("kubed.example", logging.WARNING, __file__, 1, "hello", None, None)
+    assert handler.format(record) == "WARNING:kubed.example:hello"
 
 
 def test_selenium_wire_loggers_are_held_at_info_whatever_log_level_says(

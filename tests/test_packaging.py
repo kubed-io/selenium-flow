@@ -583,5 +583,6 @@ def test_the_image_serves_http_and_compose_names_the_store_engine():
     assert "ENV TRANSPORT=http" in dockerfile_stages()["runner"]
     env = yaml.safe_load((REPO / "docker-compose.yaml").read_text())[
         "services"]["selenium-flow"]["environment"]
-    assert "REDIS_URL" not in env
+    # Passed through only so the boot refuses it, naming STORE_ENGINE and the redis section.
+    assert env["REDIS_URL"] == "${REDIS_URL:-}"
     assert (env["STORE_ENGINE"], env["REDIS_HOST"]) == ("${STORE_ENGINE:-}", "${REDIS_HOST:-}")

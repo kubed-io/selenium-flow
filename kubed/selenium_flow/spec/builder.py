@@ -20,6 +20,7 @@ from importlib.metadata import PackageNotFoundError, version
 from kubed.mcp import QuickMCP
 
 from ..core.capabilities import CAPABILITIES, capability
+from ..names import DISTRIBUTION
 from .schemas import (
     _FILE_OPERATIONS,
     _FLOW_OPERATIONS,
@@ -100,7 +101,7 @@ RESOURCE_503 = {
 
 def _version() -> str:
     try:
-        return version("kubed-selenium-flow")
+        return version(DISTRIBUTION)
     except PackageNotFoundError:
         return "0.0.0"
 

@@ -113,7 +113,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `network_body(id)` fetches a captured response body while the browser lives.
 - The admin UI's Console and Network tabs show what was captured, or everything live.
 - The admin UI can sign in with OIDC (`oidc.client_id`, `oidc.admin_roles`) for a person holding an admin role; the token still works.
-- **BREAKING:** what you name is a *workspace* now: `?workspace=` or `Sf-Workspace`, `workspace://…`, `WORKSPACE_STORE`/`WORKSPACE_TTL`, and results and the admin API say `workspace`; the old `session://…`, `SESSION_STORE` and `SESSION_TTL` are refused with the new one. A session is the browser open in it.
+- **BREAKING:** what you name is a *workspace* now: `?workspace=` or `Sf-Workspace`, `workspace://…`, `WORKSPACE_TTL`, and results and the admin API say `workspace`; the old `session://…` addresses are refused naming the new one, and `SESSION_STORE` and `SESSION_TTL` are ignored. A session is the browser open in it.
 - **BREAKING:** `FLOW_DATA_DIR` is now `DATA_DIR`, and workspace folders live under `DATA_DIR/workspaces/` — move them there once.
 - `open_session(record=true)` records the browser; recordings appear under `workspace://files/recordings` and in the admin Files tab.
 - Skills-aware clients discover the embedded skill through the MCP Skills extension (`skills/list`, `skills/get`), sending `Sf-Via: extension`.
@@ -158,28 +158,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A flow can declare the `sites` and `paths` it applies to, and a result that lands on one of them names it in `flows_here`.
 - Clicks use the first visible match of a selector and say what received the click; click errors say what is at the point.
 - `list_resources` and `read_resource` are kubed-mcp's: the listing has no templates, a miss no longer lists them, and an `X-MCP-Resources` value the server does not recognise, such as `maybe`, is ignored with a warning instead of meaning on (#190).
-- Behind a gateway prefix, the instructions name the skill with the prefix (#190).
-- The prompts and the explorer agent also read as resources, at `prompts://selenium-flow/<name>.md` and `agents://selenium-flow/explorer.md`, with an `_index.md` and `_index.json` per folder; neither is listed by default (#190, #189).
+- Behind a gateway prefix, the instructions name the skill in the gateway's form, `skill://<target>/selenium-flow/…` (#190, #268).
+- The prompts and the explorer agent also read as resources, at `prompt://selenium-flow/<name>.md` and `agent://selenium-flow/explorer.md`, with an `_index.md` and `_index.json` per folder; neither is listed by default (#190, #189).
 - `Sf-Resources`, `Sf-Listed`, `Sf-Via` and `Sf-Resource-Prefix` work beside the `X-MCP-` headers, and the `Sf-` name wins when both are sent (#210).
 - `Sf-Via: local` (or `?via=`) keeps the plugin's skills, prompts and agent out of the listings, and `extension` keeps its skill rows out of `resources/list`, lists its skills on `skills/list` and its prompts, and leaves the agent to the client's extension; the instructions name the skill the client has (#210, #255).
 - `initialize` and `server/discover` report what the request resolved in `_meta["io.kubed/delivery"]` (#210).
 - Fixed: `selenium_flow.grid.slots` reports 0 for a state with no slots, instead of no series (#221).
-- **BREAKING:** Config loads through kubed-mcp 0.4: in the config file, `transport`, `host`, `port` and `log_level` move under `serving:`, and a file that still sets them at the top is refused. Their env names and flags are unchanged, and the Settings tab shows them as `serving.*` (#214).
+- **BREAKING:** Config loads through kubed-mcp: in the config file, `host`, `port`, `route_prefix` and `public_base_url` move under `server:` and `log_level` is `logging.level`, and a file that still sets them at the top is refused. Their env names and flags are unchanged (#214, #268).
 - **BREAKING:** The old names `FLOW_DATA_DIR`, `SESSION_STORE` and `SESSION_TTL` are ignored, and `flow:`, `session.store` and `session.ttl` in the file are refused as unknown keys (#214).
 - `DELIVERY_RESOURCES`, `DELIVERY_LISTED` and `DELIVERY_VIA` (`delivery:` in the file) set the delivery inputs' defaults (#214).
 - `Sf-Max` (or `X-MCP-Max`, `?max=`, `DELIVERY_MAX`) caps how many skills a listing shows, 100 by default, and `_meta["io.kubed/delivery"]` reports it as `max` (#237).
-- Config errors list one problem a line, each naming the setting and where it came from, such as `serving.port (env PORT)`. An unknown flag is one of them and exits 1, not 2; a `config_file` key inside the file is refused as an unknown key; and a file that isn't a mapping says `must be a mapping, not a <type>` (#214).
+- Config errors list one problem a line, each naming the setting and where it came from, such as `server.port (env PORT)`. An unknown flag is one of them and exits 1, not 2; a `config_file` key inside the file is refused as an unknown key; and a file that isn't a mapping says `must be a mapping, not a <type>` (#214).
 - **BREAKING:** An object from the environment or a flag, such as `SESSION_CAPABILITIES` or `TELEMETRY_TAGS`, merges into the file's instead of replacing it (#214).
 - **BREAKING:** Environment names match exactly, in upper case: `redis_host` no longer sets `redis.host` (#214).
-- The Settings tab shows `telemetry.profiles` only as set or not set, and a store derived from `REDIS_HOST` or `REDIS_URL` as a default (#214).
+- The Settings tab shows `telemetry.profiles` only as set or not set (#214).
 - `resources/directory/read` and `skills/get` resolve `.` and `..` in a `skill://` address as a read does. With `TELEMETRY_OTEL=true`, a log line written inside a span ends with its `trace_id` and `span_id`, and resource reads are in the call metrics (#214).
 - Skills link their own pages by relative path and name other skills by name, so they read behind a gateway that rewrites `skill://` addresses and in a local install; the explorer also loads `signing-in` (#232).
 - Pyroscope profiles link each frame to its source at the image's commit (#255).
+- `TRANSPORT` also takes `sse` and `streamable-http` (#268).
+- `LOG_FORMAT` and `LOG_LEVELS` set the log line's format and a level per logger (#268).
 
 ### Changed
 
+- **BREAKING:** Workspaces are kept in Redis with `STORE_ENGINE=redis`, reached through `REDIS_HOST`, `REDIS_PORT`, `REDIS_DB`, `REDIS_USERNAME`, `REDIS_PASSWORD` and `REDIS_SSL`, and `REDIS_HOST` alone no longer turns Redis on. The retired names stop the boot naming their replacement: `STORE_ENGINE` for `WORKSPACE_STORE`, `STORE_ENGINE=redis` and those `REDIS_*` settings for `REDIS_URL`, and `STORE_PREFIX` for `REDIS_PREFIX`. Workspace keys stay `selenium-flow:workspace:…`, so a default deployment keeps its workspaces; a custom `REDIS_PREFIX` carries over only if `STORE_PREFIX` followed by `:workspace:` spells it, as `STORE_PREFIX=shop` does for `REDIS_PREFIX=shop:workspace:` (#268).
+- **BREAKING:** With no `TRANSPORT`, `selenium-flow` serves stdio; the image sets `TRANSPORT=http`, so there a config file's `transport:` no longer changes it, while `-e TRANSPORT` and `--transport` do (#268).
+- **BREAKING:** `/health`, `/started` and `/ready` answer at the root only: `/ready` reports the Grid as `components.grid`, stops waiting for it after `HEALTH_READY_TIMEOUT` (5 s) and answers from a cache for `HEALTH_READY_TTL` (2 s), and `/health` names the Grid and the workspace store (#268).
+- The access log is quiet at the default level: uvicorn's access lines log at `DEBUG`, or with `LOG_LEVELS={"uvicorn.access": "INFO"}` (#268).
 - **BREAKING:** Under the default Via, `skills/list` lists no skills: they list as `skill://` resources, and a Skills-extension client sends `Sf-Via: extension`. Under `extension`, `prompts/list` lists the plugin's prompts (#255).
-- The server needs kubed-mcp 0.8 (#201, #190, #209, #214, #229, #237, #255).
+- The server needs kubed-mcp 0.10 (#201, #190, #209, #214, #229, #237, #255, #268).
 - An open admin page costs next to nothing while nothing changes and no longer refetches the list every minute; a change a tool makes shows at once, any other within 30 s (#226).
 - A call that names no session acts in your own session, named after your token's username (`admin` for the server token, `default` with auth off); another subject's session answers 403 (#246).
 

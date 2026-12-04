@@ -13,7 +13,7 @@ AUTH = {"Authorization": f"Bearer {TOKEN}"}
 
 @pytest.fixture
 def client(tmp_path):
-    # auth.token from env, redis.password from the file, serving.port from args.
+    # auth.token from env, redis.password from the file, server.port from args.
     path = tmp_path / "config.yaml"
     path.write_text("redis:\n  password: pw!\n", encoding="utf-8")
     server = SeleniumMCP(

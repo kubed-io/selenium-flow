@@ -104,6 +104,15 @@ def test_ready_reports_the_grid_as_a_component(server, monkeypatch):
         "grid": urls.public_url(server.actions.grid.url), "workspaces": "memory"}
 
 
+def test_health_reports_the_version_info_reports(server):
+    """kubed-mcp reads the version off the distribution the server names."""
+    with TestClient(server.mcp.server.http_app()) as client:
+        health = client.get("/health").json()
+        info = client.get("/info").json()
+    assert health["version"] == info["version"]
+    assert health["version"] != "0.0.0"
+
+
 def test_a_grid_that_is_not_ready_fails_readiness(server, monkeypatch):
     monkeypatch.setattr(server.actions.grid, "status", lambda *a, **k: {"value": {"ready": False}})
     monkeypatch.setattr(server.actions.grid, "session_count", lambda: 0)

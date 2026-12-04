@@ -43,8 +43,10 @@ Without containers, against a Grid on `localhost:4444` (the default `grid.url`; 
 another):
 
 ```bash
-AUTH_TOKEN=dev python -m kubed.selenium_flow
+TRANSPORT=http AUTH_TOKEN=dev python -m kubed.selenium_flow
 ```
+
+With no `TRANSPORT` it serves stdio, kubed-mcp's default.
 
 Every setting has a config file key, an environment variable and a flag; the wiki's
 [Configuration](https://github.com/kubed-io/selenium-flow/wiki/Configuration) page lists them all,
@@ -181,12 +183,12 @@ argument is safe; renaming, retyping or removing one is not.
 ### Config
 
 - `config.py` holds the sections, which kubed-mcp loads. A setting's names are written on its
-  `Field`: `redis.host` is `env="REDIS_HOST"` and `arg="--redis-host"`, and `test_config_schema`
+  `Field`: `grid.url` is `env="GRID_URL"` and `arg="--grid-url"`, and `test_config_schema`
   holds them to the path rule ([config.md](docs/superpowers/specs/config.md), CFG-3, and CFG-4 for
   the naming limits).
 - `os.environ` is read in `secrets.py` only (`test_the_environment_is_read_in_one_module_only`).
   Everything else takes the loaded config, or its section of it.
-- Defaults are the library's, never one deployment's: `REDIS_DB` is 0, and `REDIS_PREFIX` keeps a
+- Defaults are the library's, never one deployment's: `REDIS_DB` is 0, and `STORE_PREFIX` keeps a
   shared database safe.
 
 ### Private APIs we lean on
@@ -204,8 +206,8 @@ ships only if `[tool.setuptools.package-data]` matches it; the patterns spell ou
 is its name, and its `SKILL.md` is an index: every `references/` file it names exists and every file
 is linked from it, and a reference's file name is unique across the skills ([plugin.md](docs/superpowers/specs/plugin.md)). The server serves the folder with
 kubed-mcp's `mcp.add_plugin`: each skill at `skill://selenium-flow/<name>/SKILL.md`, each command
-as a prompt and at `prompts://selenium-flow/<name>.md`, and each agent on `agents/list` and at
-`agents://selenium-flow/<name>.md`. The last two are unlisted by default, with an `_index.md` and an
+as a prompt and at `prompt://selenium-flow/<name>.md`, and each agent on `agents/list` and at
+`agent://selenium-flow/<name>.md`. The last two are unlisted by default, with an `_index.md` and an
 `_index.json` per folder.
 
 ### Python style
@@ -245,7 +247,7 @@ GRID_URL=http://localhost:4444 ADMIN_ORIGIN=http://host.docker.internal:8765 \
   pytest tests/integration
 ```
 
-Set `REDIS_URL` and `WORKSPACE_STORE=redis` to run it as production does.
+Set `STORE_ENGINE=redis` and `REDIS_HOST` to run it as production does.
 
 ## Docs
 

@@ -15,6 +15,10 @@ import re
 # under: skill://<SERVER_NAME>/<skill>/SKILL.md.
 SERVER_NAME = "selenium-flow"
 
+# The installed distribution, pyproject's [project] name: the version the server
+# reports is read off it.
+DISTRIBUTION = "kubed-selenium-flow"
+
 # The workspace an unnamed caller shares (stdio has STDIO_WORKSPACE). A caller
 # keyed on an MCP transport id would get a new key on every reconnect, and a
 # directory per key would fill the disk with folders nobody could reach again.

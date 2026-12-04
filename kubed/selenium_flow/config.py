@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import functools
 import json
+import logging
 import os
 import re
 from collections.abc import Mapping
@@ -566,6 +567,19 @@ class OpenAPISettings(kubed.mcp.OpenAPISettings):
     )
 
 
+@config("logging")
+class LoggingSettings(kubed.mcp.LoggingSettings):
+    """kubed-mcp's logging section, its format the standard library's root
+    default, so a line reads `LEVEL:logger:message` unless one is set."""
+
+    format: str = Field(
+        logging.BASIC_FORMAT,
+        doc="The %-style format of every log line.",
+        env="LOG_FORMAT",
+        arg="--log-format",
+    )
+
+
 @config()
 class RootSettings(Section):
     """The root: the keys at the top of the config, beside kubed-mcp's
@@ -597,7 +611,7 @@ SECTION_CLASSES: dict[str, type[BaseModel]] = {
     "secrets": SecretsSettings,
     "mcp": McpSettings,
     "security": SecuritySettings,
-    "logging": kubed.mcp.LoggingSettings,
+    "logging": LoggingSettings,
     "health": kubed.mcp.HealthSettings,
     "openapi": OpenAPISettings,
     "telemetry": kubed.mcp.TelemetrySettings,
@@ -605,7 +619,7 @@ SECTION_CLASSES: dict[str, type[BaseModel]] = {
 }
 
 # The sections kubed-mcp composes itself, which this server does not restate.
-BUILT_IN = frozenset({"store", "redis", "logging", "health", "telemetry", "delivery"})
+BUILT_IN = frozenset({"store", "redis", "health", "telemetry", "delivery"})
 
 # What `QuickMCP(sections=)` registers: the root, then this server's own.
 SECTIONS: tuple[type[BaseModel], ...] = (
