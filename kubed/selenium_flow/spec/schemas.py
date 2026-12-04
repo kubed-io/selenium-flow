@@ -215,32 +215,86 @@ ERROR = {
     "required": ["error"],
 }
 
+# kubed-mcp's probe shapes, for the components this server reports: the Grid.
 HEALTH = {
     "type": "object",
-    "properties": {"status": {"type": "string", "const": "ok"}},
+    "properties": {
+        "status": {"type": "string", "const": "ok"},
+        "name": {"type": "string"},
+        "version": {"type": "string"},
+        "components": {
+            "type": "object",
+            "properties": {
+                # What the Grid component reports, or kubed-mcp's failed shape
+                # when its `health()` raised.
+                "grid": {
+                    "oneOf": [
+                        {
+                            "type": "object",
+                            "properties": {
+                                "grid": {
+                                    "type": "string",
+                                    "description": (
+                                        "Grid hub this server dials, without any "
+                                        "credentials."
+                                    ),
+                                },
+                                "workspaces": {
+                                    "type": "string",
+                                    "enum": ["memory", "redis"],
+                                    "description": "Where workspace records are kept.",
+                                },
+                            },
+                            "required": ["grid", "workspaces"],
+                        },
+                        {
+                            "type": "object",
+                            "properties": {
+                                "status": {"type": "string", "const": "failed"},
+                                "detail": {"type": "null"},
+                            },
+                            "required": ["status"],
+                        },
+                    ],
+                },
+            },
+        },
+    },
 }
 
 STARTED = {
     "type": "object",
-    "properties": {"status": {"type": "string", "const": "started"}},
+    "properties": {"status": {"type": "string", "enum": ["started", "starting"]}},
 }
+
+_READINESS = ["ok", "degraded", "failed"]
 
 READY = {
     "type": "object",
     "properties": {
-        "status": {"type": "string", "enum": ["ok", "degraded"]},
-        "grid": {
+        "status": {
             "type": "string",
-            "description": "Grid hub this server dials, without any credentials.",
+            "enum": _READINESS,
+            "description": "The worst of the components'.",
         },
-        "grid_ready": {"type": "boolean"},
-        "browsers": {"type": "integer", "description": "Browsers held Grid-wide."},
-        "workspaces": {
-            "type": "string",
-            "enum": ["memory", "redis"],
-            "description": "Where workspace records are kept.",
+        "components": {
+            "type": "object",
+            "properties": {
+                "grid": {
+                    "type": "object",
+                    "properties": {
+                        "status": {"type": "string", "enum": _READINESS},
+                        "detail": {
+                            "type": ["string", "null"],
+                            "description": (
+                                "How many browsers the Grid holds, or why it "
+                                "cannot serve one."
+                            ),
+                        },
+                    },
+                },
+            },
         },
-        "error": {"type": "string", "description": "Only present when degraded."},
     },
 }
 

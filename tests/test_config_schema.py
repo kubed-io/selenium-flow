@@ -10,11 +10,11 @@ from pydantic import ValidationError
 
 from kubed.selenium_flow import config
 from kubed.selenium_flow.config import (
-    RedisSettings,
     SecretsSettings,
     SecuritySettings,
-    ServingSettings,
+    ServerSettings,
     SessionSettings,
+    WorkspaceSettings,
     describe,
     leaves,
 )
@@ -28,7 +28,10 @@ SECTION_NAMES = [name for name in config.SECTION_ORDER if name != "server"]
 
 def test_every_leaf_follows_the_naming_rule():
     for leaf in leaves():
-        path = leaf.path.removeprefix("serving.")
+        # `server`'s drop their section, and `logging`'s are LOG_*.
+        path = leaf.path.removeprefix("server.")
+        if path.startswith("logging."):
+            path = "log." + path.removeprefix("logging.")
         assert leaf.env == path.replace(".", "_").upper(), leaf.path
         assert leaf.flag == "--" + path.replace(".", "-").replace("_", "-"), leaf.path
 
@@ -66,7 +69,7 @@ def test_the_redeclared_graceful_timeout_is_kubed_mcp_s_but_for_its_description(
         found.pop("description")
         return found
 
-    assert schema(config.ServingSettings) == schema(kubed.mcp.ServingSettings)
+    assert schema(config.ServerSettings) == schema(kubed.mcp.ServerSettings)
 
 
 def test_every_section_has_a_description_and_an_order():
@@ -79,34 +82,35 @@ def test_the_secret_definitions_are_not_a_leaf():
     assert "secrets.entries" not in {leaf.path for leaf in leaves()}
 
 
-def test_the_sensitive_settings_are_exactly_the_four():
+def test_the_sensitive_settings_are_exactly_the_three():
     # The schema's set (config_schema's `sensitive: true`): a drift in kubed-mcp shows here.
     assert {leaf.path for leaf in leaves() if leaf.sensitive} == {
-        "auth.token", "redis.url", "redis.password", "telemetry.profiles"}
+        "auth.token", "redis.password", "telemetry.profiles"}
 
 
 def test_leaves_read_the_schema():
     by_path = {leaf.path: leaf for leaf in leaves()}
-    assert (by_path["serving.port"].default, by_path["serving.transport"].default) == (8000, "http")
-    assert by_path["serving.port"].description  # the doc=, through the schema
+    assert by_path["transport"].default == "stdio"
+    assert by_path["server.port"].default == 8000
+    assert by_path["server.port"].description  # the doc=, through the schema
     assert by_path["session.capabilities"].default is None  # an object default the schema scrubs
     assert by_path["telemetry.profiles"].default is None
     assert "secrets.entries" not in by_path
-    assert list(by_path)[:4] == ["config_file", "route_prefix", "public_base_url", "link_ttl"]
+    assert list(by_path)[:3] == ["config_file", "transport", "link_ttl"]
 
 
 def test_defaults_need_no_environment(monkeypatch):
     monkeypatch.setenv("PORT", "9999")
     monkeypatch.setenv("WORKSPACE_TTL", "1")
     s = configured()
-    assert s.serving.port == 8000
+    assert s.server.port == 8000
     assert s.workspace.ttl == 86400
-    assert s.workspace.store == "memory"
+    assert s.store.engine == "memory"
 
 
 def test_an_unknown_key_is_refused():
     with pytest.raises(ValidationError, match="bogus"):
-        RedisSettings.model_validate({"bogus": 1})
+        WorkspaceSettings.model_validate({"bogus": 1})
 
 
 def test_a_bad_browser_is_refused_and_a_good_one_normalised():
@@ -190,7 +194,7 @@ def test_an_inline_value_never_reaches_a_repr():
 def test_value_of_reads_a_dotted_path():
     s = configured(redis={"db": 2})
     assert config.value_of(s, "redis.db") == 2
-    assert config.value_of(s, "serving.port") == 8000
+    assert config.value_of(s, "server.port") == 8000
 
 
 def test_security_frame_ancestors_is_a_comma_list_with_all_three_spellings():
@@ -226,10 +230,6 @@ def test_frame_ancestors_refuses_what_is_not_an_origin(bad, says):
         SecuritySettings(frame_ancestors=[bad])
 
 
-def test_the_redis_prefix_names_workspaces():
-    assert RedisSettings().prefix == "selenium-flow:workspace:"
-
-
 def test_keep_alive_is_fifteen_minutes_capped_at_an_hour_and_zero_is_off():  # rulings 3, 12
     assert SessionSettings().keep_alive == 900
     assert SessionSettings(keep_alive=0).keep_alive == 0
@@ -249,7 +249,7 @@ def test_the_settings_tab_does_not_show_credentials_in_capabilities():
 
 def test_a_negative_port_is_refused_at_load():
     with pytest.raises(ValueError):
-        ServingSettings(port=-1)
+        ServerSettings(port=-1)
 
 
 def test_the_settings_tab_masks_a_proxy_with_no_scheme_and_keeps_an_email():
@@ -312,7 +312,8 @@ def test_the_tab_labels_kubed_mcp_s_sources(tmp_path):
     rows = {r["key"]: r for s in payload["sections"] for r in s["settings"]}
     assert [s["name"] for s in payload["sections"]] == config.SECTION_ORDER
     assert [r["key"] for r in payload["sections"][0]["settings"]] == [
-        "config_file", "route_prefix", "public_base_url", "link_ttl"]
+        "config_file", "transport", "link_ttl", "server.host", "server.port",
+        "server.graceful_timeout", "server.route_prefix", "server.public_base_url"]
     assert (rows["config_file"]["value"], rows["config_file"]["source"]) == (str(path), "config")
     assert rows["grid.url"]["source"] == "config"
     assert rows["redis.db"]["source"] == "env"

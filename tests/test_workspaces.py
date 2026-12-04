@@ -11,20 +11,18 @@ import re
 import time
 
 import pytest
-from pydantic import ValidationError
 
 from kubed.selenium_flow import faults
-from kubed.selenium_flow.config import RedisSettings, WorkspaceSettings
+from kubed.selenium_flow.config import WorkspaceSettings
 from kubed.selenium_flow.core import pointer
 from kubed.selenium_flow.mcp import clients as clients_module
 from kubed.selenium_flow.names import GLOBAL_WORKSPACE
 from kubed.selenium_flow.principal import Principal
 from kubed.selenium_flow.workspace.store import (
-    DEFAULT_DB,
+    DEFAULT_PREFIX,
     MemoryStore,
     RedisStore,
     Session,
-    StoreUnavailable,
     Workspace,
     from_settings,
 )
@@ -49,7 +47,7 @@ from .conftest import (
     http,
     manager,
 )
-from .fakes import FakeRedis, record_of, seated, shared_of, visits
+from .fakes import FakeRedis, configured, record_of, seated, shared_of, visits
 
 pytestmark = pytest.mark.unit
 
@@ -1041,191 +1039,32 @@ def test_touch_slides_the_expiry_of_a_workspace_in_use():
 
 # ---- configuration ---------------------------------------------------------
 #
-# Whether the config derives "redis" from a bare REDIS_* setting, and whether
-# an unknown store name stops the boot, is now the config load's job (see
-# test_config_load.py) — `WorkspaceSettings.store` is a `Literal`, so a bad name
-# never reaches this module at all.
+# Which engine and which prefix are the config's (`store.engine`, and
+# kubed-mcp's `store_prefix`); the server hands both to `from_settings`.
 
 
 def test_an_unknown_backend_stops_the_boot():
-    with pytest.raises(ValidationError):
-        WorkspaceSettings(store="postgres")
+    with pytest.raises(ValueError, match=r"store\.engine"):
+        configured(store={"engine": "postgres"})
 
 
-def test_session_ttl_is_honoured():
-    assert from_settings(WorkspaceSettings(ttl=42), RedisSettings())._ttl == 42
+@pytest.mark.parametrize("engine", ["memory", "redis"])
+def test_session_ttl_is_honoured(engine):
+    assert from_settings(WorkspaceSettings(ttl=42), engine, DEFAULT_PREFIX).ttl == 42
 
 
-def test_no_redis_env_means_memory():
-    """Memory is the answer only when nothing asked for Redis at all, never a
-    step down from a Redis that failed."""
-    store = from_settings(WorkspaceSettings(), RedisSettings())
+def test_the_memory_engine_keeps_workspaces_in_this_process():
+    store = from_settings(WorkspaceSettings(), "memory", DEFAULT_PREFIX)
     assert isinstance(store, MemoryStore)
     assert store.kind == "memory"
 
 
-def test_an_unreachable_redis_stops_the_boot_with_the_reason(monkeypatch):
-    """A server that refuses to start is restarted by Kubernetes until
-    Redis answers; one that started on the wrong store is never corrected."""
-    import sys
-    import types
-
-    module = types.ModuleType("redis")
-    module.Redis = type(
-        "Redis",
-        (),
-        {
-            "__init__": lambda self, **kw: None,
-            "ping": lambda self: (_ for _ in ()).throw(ConnectionError("refused")),
-            "from_url": classmethod(lambda cls, url, **kw: cls()),
-        },
-    )
-    monkeypatch.setitem(sys.modules, "redis", module)
-    with pytest.raises(StoreUnavailable, match="nope:6379"):
-        from_settings(WorkspaceSettings(store="redis"), RedisSettings(url="redis://nope:6379"))
-
-
-def test_a_missing_redis_package_stops_the_boot(monkeypatch):
-    import builtins
-
-    real_import = builtins.__import__
-
-    def fail_on_redis(name, *args, **kwargs):
-        if name == "redis":
-            raise ImportError("no redis")
-        return real_import(name, *args, **kwargs)
-
-    monkeypatch.setattr(builtins, "__import__", fail_on_redis)
-    with pytest.raises(StoreUnavailable, match=r"kubed-selenium-flow\[redis\]"):
-        from_settings(WorkspaceSettings(store="redis"), RedisSettings(host="redis.data"))
-
-
-def test_an_unreachable_redis_never_chains_the_raw_password(monkeypatch):
-    """Copilot review, PR #41: ``StoreUnavailable``'s own message is scrubbed
-    through ``faults.message``, but chaining the raw driver exception with
-    ``from exc`` put its unscrubbed ``str()`` back into any traceback printed
-    for the boot failure — including the password `where` is built to hide.
-    Both the unreachable and missing-package raises must be ``from None``."""
-    import sys
-    import traceback
-    import types
-
-    url = "redis://:s3cret@nowhere:6379/2"
-
-    module = types.ModuleType("redis")
-    module.Redis = type(
-        "Redis",
-        (),
-        {
-            "__init__": lambda self, **kw: None,
-            "ping": lambda self: (_ for _ in ()).throw(
-                ConnectionError(f"could not connect to {url}")
-            ),
-            "from_url": classmethod(lambda cls, url, **kw: cls()),
-        },
-    )
-    monkeypatch.setitem(sys.modules, "redis", module)
-
-    with pytest.raises(StoreUnavailable) as excinfo:
-        from_settings(WorkspaceSettings(store="redis"), RedisSettings(url=url, db=2))
-
-    err = excinfo.value
-    assert err.__cause__ is None
-    assert err.__suppress_context__ is True
-    assert "s3cret" not in "".join(traceback.format_exception(err))
-
-
-def test_the_reason_never_quotes_the_redis_password(monkeypatch):
-    """The refusal message is read by whoever restarts the pod, and logged —
-    it must never carry the credential."""
-    import sys
-    import types
-
-    module = types.ModuleType("redis")
-    module.Redis = type(
-        "Redis",
-        (),
-        {
-            "__init__": lambda self, **kw: None,
-            "ping": lambda self: (_ for _ in ()).throw(ConnectionError("refused")),
-            "from_url": classmethod(lambda cls, url, **kw: cls()),
-        },
-    )
-    monkeypatch.setitem(sys.modules, "redis", module)
-    with pytest.raises(StoreUnavailable) as excinfo:
-        from_settings(
-            WorkspaceSettings(store="redis"),
-            RedisSettings(url="redis://:s3cret@nowhere:6379/2"),
-        )
-    assert "s3cret" not in str(excinfo.value)
-
-
-def test_the_default_prefix_is_namespaced():
-    """Redis is shared with other apps in this cluster; do not collide.
-
-    Asserted against what production actually uses — `RedisSettings().prefix`,
-    the config default — rather than `store.DEFAULT_PREFIX`, which nothing
-    builds a store from any more (`from_settings` reads `conn.prefix`)."""
-    assert RedisSettings().prefix.startswith("selenium-flow:")
-
-
-# ---- the shared Redis instance and its database index ----------------------
-
-
-class CapturingRedisModule:
-    """Records how the client was constructed, so the db index can be asserted."""
-
-    def __init__(self):
-        self.kwargs = {}
-        module = self
-
-        class Redis:
-            def __init__(self, **kw):
-                module.kwargs = kw
-
-            @classmethod
-            def from_url(cls, url, **kw):
-                module.kwargs = {"url": url, **kw}
-                return cls(**kw)
-
-            def ping(self):
-                return True
-
-        self.Redis = Redis
-
-
-@pytest.fixture
-def capturing_redis(monkeypatch):
-    import sys
-
-    module = CapturingRedisModule()
-    monkeypatch.setitem(sys.modules, "redis", module)
-    return module
-
-
-@pytest.mark.parametrize(
-    ("redis", "db"),
-    [
-        # The database index must win over a URL that names no index.
-        pytest.param(2, 2, id="the-url-form-still-pins-the-database-index"),
-        pytest.param(11, 11, id="an-explicit-index-is-honoured"),
-    ],
-)
-def test_the_redis_database_index_is_honoured(capturing_redis, redis, db):
-    from_settings(
-        WorkspaceSettings(store="redis"), RedisSettings(url="redis://redis.data:6379", db=redis)
-    )
-    assert capturing_redis.kwargs["db"] == db
-
-
-def test_the_host_form_pins_it_too(capturing_redis):
-    from_settings(WorkspaceSettings(store="redis"), RedisSettings(host="redis.data"))
-    assert capturing_redis.kwargs["db"] == DEFAULT_DB
-
-
-def test_the_default_index_makes_no_assumption_about_the_deployment():
-    """0 is Redis's own default; the prefix is what makes sharing safe."""
-    assert DEFAULT_DB == 0
+def test_the_redis_engine_builds_a_store_under_the_prefix_bound_at_start():
+    """kubed-mcp connects and pings when serving starts, so nothing is dialled
+    here."""
+    store = from_settings(WorkspaceSettings(), "redis", "sf:workspace:")
+    assert isinstance(store, RedisStore) and not store.bound
+    assert store.prefix == "sf:workspace:"
 
 
 # ---- liveness must not confuse "blocked" with "gone" ------------------------

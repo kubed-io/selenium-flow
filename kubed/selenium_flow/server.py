@@ -20,6 +20,7 @@ from . import capture as capture_module
 from . import routes, secrets
 from .bidi import Channels
 from .capture.store import Capture
+from .components import GridComponent, WorkspaceStoreComponent
 from .config import (
     SECTIONS,
     ConfigError,
@@ -28,6 +29,7 @@ from .config import (
     oidc_problem,
     recording_dir,
     recording_problem,
+    store_problem,
     without_config_userinfo,
 )
 from .core import pointer, tabs
@@ -71,7 +73,7 @@ from .workspace import locks
 from .workspace import settings as workspace_settings
 from .workspace import store as store_module
 from .workspace.sessions import DEFAULT, key_of
-from .workspace.store import WorkspaceStore
+from .workspace.store import WORKSPACE_NAMESPACE, WorkspaceStore
 from .workspace.workspaces import Workspaces, acting
 
 log = logging.getLogger(__name__)
@@ -82,7 +84,7 @@ class _BootLineWithoutUserinfo(logging.Filter):
 
     kubed-mcp 0.4.0 logs every leaf not at its default in full, on
     `kubed.mcp.config` as the lifespan enters, and only a sensitive leaf is
-    masked: `grid.url`, `public_base_url` or a proxy in `session.capabilities`
+    masked: `grid.url`, `server.public_base_url` or a proxy in `session.capabilities`
     would print its `user:pass@`. Stripped here, as the Settings tab strips it,
     until kubed-mcp masks userinfo itself; then this goes.
     """
@@ -179,6 +181,9 @@ class SeleniumMCP:
             self.mcp = QuickMCP(
                 SERVER_NAME,
                 sections=SECTIONS,
+                # Handed this server before it has built what they read: each
+                # reads it only when called, at start or on a probe.
+                components=[WorkspaceStoreComponent(self), GridComponent(self)],
                 **loading,
                 instructions=instructions.instructions(),
                 # kubed-mcp's delivery inputs in this server's spelling too:
@@ -198,9 +203,13 @@ class SeleniumMCP:
         if on_loaded is not None:
             on_loaded(settings)
         # Checked here, where every server is built, so no config skips them,
-        # and before anything is built: the store pings Redis and the flows
-        # move the data folder, and a refused config must do neither.
-        problem = oidc_problem(settings) or recording_problem(settings)
+        # and before anything is built: the flows move the data folder, and a
+        # refused config must not.
+        problem = (
+            oidc_problem(settings)
+            or recording_problem(settings)
+            or store_problem(settings)
+        )
         if problem:
             raise ConfigError(problem)
         self.grid = Grid(settings.grid.url)
@@ -209,7 +218,10 @@ class SeleniumMCP:
             store
             if store is not None
             else store_module.from_settings(
-                settings.workspace, settings.redis, settings.session
+                settings.workspace,
+                settings.store.engine,
+                f"{self.mcp.store_prefix}:{WORKSPACE_NAMESPACE}",
+                settings.session,
             )
         )
         # The pointers live on the workspace store's backend, derived from the
@@ -228,11 +240,11 @@ class SeleniumMCP:
         )
         self.auth_token = auth_token
         # Where this whole server is mounted: "" for root.
-        self.prefix = routes.mount(settings.route_prefix)
+        self.prefix = routes.mount(settings.server.route_prefix)
         self.mcp_path = f"{self.prefix}/mcp"
         # The server's public root, or "" when unset. Links carry the mount
         # themselves, so a base that ends in it has it cut, not doubled.
-        base = (settings.public_base_url or "").strip().rstrip("/")
+        base = (settings.server.public_base_url or "").strip().rstrip("/")
         if self.prefix and base.endswith(self.prefix):
             base = base[: -len(self.prefix)]
         # Saved flows, or None when no data directory was named (the default).
@@ -356,12 +368,10 @@ class SeleniumMCP:
             # unnamed calls reached the old default.
             unnamed=(
                 ADMIN_SUBJECT
-                if settings.auth.token and settings.serving.transport == "http"
+                if settings.auth.token and settings.transport != "stdio"
                 else NO_SUBJECT
             ),
         )
-        # Every record in the shape before WS-81, moved before the first call.
-        self.workspaces.migrate_all()
         # An injected Telemetry is used whatever `otel` says, so the tests
         # record without kubed-mcp starting an SDK.
         self.telemetry = (
@@ -560,18 +570,18 @@ class SeleniumMCP:
     def run(self) -> None:
         """Serve as the settings say, blocking until the process is stopped.
 
-        `QuickMCP.run` reads the transport, host and port off `serving`, and
-        uses the path and the middleware only over HTTP.
+        `QuickMCP.run` reads the transport off the config's top and the host
+        and port off `server`, and uses the path and the middleware only over
+        HTTP.
         """
         middleware = http_middleware()
-        if self.settings.serving.transport != "stdio":
+        if self.settings.transport != "stdio":
             # The access log names each request by its route template, never
             # by its path; the route spans use the same templates.
             templates = access_log.quiet(self.mcp.server.http_app(path=self.mcp_path))
             middleware = http_middleware(
                 self.telemetry, templates=templates, prefix=self.prefix
             )
-        # Only the four probes also answer at the root.
         self.mcp.run(path=self.mcp_path, middleware=middleware)
 
 

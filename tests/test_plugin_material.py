@@ -1,6 +1,6 @@
 """The plugin's prompts and agent, served by kubed-mcp as unlisted resources.
 
-kubed-mcp serves the files of a plugin as `prompts://` and `agents://`
+kubed-mcp serves the files of a plugin as `prompt://` and `agent://`
 resources; selenium-flow proves that for its own plugin: the bytes a client
 reads are the plugin's bytes, with secrets on too, because the text is the
 server's own and the scrub middleware exempts both schemes.
@@ -23,8 +23,8 @@ from .fakes import request, untabbed
 pytestmark = pytest.mark.unit
 
 NAMESPACE = "selenium-flow"
-PROMPTS = f"prompts://{NAMESPACE}"
-AGENTS = f"agents://{NAMESPACE}"
+PROMPTS = f"prompt://{NAMESPACE}"
+AGENTS = f"agent://{NAMESPACE}"
 VALUE = "selenium-flow"
 
 
@@ -133,14 +133,14 @@ async def test_neither_scheme_is_listed(server):
         rows = await request(client, "resources/list")
         templates = await request(client, "resources/templates/list")
     named = json.dumps([rows, templates])
-    assert "prompts://" not in named and "agents://" not in named
+    assert "prompt://" not in named and "agent://" not in named
 
 
 async def test_a_client_reading_no_resources_reads_them_through_the_tool(server):
     async with over_http(server, {"X-MCP-Resources": "off"}) as client:
         listed = await client.call_tool("list_resources", {})
-        assert "prompts://" not in listed.content[0].text
-        assert "agents://" not in listed.content[0].text
+        assert "prompt://" not in listed.content[0].text
+        assert "agent://" not in listed.content[0].text
         for uri, path in plugin_files().items():
             read = await client.call_tool("read_resource", {"uri": uri})
             assert not read.is_error, uri

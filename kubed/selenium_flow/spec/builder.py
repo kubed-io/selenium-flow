@@ -120,7 +120,7 @@ async def build_spec(
     ``/browser`` by path; everything else about each is read from its row.
 
     ``prefix`` is where the whole server is mounted, `/openapi.*` included.
-    Only the four probes also answer at the root.
+    kubed-mcp's three probes answer at the root alone, and are named there.
     """
     browser_root = f"{prefix}/browser"
     # get_tool, never list_tools: a listing is shaped for whoever is asking.
@@ -274,55 +274,59 @@ async def build_spec(
     paths.update(_site_data_paths(prefix))
     _held(paths)
 
-    # One ops endpoint per question a probe asks. Each also answers at the
-    # root; the document names the mounted one.
+    # One ops endpoint per question a probe asks. kubed-mcp answers the three
+    # probes at the root only; `info` is this server's, under the mount too.
     schemas["Started"] = STARTED
     schemas["Ready"] = READY
     schemas["Info"] = INFO
+    at_root = "kubed-mcp answers it at the root only, whatever the mount."
     ops = (
         (
             "health",
+            "/health",
             "Liveness: is this process still working?",
-            "Says nothing about the Grid deliberately — a liveness probe that "
-            "failed on a Grid outage would restart every replica for a fault in "
-            "another service. Also answers at the root, whatever the mount.",
+            "Says nothing about whether the Grid answers, deliberately: a liveness "
+            "probe that failed on a Grid outage would restart every replica for a "
+            "fault in another service. " + at_root,
             "Health",
-            False,
+            None,
         ),
         (
             "started",
+            "/started",
             "Startup: has this process finished coming up?",
-            "Answers once the routes are registered. Separate from liveness "
+            "Answers once every component has started. Separate from liveness "
             "because the two differ in what a failure means: not yet, versus no "
-            "longer.",
+            "longer. " + at_root,
             "Started",
-            False,
+            ("Still starting.", "Started"),
         ),
         (
             "ready",
+            "/ready",
             "Readiness: can this process serve a request right now?",
             "The one that depends on the Grid: a server that cannot reach one "
             "can accept a call and do nothing with it. A 503 takes the pod out "
-            "of the Service and leaves it running.",
+            "of the Service and leaves it running. " + at_root,
             "Ready",
-            True,
+            ("A component failed: the Grid is unreachable or not ready.", "Ready"),
         ),
         (
             "info",
+            f"{prefix}/info",
             "What this process is: version, mount, and what it is wired to.",
             "Not a probe — the question an operator asks when a call went "
             "somewhere unexpected. The Grid is named without its credentials.",
             "Info",
-            False,
+            None,
         ),
     )
-    for name, summary, description, schema_name, grid in ops:
+    for name, path, summary, description, schema_name, unavailable in ops:
         answers = {"200": _answer(summary, _ref(schema_name))}
-        if grid:
-            answers["503"] = _answer(
-                "The Grid is unreachable or not ready.", _ref("Ready")
-            )
-        paths[f"{prefix}/{name}"] = {
+        if unavailable is not None:
+            said, shape = unavailable
+            answers["503"] = _answer(said, _ref(shape))
+        paths[path] = {
             "get": {
                 "operationId": name,
                 "summary": summary,

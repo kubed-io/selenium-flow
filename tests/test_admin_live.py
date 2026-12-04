@@ -47,7 +47,7 @@ def build(prefix="", token=TOKEN, **live):
     settings = {
         "grid": {"url": "http://grid.invalid:4444"},
         "auth": {"token": token} if token else {},
-        "route_prefix": prefix,
+        "server": {"route_prefix": prefix},
         "live": live,
     }
     server = SeleniumMCP(settings)

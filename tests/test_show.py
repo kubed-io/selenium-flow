@@ -280,7 +280,7 @@ async def test_the_app_may_frame_its_own_files(built_ui):
     host's CSP refuses it."""
     server = SeleniumMCP({
         "grid": {"url": "http://grid.invalid:4444"}, "auth": {"token": TOKEN},
-        "public_base_url": "https://flow.example.com/base",
+        "server": {"public_base_url": "https://flow.example.com/base"},
     })
     with patch.object(apps, "supported", return_value=True):
         async with Client(server.mcp.server) as c:

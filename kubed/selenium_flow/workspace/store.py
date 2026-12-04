@@ -20,8 +20,8 @@ Both backends honour ``ttl``, so swapping one for the other cannot change
 behaviour. Redis does it natively with ``EX``; memory keeps an expiry stamp and
 treats a lapsed entry as absent.
 
-Selection is explicit via ``workspace.store`` in the config. Left unset it infers
-redis from ``redis.host`` or ``redis.url`` being set.
+``store.engine`` picks the backend, and the Redis client is kubed-mcp's, bound
+when serving starts.
 """
 
 from __future__ import annotations
@@ -37,29 +37,29 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Protocol
 
-from .. import faults
 from ..core.session_caps import SOURCES
-from ..urls import origin_of, page_of, without_userinfo
+from ..urls import origin_of, page_of
 from . import sessions as session_keys
 from .settings import CALLER, SET_BY
 
 if TYPE_CHECKING:
-    from ..config import RedisSettings, SessionSettings, WorkspaceSettings
+    from ..config import SessionSettings, WorkspaceSettings
 
 log = logging.getLogger(__name__)
 
+# The workspace keys' part of the prefix, after kubed-mcp's `store_prefix`, so
+# what kubed-mcp's own store writes under the same base never meets them.
+WORKSPACE_NAMESPACE = "workspace:"
 # Every key is written under this prefix, which is what makes sharing a database
-# with other applications safe.
-DEFAULT_PREFIX = "selenium-flow:workspace:"
+# with other applications safe: kubed-mcp's default base, the server's name,
+# with the workspace namespace.
+DEFAULT_PREFIX = f"selenium-flow:{WORKSPACE_NAMESPACE}"
 # The pointer store writes under the workspace prefix too, in this sub-namespace.
 # No caller key has this shape, but a SCAN of the prefix finds it, so
 # `records()` skips it.
 POINTER_NAMESPACE = "pointer:"
 # So does the tab store, for the same reason.
 TABS_NAMESPACE = "tabs:"
-# Redis's own default: an install with an index convention passes REDIS_DB,
-# and the prefix keeps it safe if not.
-DEFAULT_DB = 0
 # How long a workspace is kept after it was last used: a day, since records are
 # the history the admin view shows. The browser it names is still reaped on the
 # Grid's schedule.
@@ -80,17 +80,6 @@ Change = Callable[["Record"], "Record | None"]
 Create = Callable[["Record | None"], "Record | None"]
 # For `change`: the same, and a note on what the write found, handed back.
 Noted = Callable[["Record | None"], "tuple[Record | None, Any]"]
-
-
-class StoreUnavailable(RuntimeError):
-    """Redis was asked for and cannot be used.
-
-    Raised by ``redis_client`` and left to propagate out of ``from_settings``,
-    never downgraded to :class:`MemoryStore`: a pod that refuses to start is
-    restarted by Kubernetes until Redis answers, while one that started on the
-    wrong store is never corrected. Memory is the answer only when nothing
-    asked for Redis.
-    """
 
 
 class StoreConflict(RuntimeError):
@@ -1171,66 +1160,18 @@ def _owners(live: dict[str, Record]) -> dict[str, str]:
 
 def from_settings(
     workspace: WorkspaceSettings,
-    conn: RedisSettings,
+    engine: str,
+    prefix: str,
     session: SessionSettings | None = None,
 ) -> WorkspaceStore:
-    """Build the workspace store the config asks for.
+    """Build the workspace store ``engine`` names, its keys under ``prefix``.
 
-    Redis configured and unreachable, or missing its package, is a startup
-    error, never a silent step down to memory. The config refuses an unknown
-    backend at load.
+    A Redis store is built with no client: kubed-mcp connects, and pings, when
+    serving starts, and the client is bound then.
     """
     sub_ttl = session.sub_ttl if session else DEFAULT_SUB_TTL_SECONDS
-    if workspace.store == "memory":
+    if engine == "memory":
         log.info("workspace store: memory, ttl %ss", workspace.ttl)
         return MemoryStore(ttl=workspace.ttl, sub_ttl=sub_ttl)
-    client = redis_client(conn)  # raises StoreUnavailable rather than returning None
-    log.info(
-        "workspace store: redis db %s, prefix %s, ttl %ss",
-        conn.db, conn.prefix, workspace.ttl,
-    )
-    return RedisStore(
-        client, prefix=conn.prefix, ttl=workspace.ttl, sub_ttl=sub_ttl
-    )
-
-
-def redis_client(conn: RedisSettings):
-    """A connected Redis client, or raises ``StoreUnavailable``.
-
-    ``where`` never carries the connection's password, and the driver's
-    exception text goes through ``faults.message``. Both raises are ``from
-    None``: chaining the driver exception would put its unscrubbed ``str()``,
-    URL and userinfo included, back into any traceback printed for this one.
-    """
-    url = conn.url.get_secret_value() if conn.url else None
-    where = (
-        without_userinfo(url) if url else f"{conn.host}:{conn.port}/{conn.db}"
-    )
-    try:
-        import redis  # imported here: an optional dependency must not be a hard import
-    except ImportError:
-        raise StoreUnavailable(
-            "Redis is configured but the redis package is missing; "
-            "pip install kubed-selenium-flow[redis]"
-        ) from None
-    try:
-        if url:
-            # Passed explicitly, so redis.db is honoured with no /<index> in the URL.
-            client = redis.Redis.from_url(url, db=conn.db)
-        else:
-            client = redis.Redis(
-                host=conn.host,
-                port=conn.port,
-                db=conn.db,
-                password=conn.password.get_secret_value() if conn.password else None,
-                username=conn.username or None,
-                ssl=conn.ssl,
-            )
-        client.ping()
-    except Exception as exc:  # noqa: BLE001 - any failure here is Redis's, not this package's
-        raise StoreUnavailable(
-            f"Redis is configured but unreachable at {where} "
-            f"({type(exc).__name__}: {faults.message(exc)}); "
-            "refusing to start on in-memory workspaces"
-        ) from None
-    return client
+    log.info("workspace store: redis, prefix %s, ttl %ss", prefix, workspace.ttl)
+    return RedisStore(prefix=prefix, ttl=workspace.ttl, sub_ttl=sub_ttl)

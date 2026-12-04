@@ -27,13 +27,14 @@ BROKEN = "colour: blue\n"
 REFUSED = "this workspace's config is invalid"
 
 
-def built(tmp_path, **settings) -> SeleniumMCP:
+def built(tmp_path, **server) -> SeleniumMCP:
+    """A server with a data dir; ``server`` is its `server` section."""
     return SeleniumMCP(
         {
             "grid": {"url": "http://grid.invalid:4444"},
             "auth": {"token": TOKEN},
             "data": {"dir": str(tmp_path)},
-            **settings,
+            "server": server,
         }
     )
 

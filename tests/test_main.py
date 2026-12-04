@@ -31,7 +31,7 @@ def listened(monkeypatch, fastmcp_logger, levels):
     """Boot without listening: ``listened`` is a list of (host, port) the server
     was told to serve on, empty if the boot never got that far. It also puts the
     ``fastmcp`` logger back, and the root's level, which ``QuickMCP.run()`` sets
-    to ``serving.log_level``."""
+    to ``logging.level``."""
     served = []
 
     async def serve(self, sockets=None):
@@ -63,6 +63,10 @@ def fastmcp_logger():
 
 
 def config(tmp_path, text=""):
+    """The flags naming a config file holding ``text``, served over HTTP unless
+    it names a transport: kubed-mcp's own default is stdio."""
+    if not text.startswith("transport:"):
+        text = "transport: http\n" + text
     path = tmp_path / "config.yaml"
     path.write_text(text, encoding="utf-8")
     return ["--config-file", str(path)]
@@ -106,7 +110,7 @@ def test_logging_is_configured_before_the_server_is_built(tmp_path, listened, mo
     real = server_module.secrets.from_settings
     monkeypatch.setattr(server_module.secrets, "from_settings",
                         lambda *a, **k: seen.append(("secrets",)) or real(*a, **k))
-    main_module.main(config(tmp_path, "serving:\n  log_level: debug\n"))
+    main_module.main(config(tmp_path, "logging:\n  level: debug\n"))
     assert seen[:2] == [("logging", "DEBUG"), ("secrets",)]
 
 
@@ -117,7 +121,7 @@ def test_a_load_error_exits_naming_it_and_never_the_value(tmp_path, listened, mo
         main_module.main(config(tmp_path))
     text = str(caught.value.code)
     assert text.startswith("selenium-flow: the config did not load:\n")
-    assert "serving.port (env PORT)" in text and "hunter2" not in text
+    assert "server.port (env PORT)" in text and "hunter2" not in text
     assert listened == []
 
 
@@ -128,17 +132,15 @@ def test_an_unknown_flag_stops_the_boot(listened):
     assert listened == []
 
 
-def test_a_top_level_transport_stops_the_boot(tmp_path, listened):
-    with pytest.raises(SystemExit) as caught:
-        main_module.main(config(tmp_path, "transport: stdio\n"))
-    assert f"transport (file {tmp_path / 'config.yaml'})" in str(caught.value.code)
-    assert listened == []
+def test_the_transport_is_read_at_the_top_of_the_file(tmp_path, listened):
+    main_module.main(config(tmp_path, "transport: sse\n"))
+    assert listened == [("0.0.0.0", 8000)]
 
 
 @pytest.mark.parametrize("text, shown", [("grid:\n  url: http://g:4444\n", "path"), (None, "none")])
 def test_the_boot_line_names_the_file_or_none(tmp_path, listened, caplog, text, shown):
     caplog.set_level(logging.INFO, logger="kubed.selenium_flow.main")
-    main_module.main(config(tmp_path, text) if text is not None else [])
+    main_module.main(config(tmp_path, text) if text is not None else ["--transport", "http"])
     [line] = [r.getMessage() for r in caplog.records if r.getMessage().startswith("config=")]
     expected = str(tmp_path / "config.yaml") if shown == "path" else "none"
     assert line.startswith(f"config={expected} ")
@@ -152,7 +154,7 @@ def test_selenium_wire_loggers_are_held_at_info_whatever_log_level_says(
     for name in WIRE_LOGGERS:
         logging.getLogger(name).setLevel(logging.DEBUG)
     logging.getLogger().setLevel(logging.DEBUG)
-    main_module.main(config(tmp_path, "serving:\n  log_level: DEBUG\n"))
+    main_module.main(config(tmp_path, "logging:\n  level: DEBUG\n"))
     for name in WIRE_LOGGERS:
         assert logging.getLogger(name).level == logging.INFO, name
 
@@ -164,10 +166,11 @@ def test_fastmcp_logs_through_the_root_handler_at_info_or_the_root_level(
     LOG_LEVEL=WARNING still quiets it. The handlers go in ``QuickMCP.run()``,
     which ``main`` reaches here."""
     logging.getLogger().setLevel(logging.WARNING)
-    main_module.main(config(tmp_path, "serving:\n  log_level: WARNING\n"))
+    main_module.main(config(tmp_path, "logging:\n  level: WARNING\n"))
     assert fastmcp_logger.handlers == []
     assert fastmcp_logger.propagate is True
-    assert fastmcp_logger.level == logging.WARNING
+    # kubed-mcp's logging setup leaves the level to the root's.
+    assert fastmcp_logger.getEffectiveLevel() == logging.WARNING
 
 
 def test_fastmcp_is_never_opened_below_info_whatever_log_level_says(
@@ -175,7 +178,7 @@ def test_fastmcp_is_never_opened_below_info_whatever_log_level_says(
 ):
     """FastMCP logs every tool's arguments at DEBUG: scripts, typed text."""
     logging.getLogger().setLevel(logging.DEBUG)
-    main_module.main(config(tmp_path, "serving:\n  log_level: DEBUG\n"))
+    main_module.main(config(tmp_path, "logging:\n  level: DEBUG\n"))
     ops = logging.getLogger("fastmcp.server.mixins.mcp_operations")
     assert not ops.isEnabledFor(logging.DEBUG)
 
@@ -245,7 +248,7 @@ def test_oidc_without_roles_warns(tmp_path, listened, caplog):
 
 
 def test_the_server_listens_where_the_config_says(tmp_path, listened):
-    main_module.main(config(tmp_path, "serving:\n  host: 127.0.0.1\n  port: 8123\n"))
+    main_module.main(config(tmp_path, "server:\n  host: 127.0.0.1\n  port: 8123\n"))
     assert listened == [("127.0.0.1", 8123)]
 
 
@@ -253,7 +256,7 @@ def test_a_tokenless_server_on_a_reachable_address_warns_loudly(
     tmp_path, listened, caplog
 ):
     with caplog.at_level(logging.INFO, logger="kubed.selenium_flow.main"):
-        main_module.main(config(tmp_path, "serving:\n  host: 10.1.2.3\n  port: 8123\n"))
+        main_module.main(config(tmp_path, "server:\n  host: 10.1.2.3\n  port: 8123\n"))
     warned = [r for r in caplog.records if r.levelno == logging.WARNING]
     assert [r.getMessage() for r in warned] == [
         "AUTH_TOKEN is not set: anyone who can reach 10.1.2.3:8123 can drive every browser"
@@ -261,17 +264,29 @@ def test_a_tokenless_server_on_a_reachable_address_warns_loudly(
     assert "auth=off" in caplog.text
 
 
+@pytest.mark.parametrize("transport", ["http", "sse", "streamable-http"])
+def test_an_open_server_is_warned_of_on_every_http_transport(
+    tmp_path, listened, caplog, transport
+):
+    """`sse` and `streamable-http` are HTTP too: only stdio has no address."""
+    with caplog.at_level(logging.INFO, logger="kubed.selenium_flow.main"):
+        main_module.main(
+            config(tmp_path, f"transport: {transport}\nserver:\n  host: 10.1.2.3\n")
+        )
+    assert "AUTH_TOKEN is not set" in caplog.text
+
+
 @pytest.mark.parametrize("host", ["127.example.com", "127.0.0.2.nip.io"])
 def test_a_host_that_only_starts_with_127_is_not_loopback(tmp_path, listened, caplog, host):
     with caplog.at_level(logging.INFO, logger="kubed.selenium_flow.main"):
-        main_module.main(config(tmp_path, f"serving:\n  host: {host}\n"))
+        main_module.main(config(tmp_path, f"server:\n  host: {host}\n"))
     assert [r for r in caplog.records if r.levelno == logging.WARNING]
 
 
 @pytest.mark.parametrize("host", ["127.0.0.1", "localhost", "::1"])
 def test_a_tokenless_loopback_server_does_not_warn(tmp_path, listened, caplog, host):
     with caplog.at_level(logging.INFO, logger="kubed.selenium_flow.main"):
-        main_module.main(config(tmp_path, f"serving:\n  host: '{host}'\n"))
+        main_module.main(config(tmp_path, f"server:\n  host: '{host}'\n"))
     assert not [r for r in caplog.records if r.levelno == logging.WARNING]
 
 
@@ -327,7 +342,7 @@ def test_uvicorn_s_websocket_line_names_the_route_not_the_link(
     tmp_path, listened, msg, args, tail
 ):
     """The live socket's path carries the workspace and its query a signature."""
-    main_module.main(config(tmp_path, "route_prefix: /flow\n"))
+    main_module.main(config(tmp_path, "server:\n  route_prefix: /flow\n"))
     line = error_line(msg, args)
     assert line == f'10.0.0.1:5000 - "WebSocket {SOCKET_ROUTE}" {tail}'
     for leak in ("?", "sig", "exp", "by=", "s3cr3t"):
@@ -375,16 +390,21 @@ def test_the_access_log_names_the_route_never_the_workspace(
 ):
     """Copilot, review 2: a workspace name is the address of a browser anyone
     with the token can drive, and dropping the query still left it in the path. The line names the route."""
-    main_module.main(config(tmp_path, f"route_prefix: {prefix or '/'}\n"))
+    main_module.main(config(tmp_path, f"server:\n  route_prefix: {prefix or '/'}\n"))
     line = access_line(f"{prefix}{path}")
     assert line == f'1.2.3.4:5 - "GET {prefix}{template} HTTP/1.1" 200'
     assert "s3cr3t" not in line
 
 
 @pytest.mark.parametrize("prefix", ["", "/flow"])
-def test_the_probes_log_as_themselves(tmp_path, listened, prefix):
-    main_module.main(config(tmp_path, f"route_prefix: {prefix or '/'}\n"))
-    assert access_line("/health") == '1.2.3.4:5 - "GET /health HTTP/1.1" 200'
+def test_the_probes_are_left_out_of_the_access_log(tmp_path, listened, prefix):
+    """kubed-mcp answers them at the root and drops their lines."""
+    main_module.main(config(tmp_path, f"server:\n  route_prefix: {prefix or '/'}\n"))
+    record = logging.LogRecord(
+        "uvicorn.access", logging.INFO, __file__, 1, '%s - "%s %s HTTP/%s" %d',
+        ("1.2.3.4:5", "GET", "/health", "1.1", 200), None,
+    )
+    assert not all(f.filter(record) for f in logging.getLogger("uvicorn.access").filters)
 
 
 def test_a_path_no_route_serves_keeps_only_its_first_segment(tmp_path, listened):
@@ -432,30 +452,6 @@ def test_an_unreadable_data_dir_exits_naming_it_not_a_traceback(tmp_path, listen
         main_module.main(config(tmp_path))
     assert str(data) in str(exc.value) and "OSError" in str(exc.value)
     assert listened == []
-
-
-def test_an_unreachable_redis_stops_the_boot_with_the_reason(tmp_path, monkeypatch):
-    import sys
-    import types
-
-    from kubed.selenium_flow import main as main_module
-
-    module = types.ModuleType("redis")
-    module.Redis = type(
-        "Redis",
-        (),
-        {
-            "__init__": lambda self, **kw: None,
-            "ping": lambda self: (_ for _ in ()).throw(ConnectionError("refused")),
-            "from_url": classmethod(lambda cls, url, **kw: cls()),
-        },
-    )
-    monkeypatch.setitem(sys.modules, "redis", module)
-    path = tmp_path / "config.yaml"
-    path.write_text("workspace:\n  store: redis\nredis:\n  url: redis://nope:6379\n")
-    with pytest.raises(SystemExit) as caught:
-        main_module.main(["--config-file", str(path)])
-    assert str(caught.value.code).startswith("selenium-flow: ")
 
 
 @pytest.mark.parametrize("flag", ["--help", "-h"])

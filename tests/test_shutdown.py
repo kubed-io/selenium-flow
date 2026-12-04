@@ -56,6 +56,8 @@ def _serve(tmp_path):
         # Refused at once, so the stream's Grid poll never waits on a timeout.
         "GRID_URL": "http://127.0.0.1:9",
         "AUTH_TOKEN": TOKEN,
+        # kubed-mcp serves stdio unless told otherwise.
+        "TRANSPORT": "http",
         "HOST": "127.0.0.1",
         "PORT": str(port),
         "PYTHONPATH": os.pathsep.join([str(REPO), *sys.path]),

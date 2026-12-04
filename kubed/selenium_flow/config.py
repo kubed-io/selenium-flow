@@ -3,8 +3,9 @@
 kubed-mcp reads the file, the environment and the flags, in that order of
 precedence, and says where each value came from. This module holds what is
 this server's own: each section's names, written out (`redis.host` is
-`REDIS_HOST` and `--redis-host`; `serving`'s drop the section, so
-`serving.port` is `PORT`), the rules a section keeps, and the Settings tab.
+`REDIS_HOST` and `--redis-host`; `server`'s drop the section, so `server.port`
+is `PORT`, and `logging`'s are `LOG_*`), the rules a section keeps, and the
+Settings tab.
 """
 
 from __future__ import annotations
@@ -30,7 +31,6 @@ from pydantic import (
     SecretStr,
     StrictBool,
     field_validator,
-    model_validator,
 )
 
 from .core.defaults import DEFAULT_GRID_URL, normalize_browser
@@ -221,12 +221,6 @@ class GridSettings(Section):
 
 @config("workspace")
 class WorkspaceSettings(Section):
-    store: Literal["memory", "redis"] = Field(
-        "memory",
-        doc="memory; redis.host or redis.url switches it to redis.",
-        env="WORKSPACE_STORE",
-        arg="--workspace-store",
-    )
     ttl: int = Field(
         86400,
         doc="Seconds a workspace is kept after its last use.",
@@ -339,36 +333,6 @@ class SessionSettings(Section):
         # Refused at boot, naming the option, instead of at every open.
         check_capabilities(value, where="session.capabilities")
         return value
-
-
-@config("redis")
-class RedisSettings(Section):
-    url: SecretStr | None = Field(
-        None,
-        doc="A full Redis URL, instead of host and port.",
-        env="REDIS_URL",
-        arg="--redis-url",
-    )
-    host: str = Field(
-        "localhost", doc="Redis host.", env="REDIS_HOST", arg="--redis-host"
-    )
-    port: int = Field(6379, doc="Redis port.", env="REDIS_PORT", arg="--redis-port")
-    db: int = Field(0, doc="Redis database number.", env="REDIS_DB", arg="--redis-db")
-    username: str | None = Field(
-        None, doc="Redis username.", env="REDIS_USERNAME", arg="--redis-username"
-    )
-    password: SecretStr | None = Field(
-        None, doc="Redis password.", env="REDIS_PASSWORD", arg="--redis-password"
-    )
-    ssl: bool = Field(
-        False, doc="Connect to Redis over TLS.", env="REDIS_SSL", arg="--redis-ssl"
-    )
-    prefix: str = Field(
-        "selenium-flow:workspace:",
-        doc="Prefix on every key, so a shared database is safe.",
-        env="REDIS_PREFIX",
-        arg="--redis-prefix",
-    )
 
 
 @config("data")
@@ -547,29 +511,16 @@ _ORIGIN = re.compile(
 )
 
 
-@config("serving")
-class ServingSettings(kubed.mcp.ServingSettings):
-    """kubed-mcp's serving section with this server's defaults: it listens on
-    every address over HTTP, and offers only `http` and `stdio`."""
+@config("server")
+class ServerSettings(kubed.mcp.ServerSettings):
+    """kubed-mcp's server section with this server's defaults: it listens on
+    every address, and holds where it is mounted and reached."""
 
-    transport: Literal["http", "stdio"] = Field(
-        "http",
-        doc="http, or stdio for one local client.",
-        env="TRANSPORT",
-        arg="--transport",
-    )
     host: str = Field(
         "0.0.0.0", doc="Address to listen on.", env="HOST", arg="--host"
     )
     port: int = Field(
         8000, ge=1, le=65535, doc="Port to listen on.", env="PORT", arg="--port"
-    )
-    # Case-folded by the built-in's own validator, before the Literal check.
-    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = Field(
-        "INFO",
-        doc="DEBUG, INFO, WARNING or ERROR.",
-        env="LOG_LEVEL",
-        arg="--log-level",
     )
     # kubed-mcp's own leaf and bounds; redeclared only for a one-line description.
     graceful_timeout: float = Field(
@@ -582,58 +533,6 @@ class ServingSettings(kubed.mcp.ServingSettings):
         env="GRACEFUL_TIMEOUT",
         arg="--graceful-timeout",
     )
-
-
-def _held(section: Any, name: str) -> Any:
-    """What a section given as a mapping holds under ``name``, or what an
-    instance's field holds when it was set, else None."""
-    if isinstance(section, Mapping):
-        return section.get(name)
-    if isinstance(section, BaseModel) and name in section.model_fields_set:
-        return getattr(section, name)
-    return None
-
-
-def _named(value: Any) -> bool:
-    """Whether a Redis address is there: None and blank are not. kubed-mcp drops
-    blanks from the file, env and flags, but not from values given in code."""
-    if isinstance(value, SecretStr):
-        value = value.get_secret_value()
-    return value is not None and not (isinstance(value, str) and not value.strip())
-
-
-def derive_store(data: Any) -> Any:
-    """``data`` asking for the Redis store when it names Redis and sets no store.
-
-    Naming Redis is a `url` or `host` under `redis`; an explicit
-    `workspace.store`, `memory` included, wins. A section instance is copied,
-    never changed. The result adds no key but `workspace`, and a second call
-    returns it as it is. Anything else is returned as it came.
-    """
-    if not isinstance(data, Mapping):
-        return data
-    redis = data.get("redis")
-    if not any(_named(_held(redis, name)) for name in ("url", "host")):
-        return data
-    workspace = data.get("workspace", {})
-    if isinstance(workspace, Mapping):
-        if "store" in workspace:
-            return data
-        derived: Any = {**workspace, "store": "redis"}
-    elif isinstance(workspace, BaseModel):
-        if "store" in workspace.model_fields_set:
-            return data
-        derived = workspace.model_copy(update={"store": "redis"})
-    else:
-        # Not a section: the validation names it.
-        return data
-    return {**data, "workspace": derived}
-
-
-@config()
-class ServerSettings(Section):
-    """The root: the keys at the top of the config."""
-
     # Moves the WHOLE server, so the default is "no prefix" rather than a name
     # for one tree. `/` means the same thing and is what an operator types when
     # they mean it.
@@ -649,6 +548,29 @@ class ServerSettings(Section):
         env="PUBLIC_BASE_URL",
         arg="--public-base-url",
     )
+
+
+@config("openapi")
+class OpenAPISettings(kubed.mcp.OpenAPISettings):
+    """kubed-mcp's openapi section, off: this server serves its own document
+    under its mount, and publishes no config schema."""
+
+    enabled: bool = Field(
+        False,
+        doc=(
+            "Serve kubed-mcp's /openapi.* and config schema; the server serves its"
+            " own."
+        ),
+        env="OPENAPI_ENABLED",
+        arg="--openapi-enabled",
+    )
+
+
+@config()
+class RootSettings(Section):
+    """The root: the keys at the top of the config, beside kubed-mcp's
+    `transport`."""
+
     link_ttl: int = Field(
         3600,
         ge=60,
@@ -657,21 +579,17 @@ class ServerSettings(Section):
         arg="--link-ttl",
     )
 
-    @model_validator(mode="before")
-    @classmethod
-    def _store(cls, data: Any) -> Any:
-        return derive_store(data)
 
-
-# Each key and its section, in the Settings tab's order. kubed-mcp composes
-# its own telemetry and delivery.
+# Each key and its section, in the Settings tab's order.
 SECTION_CLASSES: dict[str, type[BaseModel]] = {
+    "server": ServerSettings,
     "auth": AuthSettings,
     "oidc": OidcSettings,
     "grid": GridSettings,
     "workspace": WorkspaceSettings,
+    "store": kubed.mcp.StoreSettings,
+    "redis": kubed.mcp.RedisSettings,
     "session": SessionSettings,
-    "redis": RedisSettings,
     "data": DataSettings,
     "recording": RecordingSettings,
     "capture": CaptureSettings,
@@ -679,24 +597,28 @@ SECTION_CLASSES: dict[str, type[BaseModel]] = {
     "secrets": SecretsSettings,
     "mcp": McpSettings,
     "security": SecuritySettings,
-    "serving": ServingSettings,
+    "logging": kubed.mcp.LoggingSettings,
+    "health": kubed.mcp.HealthSettings,
+    "openapi": OpenAPISettings,
     "telemetry": kubed.mcp.TelemetrySettings,
     "delivery": kubed.mcp.DeliverySettings,
 }
 
+# The sections kubed-mcp composes itself, which this server does not restate.
+BUILT_IN = frozenset({"store", "redis", "logging", "health", "telemetry", "delivery"})
+
 # What `QuickMCP(sections=)` registers: the root, then this server's own.
 SECTIONS: tuple[type[BaseModel], ...] = (
-    ServerSettings,
-    *(
-        cls
-        for key, cls in SECTION_CLASSES.items()
-        if key not in ("telemetry", "delivery")
-    ),
+    RootSettings,
+    *(cls for key, cls in SECTION_CLASSES.items() if key not in BUILT_IN),
 )
 
-SECTION_ORDER = ["server", *SECTION_CLASSES]
+SECTION_ORDER = list(SECTION_CLASSES)
 SECTION_DESCRIPTIONS = {
-    "server": "Where it is mounted, and the file it read.",
+    "server": (
+        "Where it listens and is mounted. The top-level settings show here too: "
+        "the transport, link_ttl and the file it read."
+    ),
     "auth": "The bearer token every request needs.",
     "oidc": (
         "Accept a JWT from an OIDC issuer beside the token, "
@@ -704,8 +626,9 @@ SECTION_DESCRIPTIONS = {
     ),
     "grid": "The Selenium Grid it drives.",
     "workspace": "How workspaces are kept.",
+    "store": "Which engine keeps workspaces, and the prefix of every key.",
+    "redis": "The Redis the store uses when store.engine is redis.",
     "session": "How a session opens a browser, and how long it is kept alive.",
-    "redis": "The workspace store\u2019s connection.",
     "data": "Where workspaces, their flows and files, and recordings live.",
     "recording": "Video of a browser's whole life, from the Grid's recorder.",
     "capture": "Console and network capture, for open_session(capture=true).",
@@ -713,7 +636,9 @@ SECTION_DESCRIPTIONS = {
     "secrets": "Where secrets are read from.",
     "mcp": "What MCP clients are offered beyond tools.",
     "security": "Who may frame the admin page.",
-    "serving": "Where it listens, what it logs, and how long a stop waits.",
+    "logging": "What it logs, and how.",
+    "health": "How long /ready waits on the Grid, and keeps its answer.",
+    "openapi": "kubed-mcp's own OpenAPI routes, off: the server serves its own.",
     "telemetry": "Profiles, traces and metrics, run by kubed-mcp; all off unless set.",
     "delivery": "What a request gets when it sends no delivery header.",
 }
@@ -885,6 +810,15 @@ def recording_problem(settings: Config) -> str | None:
     return None
 
 
+def store_problem(settings: Config) -> str | None:
+    """Why the workspace store cannot be built, or None. kubed-mcp takes any
+    engine it has installed; workspaces are kept on two."""
+    engine = settings.store.engine
+    if engine not in ("memory", "redis"):
+        return f"store.engine {engine!r}: workspaces are kept in memory or redis"
+    return None
+
+
 def recording_dir(settings: Config) -> str | None:
     """The inbox: recording.dir, else data.dir/recordings, else None."""
     if settings.recording.dir:
@@ -901,7 +835,7 @@ def recording_dir(settings: Config) -> str | None:
 URL_LEAVES = {
     "grid.url",
     "grid.console_url",
-    "public_base_url",
+    "server.public_base_url",
     "oidc.issuer",
     "oidc.jwks_uri",
 }

@@ -11,7 +11,6 @@ from kubed.mcp.plugins import PluginError
 from . import config
 from .server import create_app
 from .urls import without_userinfo
-from .workspace.store import StoreUnavailable
 
 log = logging.getLogger(__name__)
 
@@ -79,9 +78,9 @@ def main(argv: list[str] | None = None) -> None:
         # built, so the build's own lines reach the log.
         server = create_app(
             argv=argv,
-            on_loaded=lambda loaded: configure_logging(loaded.serving.log_level),
+            on_loaded=lambda loaded: configure_logging(loaded.logging.level),
         )
-    except (config.ConfigError, StoreUnavailable, PluginError) as exc:
+    except (config.ConfigError, PluginError) as exc:
         # Restarted until fixed beats started on something misread. A PluginError is
         # a plugin/ folder kubed-mcp refuses: missing package data, a broken manifest.
         raise SystemExit(f"selenium-flow: {exc}") from None
@@ -106,16 +105,18 @@ def main(argv: list[str] | None = None) -> None:
             settings.oidc.issuer,
             settings.oidc.audience,
         )
-    serving = settings.serving
+    # Every transport but stdio listens on an address: sse and
+    # streamable-http are HTTP too.
+    listening = settings.server
     if (
         not server.auth_token
-        and serving.transport == "http"
-        and not _loopback(serving.host)
+        and settings.transport != "stdio"
+        and not _loopback(listening.host)
     ):
         log.warning(
             "AUTH_TOKEN is not set: anyone who can reach %s:%s can drive every browser",
-            serving.host,
-            serving.port,
+            listening.host,
+            listening.port,
         )
     server.run()
 

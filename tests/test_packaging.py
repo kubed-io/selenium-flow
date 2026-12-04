@@ -316,11 +316,13 @@ def test_the_telemetry_extra_is_kubed_mcps_and_nothing_else_carries_it():
     assert all(d.startswith("opentelemetry-sdk") for d in test if "telemetry" in d)
 
 
-def test_the_telemetry_extra_pins_kubed_mcp_as_the_dependency_does():
+def test_the_telemetry_and_redis_extras_pin_kubed_mcp_as_the_dependency_does():
     project = tomllib.loads(PYPROJECT.read_text())["project"]
     pin = next(d for d in project["dependencies"] if d.startswith("kubed-mcp["))
-    extra = project["optional-dependencies"]["telemetry"][0]
-    assert extra.split("]", 1)[1] == pin.split("]", 1)[1]
+    for name in ("telemetry", "redis"):
+        [extra] = project["optional-dependencies"][name]
+        assert extra.startswith("kubed-mcp["), name
+        assert extra.split("]", 1)[1] == pin.split("]", 1)[1], name
 
 
 def test_the_image_installs_both_extras():
