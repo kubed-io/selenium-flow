@@ -2687,6 +2687,46 @@
                     "type": "object"
                   }
                 ]
+              },
+              "store": {
+                "oneOf": [
+                  {
+                    "properties": {
+                      "engine": {
+                        "description": "The store's engine.",
+                        "enum": [
+                          "memory",
+                          "redis"
+                        ],
+                        "type": "string"
+                      },
+                      "prefix": {
+                        "description": "The prefix of every key it writes.",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "engine",
+                      "prefix"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "properties": {
+                      "detail": {
+                        "type": "null"
+                      },
+                      "status": {
+                        "const": "failed",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "status"
+                    ],
+                    "type": "object"
+                  }
+                ]
               }
             },
             "type": "object"
@@ -4675,6 +4715,26 @@
                 "properties": {
                   "detail": {
                     "description": "How many browsers the Grid holds, or why it cannot serve one.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "status": {
+                    "enum": [
+                      "ok",
+                      "degraded",
+                      "failed"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "store": {
+                "properties": {
+                  "detail": {
+                    "description": "Why the store did not answer its ping.",
                     "type": [
                       "string",
                       "null"
