@@ -26,11 +26,8 @@ from .config import (
     ConfigError,
     config_file,
     describe,
-    oidc_problem,
     recording_dir,
-    recording_problem,
-    retired_problem,
-    store_problem,
+    refusal,
     without_config_userinfo,
 )
 from .core import pointer, tabs
@@ -177,12 +174,6 @@ class SeleniumMCP:
             if argv is not None or environ is not None
             else {"config": config or {}}
         )
-        if argv is not None or environ is not None:
-            retired = retired_problem(
-                environ if environ is not None else secrets.process_environ()
-            )
-            if retired:
-                raise ConfigError(retired)
         try:
             # The name is the skill's namespace too: skill://<SERVER_NAME>/<skill>.
             self.mcp = QuickMCP(
@@ -222,12 +213,15 @@ class SeleniumMCP:
             )
         # Checked here, where every server is built, so no config skips them,
         # and before anything is built: the flows move the data folder, and a
-        # refused config must not.
-        problem = (
-            oidc_problem(settings)
-            or recording_problem(settings)
-            or store_problem(settings)
-        )
+        # refused config must not. The retired variables are read from the
+        # environment the config was loaded from: none for one given in code.
+        if environ is not None:
+            environ_read = environ
+        elif argv is not None:
+            environ_read = secrets.process_environ()
+        else:
+            environ_read = {}
+        problem = refusal(settings, environ_read)
         if problem:
             raise ConfigError(problem)
         self.grid = Grid(settings.grid.url)

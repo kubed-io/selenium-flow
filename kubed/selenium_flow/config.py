@@ -749,7 +749,7 @@ def value_of(settings: Config, path: str) -> Any:
     return value
 
 
-class ConfigError(ValueError):
+class ConfigError(kubed.mcp.ConfigError):
     """A configuration this server refuses to start on.
 
     The message says what and where.
@@ -849,6 +849,18 @@ def retired_problem(environ: Mapping[str, str]) -> str | None:
     if not lines:
         return None
     return "the config did not load:\n" + "\n".join(lines)
+
+
+def refusal(settings: Config, environ: Mapping[str, str]) -> str | None:
+    """The first refusal the config earns, or None: the retired variables, then
+    the oidc, recording and store rules. The one place they run, by the build
+    and by `check`."""
+    return (
+        retired_problem(environ)
+        or oidc_problem(settings)
+        or recording_problem(settings)
+        or store_problem(settings)
+    )
 
 
 def recording_dir(settings: Config) -> str | None:
