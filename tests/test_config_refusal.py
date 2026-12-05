@@ -14,6 +14,7 @@ from fastmcp.exceptions import ToolError
 from mcp.shared.exceptions import MCPError
 from starlette.testclient import TestClient
 
+from kubed.selenium_flow import main
 from kubed.selenium_flow.config import RETIRED_ENV, ConfigError, refusal
 from kubed.selenium_flow.names import CONFIG_FILE
 from kubed.selenium_flow.server import SeleniumMCP
@@ -273,6 +274,17 @@ def test_refusal_runs_the_retired_variables_first_then_the_config():
         "(env REDIS_URL): no item reads it any more; " + RETIRED_ENV["REDIS_URL"])
     assert refusal(settings, {}) == "oidc.client_id and oidc.admin_roles are set together or not at all"
     assert refusal(configured(grid={"url": "http://grid.invalid:4444"}), {}) is None
+
+
+def test_check_and_the_build_refuse_alike(tmp_path, capsys, cli_logs, monkeypatch):
+    monkeypatch.setattr(SeleniumMCP, "run", lambda self: pytest.fail("served"))
+    path = tmp_path / "c.yaml"
+    path.write_text("transport: http\noidc:\n  client_id: x\n", encoding="utf-8")
+    line = "selenium-flow: oidc.client_id and oidc.admin_roles are set together or not at all\n"
+    assert main.cli(["check", "--config-file", str(path)]) == 2
+    assert capsys.readouterr().err == line
+    assert main.cli(["--config-file", str(path)]) == 2
+    assert capsys.readouterr().err == line
 
 
 @pytest.mark.parametrize(("name", "replacement"), [

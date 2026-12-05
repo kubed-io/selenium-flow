@@ -1,17 +1,28 @@
-"""Entry point: the config, loaded from file, env and args, into a running server."""
+"""Entry point: `selenium-flow` is a `kubed.mcp.Cli`, whose build is the server
+this package builds."""
 
 from __future__ import annotations
 
 import logging
-import sys
-from typing import NoReturn
 
-from kubed.mcp import TelemetrySettings
+from kubed.mcp import (
+    Cli,
+    Command,
+    Component,
+    LoadedConfig,
+    QuickMCP,
+    Refused,
+    TelemetrySettings,
+)
+from kubed.mcp.cli import Invocation
 from kubed.mcp.plugins import PluginError
 from kubed.mcp.store import StoreUnavailable
 
 from . import config
-from .server import create_app
+from .components import GridComponent, WorkspaceStoreComponent
+from .config import SECTIONS
+from .names import DISTRIBUTION
+from .server import SeleniumQuickMCP, create_app
 from .urls import without_userinfo
 
 log = logging.getLogger(__name__)
@@ -37,8 +48,9 @@ WIRE_LOGGERS = (
 def configure_logging(level: str, format: str = logging.BASIC_FORMAT) -> None:
     """The root handler at ``level``, writing ``format`` (`logging.format`),
     with FastMCP's and Selenium's wire loggers held at the higher of INFO and
-    the root's level. kubed-mcp's own setup then finds the handler in place and
-    keeps it, so the format is set here.
+    the root's level. Under the `Cli` the root is already set up, with
+    `logging.format`, before the build calls this, so `basicConfig` does
+    nothing and the format is the `Cli`'s.
 
     FastMCP configures its own logger at import: Rich handlers on stderr and no
     propagation. In a pod there is no TTY, so Rich wraps at 80 columns, and Loki
@@ -71,30 +83,19 @@ def _loopback(host: str) -> bool:
     return host in ("localhost", "::1", "127.0.0.1")
 
 
-def _stop(exc: Exception) -> NoReturn:
-    """Exit 1 with one line naming ``exc``, and no traceback."""
-    raise SystemExit(f"selenium-flow: {exc}") from None
+# Built once, before any server: each build binds them to the server it makes.
+COMPONENTS: tuple[Component, ...] = (WorkspaceStoreComponent(), GridComponent())
 
 
-def main(argv: list[str] | None = None) -> None:
-    """Entry point for the ``selenium-flow`` console script."""
-    argv = sys.argv[1:] if argv is None else argv
-    if "-h" in argv or "--help" in argv:
-        sys.stdout.write(config.help_text())
-        raise SystemExit(0)
+def build(loaded: LoadedConfig) -> QuickMCP:
+    """The server built from ``loaded``, after its boot line: what `serve` runs."""
+    configure_logging(loaded.config.logging.level, loaded.config.logging.format)
     try:
-        # Logging is configured once the config loads and before the rest is
-        # built, so the build's own lines reach the log.
-        server = create_app(
-            argv=argv,
-            on_loaded=lambda loaded: configure_logging(
-                loaded.logging.level, loaded.logging.format
-            ),
-        )
-    except (config.ConfigError, PluginError) as exc:
-        # Restarted until fixed beats started on something misread. A PluginError is
-        # a plugin/ folder kubed-mcp refuses: missing package data, a broken manifest.
-        _stop(exc)
+        server = create_app(loaded=loaded, components=COMPONENTS)
+    except PluginError as exc:
+        # A plugin/ folder kubed-mcp refuses: missing package data, a broken
+        # manifest. Restarted until fixed beats started on something misread.
+        raise Refused(str(exc)) from None
     settings = server.settings
     log.info(
         "config=%s grid=%s auth=%s oidc=%s workspaces=%s skill=%s flows=%s secrets=%s "
@@ -129,14 +130,60 @@ def main(argv: list[str] | None = None) -> None:
             listening.host,
             listening.port,
         )
+    return server.mcp
+
+
+def _store_unavailable(exc: BaseException) -> StoreUnavailable | None:
+    """``exc``, or the first in its exception groups depth first, if it is a
+    `StoreUnavailable`."""
+    if isinstance(exc, StoreUnavailable):
+        return exc
+    if isinstance(exc, BaseExceptionGroup):
+        for each in exc.exceptions:
+            found = _store_unavailable(each)
+            if found is not None:
+                return found
+    return None
+
+
+def _serve(inv: Invocation) -> None:
+    """Run the server `build` made, through `SeleniumMCP.run`: it mounts `/mcp`
+    under the route prefix and adds the access log's templates and the route
+    spans, which `QuickMCP.run` alone would not."""
+    if not isinstance(inv.mcp, SeleniumQuickMCP):
+        raise TypeError("serve runs the SeleniumQuickMCP build() returned")
     try:
-        server.run()
-    except StoreUnavailable as exc:
-        # kubed-mcp pings the store as the lifespan enters, which FastMCP runs
-        # before uvicorn starts, so it fails here; its message names the host
-        # and port and no credential.
-        _stop(exc)
+        inv.mcp.selenium.run()
+    except Exception as exc:
+        # kubed-mcp pings the store as the lifespan enters: on HTTP FastMCP runs
+        # it before uvicorn starts, so it comes out bare; on stdio, inside an
+        # exception group. Its message names the host and port and no credential.
+        found = _store_unavailable(exc)
+        if found is None:
+            raise
+        raise Refused(str(found)) from None
 
 
-if __name__ == "__main__":
-    main()
+def _check(inv: Invocation) -> None:
+    """Refuse what the build refuses, then print the boot line. It builds
+    nothing, so the data folder is neither read nor moved."""
+    assert inv.loaded is not None
+    problem = config.refusal(inv.loaded.config, inv.environ)
+    if problem:
+        raise config.ConfigError(problem)
+    print(inv.loaded._loaded.boot_line)
+
+
+cli = Cli(
+    "selenium-flow",
+    build=build,
+    sections=SECTIONS,
+    components=COMPONENTS,
+    commands={
+        "serve": Command(_serve, "build", "run the server (the default)"),
+        "check": Command(
+            _check, "load", "load and check the config, print its boot line and exit"
+        ),
+    },
+    distribution=DISTRIBUTION,
+)

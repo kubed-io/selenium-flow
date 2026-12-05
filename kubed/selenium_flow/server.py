@@ -8,12 +8,12 @@ from __future__ import annotations
 
 import logging
 import os
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from kubed.mcp import Component, Config, LoadedConfig, QuickMCP
+from kubed.mcp import Component, LoadedConfig, QuickMCP
 from starlette.middleware import Middleware
 
 from . import capture as capture_module
@@ -135,7 +135,6 @@ class SeleniumMCP:
         store: WorkspaceStore | None = None,
         pointers=None,
         telemetry: Telemetry | None = None,
-        on_loaded: Callable[[Config], None] | None = None,
     ):
         """Build the server, from a loaded config or by loading one.
 
@@ -144,8 +143,7 @@ class SeleniumMCP:
         ``environ``, where kubed-mcp reads the file, the environment (the
         process's when ``environ`` is None) and the flags; or from ``config``
         alone, which is the whole of it and nothing else is read. ``loaded``
-        stands alone. ``on_loaded`` is handed the config before anything else
-        is built.
+        stands alone.
         """
         if loaded is not None and (
             config is not None or argv is not None or environ is not None
@@ -192,7 +190,8 @@ class SeleniumMCP:
             # below, once this server exists.
             loading = {"loaded": loaded}
         else:
-            # A server built in code reads no environment: only `main` passes argv.
+            # A server built in code reads no environment unless handed argv
+            # or environ.
             loading = (
                 {"config": config, "argv": list(argv or ()), "environ": environ}
                 if argv is not None or environ is not None
@@ -227,9 +226,6 @@ class SeleniumMCP:
         settings = self.settings = self.mcp.config
         # Where each value came from, for the Settings tab.
         self.sources = self.mcp.config_sources
-        # Before anything else is built, so its own log lines are kept.
-        if on_loaded is not None:
-            on_loaded(settings)
         # A default source means nothing set it, a blank value included.
         if (
             settings.store.engine == "memory"
@@ -637,7 +633,6 @@ def create_app(
     store: WorkspaceStore | None = None,
     pointers=None,
     telemetry: Telemetry | None = None,
-    on_loaded: Callable[[Config], None] | None = None,
 ) -> SeleniumMCP:
     """The server for ``config``, or for what ``argv`` and ``environ`` say: its
     `mcp` is the `QuickMCP` that serves it."""
@@ -650,7 +645,6 @@ def create_app(
         store=store,
         pointers=pointers,
         telemetry=telemetry,
-        on_loaded=on_loaded,
     )
 
 

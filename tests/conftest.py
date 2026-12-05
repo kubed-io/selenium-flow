@@ -12,6 +12,7 @@ The Grid is never actually dialled. Tests here exercise wiring and coercion;
 anything that needs a live Grid is an integration test and is marked as one.
 """
 
+import io
 import json
 import logging
 from contextlib import asynccontextmanager, contextmanager
@@ -19,8 +20,10 @@ from urllib.parse import urlencode
 
 import httpx2
 import pytest
+from _pytest.logging import LogCaptureHandler
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
+from kubed.mcp.logs import HELD_LOGGERS, LIBRARY_LOGGERS, LOGS, TRAFFIC_LOGGERS
 from starlette.testclient import TestClient
 
 from kubed.selenium_flow import config
@@ -284,6 +287,50 @@ def mcp_log():
     directly."""
     with log_lines(FASTMCP_LOGGER) as lines:
         yield lines
+
+
+@pytest.fixture
+def cli_logs(caplog, monkeypatch):
+    """Boot through the `Cli` and still capture: its logging setup takes every
+    handler off the root, so pytest's capture handlers (``caplog``'s and the
+    one behind a report's "Captured log") go back on after it. The handler
+    kubed-mcp puts there writes to a buffer of its own, not to the stderr the
+    `Cli` writes its one line to, so a test reads that line alone and the
+    records through ``caplog``. At teardown kubed-mcp's setup is forgotten and
+    the root is put back as it was, and so is every logger the setup takes
+    over: FastMCP's left propagating would log a record twice to a test that
+    listens to it directly."""
+    root = logging.getLogger()
+    handlers, level = root.handlers[:], root.level
+    captured = [h for h in handlers if isinstance(h, LogCaptureHandler)]
+    if caplog.handler not in captured:
+        captured.append(caplog.handler)
+    names = {*LIBRARY_LOGGERS, *TRAFFIC_LOGGERS, *HELD_LOGGERS}
+    loggers = {
+        name: (logger.handlers[:], logger.propagate, logger.level)
+        for name in names
+        for logger in [logging.getLogger(name)]
+    }
+    real = LOGS._setup
+
+    def setup(settings, *, replace_root):
+        real(settings, replace_root=replace_root)
+        if isinstance(LOGS._handler, logging.StreamHandler):
+            LOGS._handler.setStream(io.StringIO())
+        for handler in captured:
+            if handler not in root.handlers:
+                root.addHandler(handler)
+
+    monkeypatch.setattr(LOGS, "_setup", setup)
+    yield
+    LOGS._reset()
+    root.handlers[:] = handlers
+    root.setLevel(level)
+    for name, (kept, propagate, was) in loggers.items():
+        logger = logging.getLogger(name)
+        logger.handlers[:] = kept
+        logger.propagate = propagate
+        logger.setLevel(was)
 
 
 @pytest.fixture(autouse=True)
