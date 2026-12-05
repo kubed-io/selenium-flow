@@ -36,8 +36,8 @@ async def test_create_app_builds_a_quickmcp_with_the_settings_as_its_config():
 
 
 @pytest.fixture
-def ran(monkeypatch):
-    """Boot through `main` without serving: each `QuickMCP.run` call's
+def ran(monkeypatch, cli_logs):
+    """Boot through `main.cli` without serving: each `QuickMCP.run` call's
     ``http_options``."""
     calls = []
     monkeypatch.setattr(QuickMCP, "run", lambda self, **options: calls.append(options))
@@ -55,7 +55,7 @@ def _config(tmp_path, text):
 
 
 def test_main_serves_http_through_run_with_the_config_s_settings(tmp_path, ran):
-    main_module.main(_config(tmp_path, "server:\n  route_prefix: /flow\n"))
+    assert main_module.cli(_config(tmp_path, "server:\n  route_prefix: /flow\n")) == 0
     # `run()` reads the transport off the config's top, host and port off `server`.
     [options] = ran
     assert options["path"] == "/flow/mcp"
@@ -65,13 +65,13 @@ def test_main_serves_http_through_run_with_the_config_s_settings(tmp_path, ran):
 
 
 def test_main_serves_the_route_spans_when_otel_is_on(tmp_path, ran):
-    main_module.main(_config(tmp_path, "telemetry:\n  otel: true\n"))
+    assert main_module.cli(_config(tmp_path, "telemetry:\n  otel: true\n")) == 0
     [options] = ran
     assert [m.cls for m in options["middleware"]] == [RouteSpans, RelativeSlashRedirects]
 
 
 def test_main_serves_stdio_through_run_too(tmp_path, ran):
-    main_module.main(_config(tmp_path, "transport: stdio\n"))
+    assert main_module.cli(_config(tmp_path, "transport: stdio\n")) == 0
     [options] = ran
     assert [m.cls for m in options["middleware"]] == [RelativeSlashRedirects]
 
