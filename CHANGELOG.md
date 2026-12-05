@@ -199,6 +199,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A `subscriptions/listen` stream no longer shows as a minutes-long span, and the telemetry start line names each OTLP exporter's endpoint (#229).
 - A restart with clients connected no longer logs ERROR tracebacks; in-flight calls get `GRACEFUL_TIMEOUT` seconds (15) to finish (#216, #237).
 - Behind a gateway that prefixes its addresses, a newly started server keeps answering, health checks included, while its first clients connect (#255).
+- With fastmcp 4.2.7, a password in a resource URI's userinfo no longer reaches the read's error or the log (#261).
 
 ## [0.3.0] - 2026-09-26
 
