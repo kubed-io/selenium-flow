@@ -4,6 +4,7 @@ this package builds."""
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterable, Mapping, Sequence
 
 from kubed.mcp import (
     Cli,
@@ -45,27 +46,32 @@ WIRE_LOGGERS = (
 )
 
 
-def configure_logging(level: str, format: str = logging.BASIC_FORMAT) -> None:
+def configure_logging(
+    level: str,
+    format: str = logging.BASIC_FORMAT,
+    levels: Iterable[str] = (),
+) -> None:
     """The root handler at ``level``, writing ``format`` (`logging.format`),
-    with FastMCP's and Selenium's wire loggers held at the higher of INFO and
-    the root's level. Under the `Cli` the root is already set up, with
-    `logging.format`, before the build calls this, so `basicConfig` does
-    nothing and the format is the `Cli`'s.
+    with Selenium's wire loggers held at the higher of INFO and the root's
+    level, but for one named in ``levels`` (`logging.levels`), which kubed-mcp
+    has already set to the level named there. Under the `Cli` the root is
+    already set up, with `logging.format` and `logging.levels`, before the build
+    calls this, so `basicConfig` does nothing and the format is the `Cli`'s.
 
-    FastMCP configures its own logger at import: Rich handlers on stderr and no
-    propagation. In a pod there is no TTY, so Rich wraps at 80 columns, and Loki
-    stores each physical line as its own entry; ``QuickMCP.run()`` drops those
-    handlers and has it propagate, on either transport. It logs every tool's
-    arguments at DEBUG (scripts, typed text, upload content), so DEBUG never
-    opens it, while WARNING still quiets it.
+    FastMCP's logger is kubed-mcp's, and left alone here: its setup takes off
+    the Rich handlers FastMCP puts there at import, has it propagate and leaves
+    its level to the root's or to `logging.levels`. FastMCP logs every tool's
+    arguments at DEBUG (scripts, typed text, upload content), on a logger
+    kubed-mcp holds at INFO, so DEBUG never opens it.
     """
     logging.basicConfig(level=level, format=format)
     # The root's level, not ``level``: basicConfig does nothing when the root
     # already has a handler.
     floor = max(logging.INFO, logging.getLogger().getEffectiveLevel())
+    named = set(levels)
     for name in WIRE_LOGGERS:
-        logging.getLogger(name).setLevel(floor)
-    logging.getLogger("fastmcp").setLevel(floor)
+        if name not in named:
+            logging.getLogger(name).setLevel(floor)
 
 
 def _telemetry_summary(telemetry: TelemetrySettings) -> str:
@@ -83,15 +89,13 @@ def _loopback(host: str) -> bool:
     return host in ("localhost", "::1", "127.0.0.1")
 
 
-# Built once, before any server: each build binds them to the server it makes.
-COMPONENTS: tuple[Component, ...] = (WorkspaceStoreComponent(), GridComponent())
-
-
-def build(loaded: LoadedConfig) -> QuickMCP:
-    """The server built from ``loaded``, after its boot line: what `serve` runs."""
-    configure_logging(loaded.config.logging.level, loaded.config.logging.format)
+def build(loaded: LoadedConfig, components: Sequence[Component]) -> QuickMCP:
+    """The server built from ``loaded`` and bound to ``components``, after its
+    boot line: what `serve` runs."""
+    logs = loaded.config.logging
+    configure_logging(logs.level, logs.format, logs.levels)
     try:
-        server = create_app(loaded=loaded, components=COMPONENTS)
+        server = create_app(loaded=loaded, components=components)
     except PluginError as exc:
         # A plugin/ folder kubed-mcp refuses: missing package data, a broken
         # manifest. Restarted until fixed beats started on something misread.
@@ -171,19 +175,29 @@ def _check(inv: Invocation) -> None:
     problem = config.refusal(inv.loaded.config, inv.environ)
     if problem:
         raise config.ConfigError(problem)
-    print(inv.loaded._loaded.boot_line)
+    # kubed-mcp masks a URL's userinfo, not a proxy's: cut as `serve`'s line is.
+    print(config.without_config_userinfo(inv.loaded._loaded.boot_line))
 
 
-cli = Cli(
-    "selenium-flow",
-    build=build,
-    sections=SECTIONS,
-    components=COMPONENTS,
-    commands={
-        "serve": Command(_serve, "build", "run the server (the default)"),
-        "check": Command(
-            _check, "load", "load and check the config, print its boot line and exit"
-        ),
-    },
-    distribution=DISTRIBUTION,
-)
+def cli(
+    argv: Sequence[str] | None = None, environ: Mapping[str, str] | None = None
+) -> int:
+    """The `selenium-flow` command: a `Cli` composed for this call, with
+    components of its own. Nothing at module level here keeps them or the
+    server they are bound to, and no two calls share either."""
+    components = (WorkspaceStoreComponent(), GridComponent())
+    return Cli(
+        "selenium-flow",
+        build=lambda loaded: build(loaded, components),
+        sections=SECTIONS,
+        components=components,
+        commands={
+            "serve": Command(_serve, "build", "run the server (the default)"),
+            "check": Command(
+                _check,
+                "load",
+                "load and check the config, print its boot line and exit",
+            ),
+        },
+        distribution=DISTRIBUTION,
+    )(argv, environ)

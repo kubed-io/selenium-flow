@@ -28,6 +28,7 @@ from kubed.selenium_flow.main import WIRE_LOGGERS
 from kubed.selenium_flow.names import DISTRIBUTION
 
 from .fakes import patch_os
+from .test_config_wiring import CREDENTIALED
 
 pytestmark = pytest.mark.unit
 
@@ -244,6 +245,51 @@ def test_fastmcp_is_never_opened_below_info_whatever_log_level_says(
     assert main_module.cli(config(tmp_path, "logging:\n  level: DEBUG\n")) == 0
     ops = logging.getLogger("fastmcp.server.mixins.mcp_operations")
     assert not ops.isEnabledFor(logging.DEBUG)
+
+
+def test_log_levels_sets_fastmcp_and_a_wire_logger_to_the_level_it_names(
+    tmp_path, listened, fastmcp_logger, levels, monkeypatch
+):
+    """`logging.levels` is the operator's word on a logger: FastMCP's and a
+    wire logger named there take its level, DEBUG included."""
+    wire = "selenium.webdriver.remote.remote_connection"
+    monkeypatch.setenv("LOG_LEVELS", json.dumps({"fastmcp": "ERROR", wire: "DEBUG"}))
+    assert main_module.cli(config(tmp_path)) == 0
+    assert fastmcp_logger.getEffectiveLevel() == logging.ERROR
+    assert logging.getLogger(wire).getEffectiveLevel() == logging.DEBUG
+
+
+def test_log_level_debug_opens_fastmcp_and_not_the_wire_loggers(
+    tmp_path, listened, fastmcp_logger, levels, monkeypatch
+):
+    """FastMCP's logger follows the root; its argument logger stays held at
+    INFO by kubed-mcp, and Selenium's wire loggers by this server."""
+    monkeypatch.setenv("LOG_LEVEL", "DEBUG")
+    monkeypatch.delenv("LOG_LEVELS", raising=False)
+    assert main_module.cli(config(tmp_path)) == 0
+    assert fastmcp_logger.isEnabledFor(logging.DEBUG)
+    for name in WIRE_LOGGERS:
+        assert not logging.getLogger(name).isEnabledFor(logging.DEBUG), name
+
+
+def test_each_boot_builds_its_own_components(tmp_path, listened, monkeypatch):
+    """Nothing outlives a build: a second boot is handed components of its own,
+    bound to its own server, and none reaches the first."""
+    built = []
+    real = main_module.create_app
+
+    def create_app(**kw):
+        server = real(**kw)
+        built.append((server, tuple(kw["components"])))
+        return server
+
+    monkeypatch.setattr(main_module, "create_app", create_app)
+    assert main_module.cli(config(tmp_path)) == 0
+    assert main_module.cli(config(tmp_path)) == 0
+    [(first, mine), (second, theirs)] = built
+    assert not {id(c) for c in mine} & {id(c) for c in theirs}
+    assert all(c._bound() is first for c in mine)
+    assert all(c._bound() is second for c in theirs)
 
 
 def test_a_long_tool_error_is_one_line_in_the_log(tmp_path, listened, fastmcp_logger):
@@ -562,6 +608,17 @@ def test_check_prints_the_boot_line_and_builds_nothing(tmp_path, capsys, listene
     assert main_module.cli(["check", *config(tmp_path)]) == 0
     assert any(line.startswith("config: ") for line in capsys.readouterr().out.splitlines())
     assert listened == []
+
+
+def test_check_prints_no_credential_the_startup_log_scrubs(tmp_path, capsys, listened):
+    """`serve` logs the boot line through `BOOT_LINE_FILTER`; `check` prints the
+    same line, and kubed-mcp masks only a URL with a scheme, so a proxy's
+    `user:pass@` in `session.capabilities` would be printed in full."""
+    assert main_module.cli(["check", *config(tmp_path)], CREDENTIALED) == 0
+    out = capsys.readouterr().out
+    assert "session.capabilities" in out
+    for secret in ("hunter1", "hunter2", "hunter3", "hunter4", "hunter5", "hunter6"):
+        assert secret not in out, secret
 
 
 @pytest.mark.parametrize(("argv_text", "environ", "named"), [

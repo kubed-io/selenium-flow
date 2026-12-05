@@ -70,6 +70,7 @@ def test_a_server_built_from_loaded_takes_its_config_and_binds_its_components():
     loaded = loaded_with(components)
     server = SeleniumMCP(loaded=loaded, components=components)
     assert server.mcp.config is loaded.config
+    assert components[0]._bound() is server
     assert components[1].health(None).workspaces == "memory"
 
 
