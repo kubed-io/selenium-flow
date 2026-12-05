@@ -14,12 +14,13 @@ from fastmcp.exceptions import ToolError
 from mcp.shared.exceptions import MCPError
 from starlette.testclient import TestClient
 
-from kubed.selenium_flow.config import ConfigError
+from kubed.selenium_flow import main
+from kubed.selenium_flow.config import RETIRED_ENV, ConfigError, refusal
 from kubed.selenium_flow.names import CONFIG_FILE
 from kubed.selenium_flow.server import SeleniumMCP
 
 from .conftest import NAMED, OTHER, TOKEN, calling_as
-from .fakes import record_of
+from .fakes import configured, record_of
 
 pytestmark = pytest.mark.unit
 
@@ -260,6 +261,30 @@ def test_a_token_door_request_for_another_workspace_is_not_refused(broken):
 
 
 ENV = {"GRID_URL": "http://grid.invalid:4444"}
+
+
+def test_a_config_error_is_kubed_mcps_and_still_a_value_error():
+    import kubed.mcp
+    assert issubclass(ConfigError, kubed.mcp.ConfigError) and issubclass(ConfigError, ValueError)
+
+
+def test_refusal_runs_the_retired_variables_first_then_the_config():
+    settings = configured(grid={"url": "http://grid.invalid:4444"}, oidc={"client_id": "x"})
+    assert refusal(settings, {"REDIS_URL": "x"}).endswith(
+        "(env REDIS_URL): no item reads it any more; " + RETIRED_ENV["REDIS_URL"])
+    assert refusal(settings, {}) == "oidc.client_id and oidc.admin_roles are set together or not at all"
+    assert refusal(configured(grid={"url": "http://grid.invalid:4444"}), {}) is None
+
+
+def test_check_and_the_build_refuse_alike(tmp_path, capsys, cli_logs, monkeypatch):
+    monkeypatch.setattr(SeleniumMCP, "run", lambda self: pytest.fail("served"))
+    path = tmp_path / "c.yaml"
+    path.write_text("transport: http\noidc:\n  client_id: x\n", encoding="utf-8")
+    line = "selenium-flow: oidc.client_id and oidc.admin_roles are set together or not at all\n"
+    assert main.cli(["check", "--config-file", str(path)]) == 2
+    assert capsys.readouterr().err == line
+    assert main.cli(["--config-file", str(path)]) == 2
+    assert capsys.readouterr().err == line
 
 
 @pytest.mark.parametrize(("name", "replacement"), [

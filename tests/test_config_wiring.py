@@ -80,12 +80,13 @@ def test_a_config_kubed_mcp_refuses_is_a_config_error():
         SeleniumMCP({"server": {"port": 0}})
 
 
-def test_on_loaded_runs_before_the_rest_is_built(monkeypatch):
+def test_the_refusals_run_before_the_rest_is_built(monkeypatch):
     seen = []
     monkeypatch.setattr(server_module.secrets, "from_settings",
                         lambda *a, **k: seen.append("secrets"))
-    SeleniumMCP({"grid": GRID}, on_loaded=lambda c: seen.append(c.logging.level))
-    assert seen == ["INFO", "secrets"]
+    with pytest.raises(ConfigError):
+        SeleniumMCP({"grid": GRID, "oidc": {"client_id": "x"}})
+    assert seen == []
 
 
 def test_the_oidc_and_recording_checks_keep_their_messages():
@@ -128,22 +129,23 @@ def test_no_settings_is_every_default(monkeypatch):
     assert server.flows is None and server.secrets is None and server.auth_token is None
 
 
-def test_main_refuses_a_bad_config_with_the_reason(tmp_path, capsys):
+def test_main_refuses_a_bad_config_with_the_reason(tmp_path, capsys, cli_logs):
     bad = tmp_path / "c.yaml"
     bad.write_text("redis:\n  bogus: 1\n")
-    with pytest.raises(SystemExit) as caught:
-        main_module.main(["--config-file", str(bad)])
-    assert "redis.bogus" in str(caught.value)
+    assert main_module.cli(["--config-file", str(bad)]) == 2
+    err = capsys.readouterr().err
+    assert err.startswith("selenium-flow: ")
+    assert "redis.bogus" in err
 
 
-def test_the_startup_log_says_secrets_off_when_none_are_configured(monkeypatch, caplog):
+def test_the_startup_log_says_secrets_off_when_none_are_configured(monkeypatch, caplog, cli_logs):
     monkeypatch.setattr(SeleniumMCP, "run", lambda self, **kw: None)
     with caplog.at_level(logging.INFO, logger="kubed.selenium_flow.main"):
-        main_module.main([])
+        assert main_module.cli([]) == 0
     assert "secrets=off" in caplog.text
 
 
-def test_the_startup_log_counts_dirs_and_config_entries_separately(monkeypatch, caplog, tmp_path):
+def test_the_startup_log_counts_dirs_and_config_entries_separately(monkeypatch, caplog, tmp_path, cli_logs):
     """`secrets=0` used to mean either off or config-entries-only. Now it
     names both counts, which is the only way the two stop looking the same."""
     monkeypatch.setattr(SeleniumMCP, "run", lambda self, **kw: None)
@@ -154,7 +156,7 @@ def test_the_startup_log_counts_dirs_and_config_entries_separately(monkeypatch, 
         f"secrets:\n  dirs: [{d}]\n  entries:\n    a: {{}}\n    b: {{}}\n    c: {{}}\n"
     )
     with caplog.at_level(logging.INFO, logger="kubed.selenium_flow.main"):
-        main_module.main(["--config-file", str(cfg)])
+        assert main_module.cli(["--config-file", str(cfg)]) == 0
     assert "secrets=1 dir, 3 from config" in caplog.text
 
 
@@ -179,7 +181,7 @@ CREDENTIALED = {
 }
 
 
-def test_the_startup_log_never_shows_a_urls_credentials(monkeypatch, caplog):
+def test_the_startup_log_never_shows_a_urls_credentials(monkeypatch, caplog, cli_logs):
     """A URL setting may carry userinfo (`GRID_URL=http://user:pass@hub:4444`),
     and the log is not a secret store. Both lines a boot writes are read:
     main's own, and the `config:` line kubed-mcp logs as the lifespan enters,
@@ -194,7 +196,7 @@ def test_the_startup_log_never_shows_a_urls_credentials(monkeypatch, caplog):
     for name, value in CREDENTIALED.items():
         monkeypatch.setenv(name, value)
     with caplog.at_level(logging.INFO):
-        main_module.main([])
+        assert main_module.cli([]) == 0
     [boot] = [r.getMessage() for r in caplog.records if r.name == "kubed.mcp.config"]
     urls = dict(re.findall(r'([\w.]+)="([^"]*)"', boot))
     assert urls == {
@@ -228,19 +230,19 @@ def test_the_boot_line_filter_is_installed_once_and_touches_nothing_else():
     assert server_module.BOOT_LINE_FILTER.filter(broken) is True
 
 
-def test_the_startup_log_says_telemetry_off_by_default(monkeypatch, caplog):
+def test_the_startup_log_says_telemetry_off_by_default(monkeypatch, caplog, cli_logs):
     monkeypatch.setattr(SeleniumMCP, "run", lambda self, **kw: None)
     with caplog.at_level(logging.INFO, logger="kubed.selenium_flow.main"):
-        main_module.main([])
+        assert main_module.cli([]) == 0
     assert "telemetry=off" in caplog.text
 
 
-def test_the_startup_log_never_shows_the_profiles_address(monkeypatch, caplog):
+def test_the_startup_log_never_shows_the_profiles_address(monkeypatch, caplog, cli_logs):
     monkeypatch.setattr(SeleniumMCP, "run", lambda self, **kw: None)
     monkeypatch.setenv("TELEMETRY_PROFILES", "http://u:hunter2@pyroscope.example.com:4040")
     monkeypatch.setenv("TELEMETRY_OTEL", "true")
     with caplog.at_level(logging.INFO, logger="kubed.selenium_flow.main"):
-        main_module.main([])
+        assert main_module.cli([]) == 0
     assert "telemetry=profiles, otel" in caplog.text
     assert "pyroscope.example.com" not in caplog.text and "hunter2" not in caplog.text
 

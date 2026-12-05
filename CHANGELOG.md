@@ -168,7 +168,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING:** The old names `FLOW_DATA_DIR`, `SESSION_STORE` and `SESSION_TTL` are ignored, and `flow:`, `session.store` and `session.ttl` in the file are refused as unknown keys (#214).
 - `DELIVERY_RESOURCES`, `DELIVERY_LISTED` and `DELIVERY_VIA` (`delivery:` in the file) set the delivery inputs' defaults (#214).
 - `Sf-Max` (or `X-MCP-Max`, `?max=`, `DELIVERY_MAX`) caps how many skills a listing shows, 100 by default, and `_meta["io.kubed/delivery"]` reports it as `max` (#237).
-- Config errors list one problem a line, each naming the setting and where it came from, such as `server.port (env PORT)`. An unknown flag is one of them and exits 1, not 2; a `config_file` key inside the file is refused as an unknown key; and a file that isn't a mapping says `must be a mapping, not a <type>` (#214).
+- Config errors list one problem a line, each naming the setting and where it came from, such as `server.port (env PORT)`; a `config_file` key inside the file is refused as an unknown key; and a file that isn't a mapping says `must be a mapping, not a <type>` (#214).
 - **BREAKING:** An object from the environment or a flag, such as `SESSION_CAPABILITIES` or `TELEMETRY_TAGS`, merges into the file's instead of replacing it (#214).
 - **BREAKING:** Environment names match exactly, in upper case: `redis_host` no longer sets `redis.host` (#214).
 - The Settings tab shows `telemetry.profiles` only as set or not set (#214).
@@ -177,9 +177,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Pyroscope profiles link each frame to its source at the image's commit (#255).
 - `TRANSPORT` also takes `sse` and `streamable-http` (#268).
 - `LOG_FORMAT` and `LOG_LEVELS` set the log line's format and a level per logger (#268).
+- `selenium-flow schema` prints the config's JSON Schema, `selenium-flow check` checks the config without starting, and `--version` prints the version (#261).
 
 ### Changed
 
+- **BREAKING:** A config error exits with code 2, not 1 (#261).
 - **BREAKING:** Workspaces are kept in Redis with `STORE_ENGINE=redis`, reached through `REDIS_HOST`, `REDIS_PORT`, `REDIS_DB`, `REDIS_USERNAME`, `REDIS_PASSWORD` and `REDIS_SSL`, and `REDIS_HOST` alone no longer turns Redis on. The retired names stop the boot naming their replacement: `STORE_ENGINE` for `WORKSPACE_STORE`, `STORE_ENGINE=redis` and those `REDIS_*` settings for `REDIS_URL`, and `STORE_PREFIX` for `REDIS_PREFIX`. Workspace keys stay `selenium-flow:workspace:…`, so a default deployment keeps its workspaces; a custom `REDIS_PREFIX` carries over only if `STORE_PREFIX` followed by `:workspace:` spells it, as `STORE_PREFIX=shop` does for `REDIS_PREFIX=shop:workspace:` (#268).
 - **BREAKING:** With no `TRANSPORT`, `selenium-flow` serves stdio; the image sets `TRANSPORT=http`, so there a config file's `transport:` no longer changes it, while `-e TRANSPORT` and `--transport` do (#268).
 - **BREAKING:** `/health`, `/started` and `/ready` answer at the root only: `/ready` reports the Grid as `components.grid`, and with `STORE_ENGINE=redis` whether Redis answers as `components.store`, stops waiting for each after 5 s and answers from a cache for 2 s, and `/health` names the Grid, the workspace store, and the store's engine and key prefix (#268).
@@ -197,6 +199,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A `subscriptions/listen` stream no longer shows as a minutes-long span, and the telemetry start line names each OTLP exporter's endpoint (#229).
 - A restart with clients connected no longer logs ERROR tracebacks; in-flight calls get `GRACEFUL_TIMEOUT` seconds (15) to finish (#216, #237).
 - Behind a gateway that prefixes its addresses, a newly started server keeps answering, health checks included, while its first clients connect (#255).
+- With fastmcp 4.2.7, a password in a resource URI's userinfo no longer reaches the read's error or the log (#261).
 
 ## [0.3.0] - 2026-09-26
 

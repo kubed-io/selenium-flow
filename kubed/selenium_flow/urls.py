@@ -20,8 +20,12 @@ from urllib.parse import urlsplit, urlunsplit
 # an XPath attribute test, and `//input[@name='q']` would come out as
 # `//name='q']`. A URL's userinfo can contain neither `[` nor `]`, and an XPath
 # has no `scheme:` before its `//`.
+#
+# The `@` may come percent-encoded: FastMCP respells a templated read's URI
+# before any middleware sees it, so `test://user:pw@host` is quoted as
+# `test://user%3Apw%40host`. No host and no name of ours has an `@` in it.
 USERINFO = re.compile(
-    r"(?P<scheme>[A-Za-z][A-Za-z0-9+.\-]*:)//(?P<userinfo>[^/@\s\[\]]*)@"
+    r"(?P<scheme>[A-Za-z][A-Za-z0-9+.\-]*:)//(?P<userinfo>[^/@\s\[\]]*)(?:@|%40)"
 )
 
 

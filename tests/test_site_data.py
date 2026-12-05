@@ -11,7 +11,6 @@ from kubed.selenium_flow.site_data import snapshot as sd
 from kubed.selenium_flow.site_data import transfer
 from kubed.selenium_flow.workspace.store import Session
 
-from .fakes import configured
 from .site_data_fakes import cookie
 
 pytestmark = pytest.mark.unit
@@ -82,36 +81,27 @@ def test_read_storage_on_a_page_with_no_storage_returns_the_empty_shape(tmp_path
     assert json.loads(out.stdout) == {"origin": "", "local": {}, "session": {}}
 
 
-def test_the_wire_loggers_never_log_at_debug(monkeypatch):
+def test_the_wire_loggers_never_log_at_debug(monkeypatch, cli_logs):
     """LOG_LEVEL=DEBUG would otherwise write every BiDi frame, cookie values
-    included. Through the real entry point."""
+    included. Through the real entry point, with nothing listening."""
     import logging
-    from types import SimpleNamespace
 
-    from kubed.selenium_flow import main as entry
+    import uvicorn
 
-    settings = configured(grid={"url": "http://grid.invalid:4444"}, logging={"level": "DEBUG"})
+    from kubed.selenium_flow import main as main_module
 
-    class Server:
-        auth_token = flows = secrets = collector = None
-        workspaces = SimpleNamespace(kind="memory")
-        plugin = SimpleNamespace(skills=())
+    async def serve(self, sockets=None):
+        pass
 
-        def __init__(self, *a, on_loaded, **kw):
-            self.settings, self.sources = settings, {}
-            on_loaded(settings)
-
-        def run(self, **kw):
-            pass
-
-    monkeypatch.setattr(entry, "create_app", Server)
+    monkeypatch.setattr(uvicorn.Server, "serve", serve)
     root = logging.getLogger()
-    monkeypatch.setattr(logging, "basicConfig", lambda level, **_: root.setLevel(level))
     names = ("selenium.webdriver.remote.websocket_connection",
              "selenium.webdriver.remote.remote_connection")
     before = root.level, [logging.getLogger(n).level for n in names]
     try:
-        entry.main([])
+        code = main_module.cli(["--grid-url", "http://grid.invalid:4444", "--transport", "http",
+                                "--log-level", "DEBUG"])
+        assert code == 0
         assert root.isEnabledFor(logging.DEBUG)
         for name in names:
             assert not logging.getLogger(name).isEnabledFor(logging.DEBUG), name
