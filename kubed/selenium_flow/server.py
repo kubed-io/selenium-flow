@@ -13,7 +13,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from kubed.mcp import Config, QuickMCP
+from kubed.mcp import Component, Config, LoadedConfig, QuickMCP
 from starlette.middleware import Middleware
 
 from . import capture as capture_module
@@ -102,6 +102,16 @@ class _BootLineWithoutUserinfo(logging.Filter):
 BOOT_LINE_FILTER = _BootLineWithoutUserinfo()
 
 
+class SeleniumQuickMCP(QuickMCP):
+    """The `QuickMCP` a `SeleniumMCP` serves through.
+
+    It carries the server as `selenium`, so the `Cli`'s `serve`, handed only the
+    `QuickMCP`, runs it.
+    """
+
+    selenium: SeleniumMCP
+
+
 class SeleniumMCP:
     """A browser-automation MCP server backed by Selenium Grid.
 
@@ -118,6 +128,8 @@ class SeleniumMCP:
         self,
         config: Mapping[str, Any] | None = None,
         *,
+        loaded: LoadedConfig | None = None,
+        components: Sequence[Component] | None = None,
         argv: Sequence[str] | None = None,
         environ: Mapping[str, str] | None = None,
         store: WorkspaceStore | None = None,
@@ -125,13 +137,20 @@ class SeleniumMCP:
         telemetry: Telemetry | None = None,
         on_loaded: Callable[[Config], None] | None = None,
     ):
-        """Load the config, then build everything from it.
+        """Build the server, from a loaded config or by loading one.
 
-        Given ``argv`` or ``environ``, kubed-mcp reads the file, the environment
-        (the process's when ``environ`` is None) and the flags. Otherwise
-        ``config`` is the whole of it and nothing else is read. ``on_loaded``
-        is handed the config before anything else is built.
+        Three ways: from ``loaded``, the config the `Cli` already loaded, with
+        the ``components`` it composed bound to this server; from ``argv`` and
+        ``environ``, where kubed-mcp reads the file, the environment (the
+        process's when ``environ`` is None) and the flags; or from ``config``
+        alone, which is the whole of it and nothing else is read. ``loaded``
+        stands alone. ``on_loaded`` is handed the config before anything else
+        is built.
         """
+        if loaded is not None and (
+            config is not None or argv is not None or environ is not None
+        ):
+            raise TypeError("loaded is the whole config: pass it alone")
 
         # These live on the server's event loop: the bus starts first, so
         # nothing is announced to a loop that is not there, and the monitor
@@ -168,22 +187,27 @@ class SeleniumMCP:
 
         # On the logger, not a handler, so every builder of a server has it.
         logging.getLogger("kubed.mcp.config").addFilter(BOOT_LINE_FILTER)
-        # A server built in code reads no environment: only `main` passes argv.
-        loading = (
-            {"config": config, "argv": list(argv or ()), "environ": environ}
-            if argv is not None or environ is not None
-            else {"config": config or {}}
-        )
+        if loaded is not None:
+            # The `Cli` loaded it and composed the components: they are bound
+            # below, once this server exists.
+            loading = {"loaded": loaded}
+        else:
+            # A server built in code reads no environment: only `main` passes argv.
+            loading = (
+                {"config": config, "argv": list(argv or ()), "environ": environ}
+                if argv is not None or environ is not None
+                else {"config": config or {}}
+            )
+            loading["sections"] = SECTIONS
+            # Handed this server before it has built what they read: each
+            # reads it only when called, at start or on a probe.
+            loading["components"] = [WorkspaceStoreComponent(self), GridComponent(self)]
         try:
             # The name is the skill's namespace too: skill://<SERVER_NAME>/<skill>.
-            self.mcp = QuickMCP(
+            self.mcp = SeleniumQuickMCP(
                 SERVER_NAME,
                 # kubed-mcp's `/health` reads the version off it, as `/info` does.
                 distribution=DISTRIBUTION,
-                sections=SECTIONS,
-                # Handed this server before it has built what they read: each
-                # reads it only when called, at start or on a probe.
-                components=[WorkspaceStoreComponent(self), GridComponent(self)],
                 **loading,
                 instructions=instructions.instructions(),
                 # kubed-mcp's delivery inputs in this server's spelling too:
@@ -196,6 +220,10 @@ class SeleniumMCP:
             # The config did not load: the message names each path and its
             # source, and never a value.
             raise ConfigError(str(exc)) from None
+        if loaded is not None:
+            for component in components or ():
+                component.bind(self)
+        self.mcp.selenium = self
         settings = self.settings = self.mcp.config
         # Where each value came from, for the Settings tab.
         self.sources = self.mcp.config_sources
@@ -215,7 +243,9 @@ class SeleniumMCP:
         # and before anything is built: the flows move the data folder, and a
         # refused config must not. The retired variables are read from the
         # environment the config was loaded from: none for one given in code.
-        if environ is not None:
+        if loaded is not None:
+            environ_read = secrets.process_environ()
+        elif environ is not None:
             environ_read = environ
         elif argv is not None:
             environ_read = secrets.process_environ()
@@ -600,6 +630,8 @@ class SeleniumMCP:
 def create_app(
     config: Mapping[str, Any] | None = None,
     *,
+    loaded: LoadedConfig | None = None,
+    components: Sequence[Component] | None = None,
     argv: Sequence[str] | None = None,
     environ: Mapping[str, str] | None = None,
     store: WorkspaceStore | None = None,
@@ -611,6 +643,8 @@ def create_app(
     `mcp` is the `QuickMCP` that serves it."""
     return SeleniumMCP(
         config,
+        loaded=loaded,
+        components=components,
         argv=argv,
         environ=environ,
         store=store,
