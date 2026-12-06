@@ -22,6 +22,7 @@ from kubed.mcp.store import StoreUnavailable
 from . import config
 from .components import GridComponent, WorkspaceStoreComponent
 from .config import SECTIONS
+from .mcp import waiting
 from .names import DISTRIBUTION
 from .server import SeleniumQuickMCP, create_app
 from .urls import without_userinfo
@@ -184,13 +185,14 @@ def cli(
 ) -> int:
     """The `selenium-flow` command: a `Cli` composed for this call, with
     components of its own. Nothing at module level here keeps them or the
-    server they are bound to, and no two calls share either."""
-    components = (WorkspaceStoreComponent(), GridComponent())
+    server they are bound to, and no two calls share either. The tasks component
+    takes no server, so it is not bound: `build` is handed only `bound`."""
+    bound = (WorkspaceStoreComponent(), GridComponent())
     return Cli(
         "selenium-flow",
-        build=lambda loaded: build(loaded, components),
+        build=lambda loaded: build(loaded, bound),
         sections=SECTIONS,
-        components=components,
+        components=(*bound, waiting.tasks_component()),
         commands={
             "serve": Command(_serve, "build", "run the server (the default)"),
             "check": Command(
