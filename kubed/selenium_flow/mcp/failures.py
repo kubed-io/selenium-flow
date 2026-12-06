@@ -171,4 +171,6 @@ def install(mcp) -> None:
     mcp.add_middleware(Explained())
     logger = logging.getLogger(FASTMCP_LOGGER)
     if not any(isinstance(f, QuietCallerMistakes) for f in logger.filters):
-        logger.addFilter(QuietCallerMistakes())
+        # kubed-mcp's mask is on this logger from import, and it clears `exc_info`,
+        # which this filter needs to tell a caller's mistake from a fault.
+        logger.filters.insert(0, QuietCallerMistakes())

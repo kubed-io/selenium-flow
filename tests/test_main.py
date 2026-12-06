@@ -180,6 +180,18 @@ def test_a_load_error_exits_naming_it_and_never_the_value(tmp_path, capsys, list
     assert listened == []
 
 
+def test_openapi_at_the_root_exits_in_one_line(tmp_path, capsys, listened, monkeypatch):
+    monkeypatch.setenv("OPENAPI", "true")
+    monkeypatch.setenv("ROUTE_PREFIX", "/")
+    # A refusal is a config error under the Cli: exit 2, one line.
+    assert main_module.cli(config(tmp_path)) == 2
+    err = capsys.readouterr().err
+    assert err.startswith("selenium-flow: server.openapi is on with no ")
+    assert err.count("\n") == 1
+    assert "Traceback" not in err
+    assert listened == []
+
+
 @pytest.mark.parametrize("raised", ["bare", "grouped"])
 def test_an_unreachable_store_exits_in_one_line_not_a_traceback(
     tmp_path, capsys, listened, monkeypatch, raised

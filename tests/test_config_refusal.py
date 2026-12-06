@@ -345,3 +345,27 @@ def test_kubed_mcps_openapi_document_is_off_unless_openapi_is_set(openapi, statu
     with TestClient(server.mcp.server.http_app()) as client:
         assert client.get("/openapi.json").status_code == status
         assert client.get("/flow/openapi.json").status_code == 200
+
+
+OPENAPI_AT_ROOT = (
+    "server.openapi is on with no server.route_prefix: kubed-mcp's /openapi.yaml and "
+    "/openapi.json would take this server's own at the root; set ROUTE_PREFIX, or OPENAPI=false"
+)
+
+
+@pytest.mark.parametrize("prefix", [None, "/", "", "//", " / "])
+def test_kubed_mcps_openapi_at_the_root_is_refused_when_the_config_loads(prefix):
+    environ = {**ENV, "OPENAPI": "true", **({} if prefix is None else {"ROUTE_PREFIX": prefix})}
+    with pytest.raises(ConfigError) as caught:
+        SeleniumMCP(argv=[], environ=environ)
+    assert str(caught.value) == OPENAPI_AT_ROOT
+
+
+def test_a_config_given_in_code_with_openapi_at_the_root_is_refused():
+    with pytest.raises(ConfigError, match="set ROUTE_PREFIX, or OPENAPI=false"):
+        SeleniumMCP({"grid": {"url": "http://grid.invalid:4444"}, "server": {"openapi": True}})
+
+
+def test_openapi_off_at_the_root_still_boots():
+    server = SeleniumMCP(argv=[], environ={**ENV, "OPENAPI": "false", "ROUTE_PREFIX": "/"})
+    assert server.prefix == ""
