@@ -84,11 +84,11 @@ log = logging.getLogger(__name__)
 class _BootLineWithoutUserinfo(logging.Filter):
     """kubed-mcp's `config:` boot line, its URLs' userinfo cut out.
 
-    kubed-mcp 0.4.0 logs every leaf not at its default in full, on
-    `kubed.mcp.config` as the lifespan enters, and only a sensitive leaf is
-    masked: `grid.url`, `server.public_base_url` or a proxy in `session.capabilities`
-    would print its `user:pass@`. Stripped here, as the Settings tab strips it,
-    until kubed-mcp masks userinfo itself; then this goes.
+    kubed-mcp logs every leaf not at its default on `kubed.mcp.config` as the
+    lifespan enters. Since 0.10.2 it masks a URL's userinfo there, but not a W3C
+    proxy's scheme-less `user:pass@host:port` in `session.capabilities`, nor
+    `socksPassword`. So this stays, and strips both as the Settings tab does; on a
+    URL kubed-mcp already masked, it cuts the `***@`.
     """
 
     def filter(self, record: logging.LogRecord) -> bool:
