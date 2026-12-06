@@ -29,9 +29,13 @@ from datetime import timedelta
 from typing import TypeVar
 
 import anyio
+from kubed.mcp import Inject, QuickMCP, StoreSettings
 from kubed.mcp.protocol import TaskConfig, TasksExtension
+from kubed.mcp.tasks import TasksComponent
+from pydantic import BaseModel
 
 from ..faults import Traceback
+from ..live.control import Controls
 from . import progress
 
 log = logging.getLogger(__name__)
@@ -46,6 +50,35 @@ MEMORY = "memory://"
 # on the write, so this sets how often an idle worker turns, and how late a task
 # scheduled for later can start. Nothing here schedules one.
 CHECK = timedelta(seconds=1)
+# The worker's poll (FastMCP's default is 50 ms) and its scheduler tick
+# (Docket's is 250 ms), in seconds. Both are the idle server's CPU (#219, #227).
+# A task still starts at once, because the worker's blocking read wakes on the
+# write.
+CHECK_INTERVAL: float = 1.0
+
+
+class MemoryTasks(TasksComponent):
+    """kubed-mcp's `TasksComponent` with Docket pinned to memory, whatever the store."""
+
+    def register(self, mcp: QuickMCP, section: BaseModel | None) -> None:
+        # kubed-mcp 0.10: `TasksComponent.register` reads the store's engine from
+        # `mcp._provided`. The canary: test_docket_stays_in_memory_under_a_redis_store.
+        provided = mcp._provided
+        store = provided[StoreSettings]
+        provided[StoreSettings] = store.model_copy(update={"engine": "memory"})
+        try:
+            super().register(mcp, section)
+        finally:
+            provided[StoreSettings] = store
+
+
+async def release_waiters(controls: Inject[Controls]) -> None:
+    """Lets every waiter go, before Docket's worker waits for them to finish."""
+    controls.stop()
+
+
+def tasks_component() -> MemoryTasks:
+    return MemoryTasks(check_interval=CHECK_INTERVAL, before_drain=[release_waiters])
 
 
 class Tasks(TasksExtension):
