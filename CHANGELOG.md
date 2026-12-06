@@ -185,7 +185,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING:** `/health`, `/started` and `/ready` answer at the root only: `/ready` reports the Grid as `components.grid`, and with `STORE_ENGINE=redis` whether Redis answers as `components.store`, stops waiting for each after 5 s and answers from a cache for 2 s, and `/health` names the Grid, the workspace store, and the store's engine and key prefix (#268).
 - The access log is quiet at the default level: uvicorn's access lines log at `DEBUG`, or with `LOG_LEVELS={"uvicorn.access": "INFO"}` (#268).
 - **BREAKING:** Under the default Via, `skills/list` lists no skills: they list as `skill://` resources, and a Skills-extension client sends `Sf-Via: extension`. Under `extension`, `prompts/list` lists the plugin's prompts (#255).
-- The server needs kubed-mcp 0.10.1 (#201, #190, #209, #214, #229, #237, #255, #268, #271).
+- The server needs kubed-mcp 0.10.2 (#201, #190, #209, #214, #229, #237, #255, #268, #271, #274).
 - An open admin page costs next to nothing while nothing changes and no longer refetches the list every minute; a change a tool makes shows at once, any other within 30 s (#226).
 - A call that names no session acts in your own session, named after your token's username (`admin` for the server token, `default` with auth off); another subject's session answers 403 (#246).
 
@@ -197,6 +197,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A `subscriptions/listen` stream no longer shows as a minutes-long span, and the telemetry start line names each OTLP exporter's endpoint (#229).
 - A restart with clients connected no longer logs ERROR tracebacks; in-flight calls get `GRACEFUL_TIMEOUT` seconds (15) to finish (#216, #237).
 - Behind a gateway that prefixes its addresses, a newly started server keeps answering, health checks included, while its first clients connect (#255).
+- With fastmcp 4.2.7, a password in a resource URI's userinfo no longer reaches the read's error or the log (#261).
 
 ## [0.3.0] - 2026-09-26
 
