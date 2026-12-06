@@ -282,6 +282,29 @@ async def test_a_credential_in_the_requested_uri_is_scrubbed_from_the_refusal(
     assert not any("hunter2" in text for _, text, _ in mcp_log), mcp_log
 
 
+async def test_a_callers_mistake_with_a_credential_is_still_one_warning_line(
+    server, mcp_log, monkeypatch
+):
+    """kubed-mcp masks userinfo in a traceback by clearing `exc_info`; this
+    module's filter must see the exception first, or a 4xx logs as an ERROR."""
+    from fastmcp import Client
+    from mcp.shared.exceptions import MCPError
+
+    def wrong(name: str) -> str:
+        raise ValueError(f"refused http://user:hunter2@grid:4444/{name}")
+
+    calling_as(monkeypatch, "reader")
+    server.mcp.resource("wrong://{name}")(wrong)
+    async with Client(server.mcp.server) as client:
+        with pytest.raises(MCPError):
+            await client.read_resource("wrong://thing")
+    reads = [(level, text) for level, text, _ in mcp_log if "Error reading resource" in text]
+    assert reads, mcp_log
+    level, text = reads[-1]
+    assert level == logging.WARNING and "Traceback" not in text, text
+    assert not any("hunter2" in t for _, t, _ in mcp_log), mcp_log
+
+
 async def test_a_resource_that_is_not_there_is_resource_not_found(server, monkeypatch):
     """R1-8: MCP's own code for a resource that does not exist is -32002; a
     read the caller got wrong in any other way is invalid params (-32602)."""
