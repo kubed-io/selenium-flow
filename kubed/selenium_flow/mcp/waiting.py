@@ -22,23 +22,17 @@ the stop would hang.
 
 from __future__ import annotations
 
-import logging
-import time
 from collections.abc import Awaitable, Callable
 from datetime import timedelta
 from typing import TypeVar
 
-import anyio
 from kubed.mcp import Inject, QuickMCP, StoreSettings
 from kubed.mcp.protocol import TaskConfig
-from kubed.mcp.tasks import TasksComponent
+from kubed.mcp.tasks import TasksComponent, heartbeat
 from pydantic import BaseModel
 
-from ..faults import Traceback
 from ..live.control import Controls
 from . import progress
-
-log = logging.getLogger(__name__)
 
 T = TypeVar("T")
 
@@ -75,20 +69,6 @@ def tasks_component() -> MemoryTasks:
     return MemoryTasks(check_interval=CHECK_INTERVAL, before_drain=[release_waiters])
 
 
-async def _beat(ctx, cap: float | None, message: Callable[[], str]) -> None:
-    started = time.monotonic()
-    last = -1.0
-    while True:
-        # Strictly rising, as the protocol requires.
-        value = max(time.monotonic() - started, last + 1e-6)
-        try:
-            await ctx.report_progress(value, cap, message())
-        except Exception as exc:  # noqa: BLE001 - a lost notification is not a failed wait
-            log.debug("progress notification not sent:\n%s", Traceback(exc))
-        last = value
-        await anyio.sleep(progress.HEARTBEAT)
-
-
 async def waited(
     ctx,
     work: Callable[[float | None], Awaitable[T]],
@@ -100,22 +80,11 @@ async def waited(
 
     ``cap`` is None in a background task (``ctx.is_background_task``), else as
     given. With no ``ctx`` - a call from outside a request - nothing is
-    reported. Cancelled, the work is cancelled with it.
+    reported. Cancelled, the work is cancelled with it. The reports are
+    kubed-mcp's `heartbeat`: one at once, then every `progress.HEARTBEAT`; a
+    failed one is logged once, by its type, and never fails the work.
     """
     background = ctx is not None and ctx.is_background_task
     limit = None if background else cap
-    failure: BaseException | None = None
-    result = None
-    async with anyio.create_task_group() as group:
-        if ctx is not None:
-            group.start_soon(_beat, ctx, limit, message)
-        try:
-            result = await work(limit)
-        except Exception as exc:  # noqa: BLE001 - re-raised below, unwrapped
-            # Raised outside the group, or the caller gets an ExceptionGroup.
-            failure = exc
-        finally:
-            group.cancel_scope.cancel()
-    if failure is not None:
-        raise failure
-    return result
+    async with heartbeat(ctx, every=progress.HEARTBEAT, message=message, total=limit):
+        return await work(limit)

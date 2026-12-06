@@ -13,17 +13,14 @@ finish between two looks are folded into the next report.
 
 from __future__ import annotations
 
-import logging
 import threading
 import time
 
 import anyio
+from kubed.mcp.tasks import heartbeat
 
-from ..faults import Traceback
-
-log = logging.getLogger(__name__)
-
-# Well inside the shortest idle window any client is known to use.
+# Well inside the shortest idle window any client is known to use; the same
+# 15 s as kubed-mcp's `heartbeat` default.
 HEARTBEAT = 15.0
 
 # How often the ticker looks for a new step.
@@ -70,23 +67,37 @@ def _duration(seconds: float) -> str:
     return f"{minutes}m{seconds:02d}s" if minutes else f"{seconds}s"
 
 
+class _Totalled:
+    """``ctx`` with the flow's total on every report.
+
+    `heartbeat` fixes ``total`` when it starts, and a flow's is known only at
+    its first step, so the total is read from ``watch`` at each report.
+    """
+
+    def __init__(self, ctx, watch: Watch):
+        self._ctx = ctx
+        self._watch = watch
+
+    async def report_progress(self, progress, total=None, message=None):
+        await self._ctx.report_progress(progress, self._watch.total or None, message)
+
+    def __getattr__(self, name):
+        return getattr(self._ctx, name)
+
+
 async def _tick(ctx, watch: Watch) -> None:
-    sent_step = -1
-    sent_at = 0.0
-    last = -1.0
-    while True:
-        now = time.monotonic()
-        if watch.number != sent_step or now - sent_at >= HEARTBEAT:
-            value, message = watch.progress(now)
-            # Strictly rising, as the protocol requires, even if two reads land
-            # on the same instant.
-            value = max(value, last + 1e-6)
-            try:
-                await ctx.report_progress(value, watch.total or None, message)
-            except Exception as exc:  # noqa: BLE001 - a lost notification is not a failed run
-                log.debug("progress notification not sent:\n%s", Traceback(exc))
-            sent_step, sent_at, last = watch.number, now, value
-        await anyio.sleep(LOOK)
+    async with heartbeat(
+        _Totalled(ctx, watch),
+        every=HEARTBEAT,
+        message=lambda: watch.progress(time.monotonic())[1],
+        progress=lambda: watch.progress(time.monotonic())[0],
+    ) as beat:
+        reported = watch.number
+        while True:
+            await anyio.sleep(LOOK)
+            if watch.number != reported:
+                reported = watch.number
+                await beat.now()
 
 
 async def reporting(ctx, work, watch: Watch):
