@@ -97,6 +97,13 @@ class _BootLineWithoutUserinfo(logging.Filter):
         return True
 
 
+# Selenium logs every BiDi frame and command body at DEBUG, and site data's
+# frames carry cookie values, which are never logged.
+WIRE_LOGGERS = (
+    "selenium.webdriver.remote.websocket_connection",
+    "selenium.webdriver.remote.remote_connection",
+)
+
 # One instance, so a second server adds nothing: `addFilter` skips a filter
 # already there.
 BOOT_LINE_FILTER = _BootLineWithoutUserinfo()
@@ -228,6 +235,12 @@ class SeleniumMCP:
                 component.bind(self)
         self.mcp.selenium = self
         settings = self.settings = self.mcp.config
+        # Held at INFO or the root's level if higher, for every builder: under the
+        # `Cli` at once, built in code when `run()` sets logging up. A logger
+        # `logging.levels` names is the operator's.
+        for name in WIRE_LOGGERS:
+            if name not in settings.logging.levels:
+                self.mcp.logs.hold(name, "INFO")
         # Where each value came from, for the Settings tab.
         self.sources = self.mcp.config_sources
         # A default source means nothing set it, a blank value included.

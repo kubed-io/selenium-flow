@@ -25,9 +25,9 @@ from kubed.selenium_flow import main as main_module
 from kubed.selenium_flow import server as server_module
 from kubed.selenium_flow.components import GridComponent, WorkspaceStoreComponent
 from kubed.selenium_flow.http import access_log
-from kubed.selenium_flow.main import WIRE_LOGGERS
 from kubed.selenium_flow.mcp import waiting
 from kubed.selenium_flow.names import DISTRIBUTION
+from kubed.selenium_flow.server import WIRE_LOGGERS
 
 from .fakes import patch_os
 from .test_config_wiring import CREDENTIALED
@@ -111,18 +111,63 @@ def test_a_config_key_the_server_does_not_know_stops_the_boot(tmp_path, capsys, 
     assert listened == []
 
 
-def test_logging_is_configured_before_the_server_is_built(tmp_path, listened, monkeypatch):
-    # By order, not by records: under pytest the root already has handlers, so
-    # basicConfig sets no level and a caplog check could not tell the two apart.
+def test_the_cli_sets_logging_up_before_the_build_holds_the_wire_loggers(tmp_path, listened, monkeypatch):
+    """By order: the `Cli`'s setup, then the server's holds, then the rest of the build."""
     seen = []
     setup = LOGS._setup  # cli_logs' wrapper
     monkeypatch.setattr(LOGS, "_setup", lambda *a, **k: seen.append(("cli",)) or setup(*a, **k))
-    monkeypatch.setattr(main_module, "configure_logging", lambda level, *_: seen.append(("logging", level)))
+    hold = LOGS.hold
+    monkeypatch.setattr(LOGS, "hold", lambda name, *a, **k: seen.append(("hold", name)) or hold(name, *a, **k))
     real = server_module.secrets.from_settings
     monkeypatch.setattr(server_module.secrets, "from_settings",
                         lambda *a, **k: seen.append(("secrets",)) or real(*a, **k))
     assert main_module.cli(config(tmp_path, "logging:\n  level: debug\n")) == 0
-    assert seen[:3] == [("cli",), ("logging", "DEBUG"), ("secrets",)]
+    mine = [e for e in seen if e[0] != "hold" or e[1] in WIRE_LOGGERS]
+    assert mine[:4] == [("cli",), *(("hold", name) for name in WIRE_LOGGERS), ("secrets",)]
+    assert not hasattr(main_module, "configure_logging")
+
+
+def test_log_level_warning_puts_the_wire_loggers_at_warning(tmp_path, listened, levels, monkeypatch):
+    """The hold is a floor, never a ceiling: a quiet root keeps them quiet."""
+    for name in WIRE_LOGGERS:
+        logging.getLogger(name).setLevel(logging.NOTSET)
+    monkeypatch.setenv("LOG_LEVEL", "WARNING")
+    monkeypatch.delenv("LOG_LEVELS", raising=False)
+    assert main_module.cli(config(tmp_path)) == 0
+    for name in WIRE_LOGGERS:
+        assert logging.getLogger(name).getEffectiveLevel() == logging.WARNING, name
+
+
+def test_a_server_built_in_code_holds_the_wire_loggers_when_it_runs(listened, levels):
+    """No `Cli`: `run()` sets logging up, and the server's holds apply then."""
+    server = server_module.SeleniumMCP({
+        "transport": "http",
+        "grid": {"url": "http://grid.invalid:4444"},
+        "logging": {"level": "DEBUG"},
+    })
+    logging.getLogger().setLevel(logging.DEBUG)
+    for name in WIRE_LOGGERS:
+        logging.getLogger(name).setLevel(logging.NOTSET)
+    server.run()
+    for name in WIRE_LOGGERS:
+        assert not logging.getLogger(name).isEnabledFor(logging.DEBUG), name
+
+
+def test_a_hold_from_an_earlier_test_does_not_reach_a_later_boot(request):
+    """A hold lasts for the process. A test that builds a server in code, then a
+    boot that names a wire logger at DEBUG: the child pins that order. The first
+    node builds its server in a module-scoped fixture, which sets up before any
+    function-scoped fixture."""
+    done = subprocess.run(
+        [
+            sys.executable, "-m", "pytest", "-p", "no:randomly", "-p", "no:cacheprovider", "-q",
+            "tests/test_routes.py::test_every_endpoint_is_mounted",
+            "tests/test_config_wiring.py::test_the_boot_line_filter_is_installed_once_and_touches_nothing_else",
+            "tests/test_main.py::test_log_levels_sets_fastmcp_and_a_wire_logger_to_the_level_it_names",
+        ],
+        cwd=request.config.rootpath, capture_output=True, text=True, timeout=120,
+    )
+    assert done.returncode == 0, (done.returncode, done.stdout[-2000:])
 
 
 def test_a_load_error_exits_naming_it_and_never_the_value(tmp_path, capsys, listened, monkeypatch):

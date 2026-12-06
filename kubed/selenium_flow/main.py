@@ -4,7 +4,7 @@ this package builds."""
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 
 from kubed.mcp import (
     Cli,
@@ -39,42 +39,6 @@ def _secrets_summary(catalogue) -> str:
     return f"{dirs} dir{'s' if dirs != 1 else ''}, {entries} from config"
 
 
-# Selenium logs every BiDi frame and command body at DEBUG, and site data's
-# frames carry cookie values, which are never logged.
-WIRE_LOGGERS = (
-    "selenium.webdriver.remote.websocket_connection",
-    "selenium.webdriver.remote.remote_connection",
-)
-
-
-def configure_logging(
-    level: str,
-    format: str = logging.BASIC_FORMAT,
-    levels: Iterable[str] = (),
-) -> None:
-    """The root handler at ``level``, writing ``format`` (`logging.format`),
-    with Selenium's wire loggers held at the higher of INFO and the root's
-    level, but for one named in ``levels`` (`logging.levels`), which kubed-mcp
-    has already set to the level named there. Under the `Cli` the root is
-    already set up, with `logging.format` and `logging.levels`, before the build
-    calls this, so `basicConfig` does nothing and the format is the `Cli`'s.
-
-    FastMCP's logger is kubed-mcp's, and left alone here: its setup takes off
-    the Rich handlers FastMCP puts there at import, has it propagate and leaves
-    its level to the root's or to `logging.levels`. FastMCP logs every tool's
-    arguments at DEBUG (scripts, typed text, upload content), on a logger
-    kubed-mcp holds at INFO, so DEBUG never opens it.
-    """
-    logging.basicConfig(level=level, format=format)
-    # The root's level, not ``level``: basicConfig does nothing when the root
-    # already has a handler.
-    floor = max(logging.INFO, logging.getLogger().getEffectiveLevel())
-    named = set(levels)
-    for name in WIRE_LOGGERS:
-        if name not in named:
-            logging.getLogger(name).setLevel(floor)
-
-
 def _telemetry_summary(telemetry: TelemetrySettings) -> str:
     """The signals on, never the address: it may carry basic-auth userinfo."""
     on = []
@@ -93,8 +57,6 @@ def _loopback(host: str) -> bool:
 def build(loaded: LoadedConfig, components: Sequence[Component]) -> QuickMCP:
     """The server built from ``loaded`` and bound to ``components``, after its
     boot line: what `serve` runs."""
-    logs = loaded.config.logging
-    configure_logging(logs.level, logs.format, logs.levels)
     try:
         server = create_app(loaded=loaded, components=components)
     except PluginError as exc:
