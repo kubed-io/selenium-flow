@@ -196,6 +196,7 @@ argument is safe; renaming, retyping or removing one is not.
 | What | Guarded by |
 |---|---|
 | The live socket mounts through FastMCP's `_additional_http_routes` | `tests/test_admin_live.py` |
+| `TasksComponent.register` reads the store's engine from `mcp._provided` | `tests/test_tasks_contract.py::test_docket_stays_in_memory_under_a_redis_store` |
 
 ### The plugin
 

@@ -386,7 +386,7 @@ class LiveSettings(Section):
         env="LIVE_GRACE",
         arg="--live-grace",
     )
-    # At least 30: two of the progress heartbeat's 15 s (`mcp/progress.py`), and
+    # At least 30: two of kubed-mcp's `heartbeat` default of 15 s, and
     # under Claude Code's two-minute move of a slow call to the background.
     await_cap: int = Field(
         90,

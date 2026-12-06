@@ -173,8 +173,8 @@ class SeleniumMCP:
                 if telemetry is not None:
                     telemetry.stop()
                 # First, every waiter is let go before anything it waits on
-                # stops. `waiting.Tasks` has already done it; again here is a
-                # no-op.
+                # stops. `waiting.release_waiters` has already done it, before
+                # Docket's worker drained; again here is a no-op.
                 controls.stop()
                 if collector is not None:
                     await collector.stop()
@@ -200,7 +200,11 @@ class SeleniumMCP:
             loading["sections"] = SECTIONS
             # Handed this server before it has built what they read: each
             # reads it only when called, at start or on a probe.
-            loading["components"] = [WorkspaceStoreComponent(self), GridComponent(self)]
+            loading["components"] = [
+                WorkspaceStoreComponent(self),
+                GridComponent(self),
+                waiting.tasks_component(),
+            ]
         try:
             # The name is the skill's namespace too: skill://<SERVER_NAME>/<skill>.
             self.mcp = SeleniumQuickMCP(
@@ -448,9 +452,9 @@ class SeleniumMCP:
         # Built above, because the routes and the workspaces hold it too; the
         # tools are handed it as `Inject[Actions]`.
         self.mcp.singleton(Actions, instance=self.actions)
-        # Docket's worker waits for its tasks when it stops, so the controls
-        # let every waiter go first.
-        self.mcp.add_extension(waiting.Tasks(first=self.controls.stop))
+        # `waiting.release_waiters` takes the controls as `Inject[Controls]`
+        # before Docket's worker drains.
+        self.mcp.singleton(Controls, instance=self.controls)
         tools.register(self.mcp, self.workspaces, self.secrets, live=settings.live)
 
         # The skill, the prompts a person picks (a failed run's hint names

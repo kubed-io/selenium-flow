@@ -23,8 +23,10 @@ from kubed.mcp.logs import LOGS
 from kubed.selenium_flow import config as config_module
 from kubed.selenium_flow import main as main_module
 from kubed.selenium_flow import server as server_module
+from kubed.selenium_flow.components import GridComponent, WorkspaceStoreComponent
 from kubed.selenium_flow.http import access_log
 from kubed.selenium_flow.main import WIRE_LOGGERS
+from kubed.selenium_flow.mcp import waiting
 from kubed.selenium_flow.names import DISTRIBUTION
 
 from .fakes import patch_os
@@ -290,6 +292,25 @@ def test_each_boot_builds_its_own_components(tmp_path, listened, monkeypatch):
     assert not {id(c) for c in mine} & {id(c) for c in theirs}
     assert all(c._bound() is first for c in mine)
     assert all(c._bound() is second for c in theirs)
+
+
+def test_cli_composes_the_tasks_component_after_the_grid(monkeypatch):
+    seen = {}
+
+    class Recorded:
+        def __init__(self, prog, **kwargs):
+            seen.update(kwargs)
+
+        def __call__(self, argv, environ):
+            return 0
+
+    monkeypatch.setattr(main_module, "Cli", Recorded)
+    assert main_module.cli([]) == 0
+    assert [type(c) for c in seen["components"]] == [
+        WorkspaceStoreComponent,
+        GridComponent,
+        waiting.MemoryTasks,
+    ]
 
 
 def test_a_long_tool_error_is_one_line_in_the_log(tmp_path, listened, fastmcp_logger):
