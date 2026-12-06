@@ -289,6 +289,27 @@ def mcp_log():
         yield lines
 
 
+# The holds before any server is built: taken at import, so no fixture's
+# server can be in it.
+_HOLDS_AT_START = dict(LOGS._holds)
+
+
+@pytest.fixture(autouse=True)
+def _held_logs():
+    """A hold lasts for the process and can't be released: the ones a server
+    built in a test records are dropped at its start and its end, so they never
+    reach another test's boot. Reset to the baseline taken at import, not to a
+    snapshot per test: a wider-scoped fixture (`route_table` builds a server per
+    module) sets up before this one's snapshot and its holds would otherwise
+    stay for the rest of the session. Outside `cli_logs`, so it also puts back
+    what that fixture's `_reset()` clears."""
+    LOGS._holds.clear()
+    LOGS._holds.update(_HOLDS_AT_START)
+    yield
+    LOGS._holds.clear()
+    LOGS._holds.update(_HOLDS_AT_START)
+
+
 @pytest.fixture
 def cli_logs(caplog, monkeypatch):
     """Boot through the `Cli` and still capture: its logging setup takes every

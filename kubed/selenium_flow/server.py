@@ -80,11 +80,11 @@ log = logging.getLogger(__name__)
 class _BootLineWithoutUserinfo(logging.Filter):
     """kubed-mcp's `config:` boot line, its URLs' userinfo cut out.
 
-    kubed-mcp 0.4.0 logs every leaf not at its default in full, on
-    `kubed.mcp.config` as the lifespan enters, and only a sensitive leaf is
-    masked: `grid.url`, `server.public_base_url` or a proxy in `session.capabilities`
-    would print its `user:pass@`. Stripped here, as the Settings tab strips it,
-    until kubed-mcp masks userinfo itself; then this goes.
+    kubed-mcp logs every leaf not at its default on `kubed.mcp.config` as the
+    lifespan enters, a sensitive leaf as `***`, and since 0.10 it masks the
+    userinfo of a URL with a scheme. A proxy's `user:pass@host` in
+    `session.capabilities` has none, so it is cut here, as the Settings tab
+    cuts it, until kubed-mcp masks that too.
     """
 
     def filter(self, record: logging.LogRecord) -> bool:
@@ -97,8 +97,15 @@ class _BootLineWithoutUserinfo(logging.Filter):
         return True
 
 
-# One instance, so a second server adds nothing: `addFilter` skips a filter
-# already there.
+# Selenium logs every BiDi frame and command body at DEBUG, and site data's
+# frames carry cookie values, which are never logged.
+WIRE_LOGGERS = (
+    "selenium.webdriver.remote.websocket_connection",
+    "selenium.webdriver.remote.remote_connection",
+)
+
+# One instance, so a second server adds nothing: `Logger.addFilter`, under
+# `Logs.filter`, skips a filter already there.
 BOOT_LINE_FILTER = _BootLineWithoutUserinfo()
 
 
@@ -183,8 +190,6 @@ class SeleniumMCP:
                 await bus.stop()
                 scrubber.close()
 
-        # On the logger, not a handler, so every builder of a server has it.
-        logging.getLogger("kubed.mcp.config").addFilter(BOOT_LINE_FILTER)
         if loaded is not None:
             # The `Cli` loaded it and composed the components: they are bound
             # below, once this server exists.
@@ -228,6 +233,15 @@ class SeleniumMCP:
                 component.bind(self)
         self.mcp.selenium = self
         settings = self.settings = self.mcp.config
+        # Held at INFO or the level the logger would otherwise have, if higher, for
+        # every builder: under the `Cli` at once, built in code when `run()` sets
+        # logging up. A logger `logging.levels` names is the operator's.
+        for name in WIRE_LOGGERS:
+            if name not in settings.logging.levels:
+                self.mcp.logs.hold(name, "INFO")
+        # On the logger, not a handler, so every builder of a server has it;
+        # kubed-mcp logs the line as the lifespan enters.
+        self.mcp.logs.filter("kubed.mcp.config", BOOT_LINE_FILTER)
         # Where each value came from, for the Settings tab.
         self.sources = self.mcp.config_sources
         # A default source means nothing set it, a blank value included.
@@ -620,7 +634,9 @@ class SeleniumMCP:
         if self.settings.transport != "stdio":
             # The access log names each request by its route template, never
             # by its path; the route spans use the same templates.
-            templates = access_log.quiet(self.mcp.server.http_app(path=self.mcp_path))
+            templates = access_log.quiet(
+                self.mcp.server.http_app(path=self.mcp_path), self.mcp.logs
+            )
             middleware = http_middleware(
                 self.telemetry, templates=templates, prefix=self.prefix
             )
