@@ -270,7 +270,7 @@ async def test_a_create_task_result_passes_untouched(server):
     """R1: a call that becomes a task returns its stub, untouched, and a pending
     hand-back is not spent on it: the stub cannot say it."""
     outer, inner = [], []
-    # The server registers the tasks extension itself (`mcp.waiting.Tasks`).
+    # The server registers the tasks component itself (`waiting.tasks_component()`).
     server.mcp.server.middleware.insert(0, Seen(outer))  # outside `Notices`
     server.mcp.add_middleware(Seen(inner))  # inside it
 

@@ -1,17 +1,30 @@
-"""Entry point: the config, loaded from file, env and args, into a running server."""
+"""Entry point: `selenium-flow` is a `kubed.mcp.Cli`, whose build is the server
+this package builds."""
 
 from __future__ import annotations
 
 import logging
-import sys
-from typing import NoReturn
+from collections.abc import Iterable, Mapping, Sequence
 
-from kubed.mcp import TelemetrySettings
+from kubed.mcp import (
+    Cli,
+    Command,
+    Component,
+    LoadedConfig,
+    QuickMCP,
+    Refused,
+    TelemetrySettings,
+)
+from kubed.mcp.cli import Invocation
 from kubed.mcp.plugins import PluginError
 from kubed.mcp.store import StoreUnavailable
 
 from . import config
-from .server import create_app
+from .components import GridComponent, WorkspaceStoreComponent
+from .config import SECTIONS
+from .mcp import waiting
+from .names import DISTRIBUTION
+from .server import SeleniumQuickMCP, create_app
 from .urls import without_userinfo
 
 log = logging.getLogger(__name__)
@@ -34,26 +47,32 @@ WIRE_LOGGERS = (
 )
 
 
-def configure_logging(level: str, format: str = logging.BASIC_FORMAT) -> None:
+def configure_logging(
+    level: str,
+    format: str = logging.BASIC_FORMAT,
+    levels: Iterable[str] = (),
+) -> None:
     """The root handler at ``level``, writing ``format`` (`logging.format`),
-    with FastMCP's and Selenium's wire loggers held at the higher of INFO and
-    the root's level. kubed-mcp's own setup then finds the handler in place and
-    keeps it, so the format is set here.
+    with Selenium's wire loggers held at the higher of INFO and the root's
+    level, but for one named in ``levels`` (`logging.levels`), which kubed-mcp
+    has already set to the level named there. Under the `Cli` the root is
+    already set up, with `logging.format` and `logging.levels`, before the build
+    calls this, so `basicConfig` does nothing and the format is the `Cli`'s.
 
-    FastMCP configures its own logger at import: Rich handlers on stderr and no
-    propagation. In a pod there is no TTY, so Rich wraps at 80 columns, and Loki
-    stores each physical line as its own entry; ``QuickMCP.run()`` drops those
-    handlers and has it propagate, on either transport. It logs every tool's
-    arguments at DEBUG (scripts, typed text, upload content), so DEBUG never
-    opens it, while WARNING still quiets it.
+    FastMCP's logger is kubed-mcp's, and left alone here: its setup takes off
+    the Rich handlers FastMCP puts there at import, has it propagate and leaves
+    its level to the root's or to `logging.levels`. FastMCP logs every tool's
+    arguments at DEBUG (scripts, typed text, upload content), on a logger
+    kubed-mcp holds at INFO, so DEBUG never opens it.
     """
     logging.basicConfig(level=level, format=format)
     # The root's level, not ``level``: basicConfig does nothing when the root
     # already has a handler.
     floor = max(logging.INFO, logging.getLogger().getEffectiveLevel())
+    named = set(levels)
     for name in WIRE_LOGGERS:
-        logging.getLogger(name).setLevel(floor)
-    logging.getLogger("fastmcp").setLevel(floor)
+        if name not in named:
+            logging.getLogger(name).setLevel(floor)
 
 
 def _telemetry_summary(telemetry: TelemetrySettings) -> str:
@@ -71,30 +90,17 @@ def _loopback(host: str) -> bool:
     return host in ("localhost", "::1", "127.0.0.1")
 
 
-def _stop(exc: Exception) -> NoReturn:
-    """Exit 1 with one line naming ``exc``, and no traceback."""
-    raise SystemExit(f"selenium-flow: {exc}") from None
-
-
-def main(argv: list[str] | None = None) -> None:
-    """Entry point for the ``selenium-flow`` console script."""
-    argv = sys.argv[1:] if argv is None else argv
-    if "-h" in argv or "--help" in argv:
-        sys.stdout.write(config.help_text())
-        raise SystemExit(0)
+def build(loaded: LoadedConfig, components: Sequence[Component]) -> QuickMCP:
+    """The server built from ``loaded`` and bound to ``components``, after its
+    boot line: what `serve` runs."""
+    logs = loaded.config.logging
+    configure_logging(logs.level, logs.format, logs.levels)
     try:
-        # Logging is configured once the config loads and before the rest is
-        # built, so the build's own lines reach the log.
-        server = create_app(
-            argv=argv,
-            on_loaded=lambda loaded: configure_logging(
-                loaded.logging.level, loaded.logging.format
-            ),
-        )
-    except (config.ConfigError, PluginError) as exc:
-        # Restarted until fixed beats started on something misread. A PluginError is
-        # a plugin/ folder kubed-mcp refuses: missing package data, a broken manifest.
-        _stop(exc)
+        server = create_app(loaded=loaded, components=components)
+    except PluginError as exc:
+        # A plugin/ folder kubed-mcp refuses: missing package data, a broken
+        # manifest. Restarted until fixed beats started on something misread.
+        raise Refused(str(exc)) from None
     settings = server.settings
     log.info(
         "config=%s grid=%s auth=%s oidc=%s workspaces=%s skill=%s flows=%s secrets=%s "
@@ -129,14 +135,71 @@ def main(argv: list[str] | None = None) -> None:
             listening.host,
             listening.port,
         )
+    return server.mcp
+
+
+def _store_unavailable(exc: BaseException) -> StoreUnavailable | None:
+    """``exc``, or the first in its exception groups depth first, if it is a
+    `StoreUnavailable`."""
+    if isinstance(exc, StoreUnavailable):
+        return exc
+    if isinstance(exc, BaseExceptionGroup):
+        for each in exc.exceptions:
+            found = _store_unavailable(each)
+            if found is not None:
+                return found
+    return None
+
+
+def _serve(inv: Invocation) -> None:
+    """Run the server `build` made, through `SeleniumMCP.run`: it mounts `/mcp`
+    under the route prefix and adds the access log's templates and the route
+    spans, which `QuickMCP.run` alone would not."""
+    if not isinstance(inv.mcp, SeleniumQuickMCP):
+        raise TypeError("serve runs the SeleniumQuickMCP build() returned")
     try:
-        server.run()
-    except StoreUnavailable as exc:
-        # kubed-mcp pings the store as the lifespan enters, which FastMCP runs
-        # before uvicorn starts, so it fails here; its message names the host
-        # and port and no credential.
-        _stop(exc)
+        inv.mcp.selenium.run()
+    except Exception as exc:
+        # kubed-mcp pings the store as the lifespan enters: on HTTP FastMCP runs
+        # it before uvicorn starts, so it comes out bare; on stdio, inside an
+        # exception group. Its message names the host and port and no credential.
+        found = _store_unavailable(exc)
+        if found is None:
+            raise
+        raise Refused(str(found)) from None
 
 
-if __name__ == "__main__":
-    main()
+def _check(inv: Invocation) -> None:
+    """Refuse what the build refuses, then print the boot line. It builds
+    nothing, so the data folder is neither read nor moved."""
+    assert inv.loaded is not None
+    problem = config.refusal(inv.loaded.config, inv.environ)
+    if problem:
+        raise config.ConfigError(problem)
+    # kubed-mcp masks a URL's userinfo, not a proxy's: cut as `serve`'s line is.
+    print(config.without_config_userinfo(inv.loaded._loaded.boot_line))
+
+
+def cli(
+    argv: Sequence[str] | None = None, environ: Mapping[str, str] | None = None
+) -> int:
+    """The `selenium-flow` command: a `Cli` composed for this call, with
+    components of its own. Nothing at module level here keeps them or the
+    server they are bound to, and no two calls share either. The tasks component
+    takes no server, so it is not bound: `build` is handed only `bound`."""
+    bound = (WorkspaceStoreComponent(), GridComponent())
+    return Cli(
+        "selenium-flow",
+        build=lambda loaded: build(loaded, bound),
+        sections=SECTIONS,
+        components=(*bound, waiting.tasks_component()),
+        commands={
+            "serve": Command(_serve, "build", "run the server (the default)"),
+            "check": Command(
+                _check,
+                "load",
+                "load and check the config, print its boot line and exit",
+            ),
+        },
+        distribution=DISTRIBUTION,
+    )(argv, environ)

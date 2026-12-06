@@ -176,3 +176,18 @@ def test_ensure_url_moves_between_routes_and_not_between_anchors(monkeypatch):  
     driver.current_url = "https://p.test/docs#section"
     assert browser.ensure_url(driver, "https://p.test/docs#other") is False
     assert went == ["https://p.test/#/dashboard/recent", "https://p.test/#/workspace?file-id=B"]
+
+
+@pytest.mark.parametrize(
+    "text,scrubbed",
+    [
+        ("http://user:pass@hub:4444/wd", "http://hub:4444/wd"),
+        # FastMCP 4.2.7 respells a templated read's URI before any middleware
+        # sees it: `test://user:hunter2@host` arrives as below.
+        ("'test://user%3Ahunter2%40host': refused", "'test://host': refused"),
+        ("https://a%40b:pw@host/x%40y", "https://host/x%40y"),
+        ("//input[@name='q']", "//input[@name='q']"),
+    ],
+)
+def test_a_urls_userinfo_is_cut_however_its_at_is_spelt(text, scrubbed):
+    assert urls.without_userinfo(text) == scrubbed
