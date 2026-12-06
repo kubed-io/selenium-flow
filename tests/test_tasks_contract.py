@@ -24,7 +24,7 @@ from datetime import timedelta
 import fastmcp
 import httpx2
 import pytest
-from docket import Worker
+from docket import Docket, Worker
 from fastmcp import Client, Context, FastMCP
 from fastmcp.client.transports import StreamableHttpTransport
 from fastmcp.server.dependencies import get_http_headers, get_http_request
@@ -32,7 +32,7 @@ from fastmcp.server.middleware import Middleware
 from fastmcp.tools.base import ToolResult
 from fastmcp.utilities.tasks import TaskConfig
 from fastmcp_tasks import TasksExtension, call_tool_task
-from fastmcp_tasks.dependencies import CurrentWorker
+from fastmcp_tasks.dependencies import CurrentDocket, CurrentWorker
 from fastmcp_tasks.models import CreateTaskResult
 from kubed.mcp import QuickMCP, StoreSettings
 
@@ -320,13 +320,14 @@ async def test_a_task_outlives_its_execution_ttl():
     mcp, _ = quick([waiting.MemoryTasks(check_interval=waiting.CHECK_INTERVAL, execution_ttl=1)])
 
     @mcp.tool(task=TASK)
-    async def slow() -> dict:
+    async def slow(docket: Docket = CurrentDocket()) -> dict:  # noqa: B008 - docket's injection
         await asyncio.sleep(2)
-        return {"done": True}
+        return {"done": True, "ttl": docket.execution_ttl.total_seconds()}
 
     async with connect(mcp.server) as client:
         result = await (await call_tool_task(client, "slow")).result()
-    assert result.structured_content == {"done": True}
+    # The 1 s reached Docket, and the 2 s task still finished.
+    assert result.structured_content == {"done": True, "ttl": 1.0}
 
 
 async def test_a_task_starts_without_waiting_for_the_poll():

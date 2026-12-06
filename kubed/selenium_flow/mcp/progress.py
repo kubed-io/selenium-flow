@@ -86,13 +86,15 @@ class _Totalled:
 
 
 async def _tick(ctx, watch: Watch) -> None:
+    # Read before the heartbeat's first report, so a step that starts while it
+    # is in flight differs from `reported` at the next look.
+    reported = watch.number
     async with heartbeat(
         _Totalled(ctx, watch),
         every=HEARTBEAT,
         message=lambda: watch.progress(time.monotonic())[1],
         progress=lambda: watch.progress(time.monotonic())[0],
     ) as beat:
-        reported = watch.number
         while True:
             await anyio.sleep(LOOK)
             if watch.number != reported:
