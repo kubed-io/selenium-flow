@@ -27,6 +27,7 @@ from .config import (
     config_file,
     describe,
     oidc_problem,
+    openapi_problem,
     recording_dir,
     recording_problem,
     retired_problem,
@@ -227,6 +228,7 @@ class SeleniumMCP:
             oidc_problem(settings)
             or recording_problem(settings)
             or store_problem(settings)
+            or openapi_problem(settings)
         )
         if problem:
             raise ConfigError(problem)

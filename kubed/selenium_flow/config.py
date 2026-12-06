@@ -824,6 +824,22 @@ def store_problem(settings: Config) -> str | None:
     return None
 
 
+def openapi_problem(settings: Config) -> str | None:
+    """Why kubed-mcp's OpenAPI routes cannot be served, or None. At the root
+    they would take /openapi.yaml and /openapi.json from this server's own
+    document, and kubed-mcp fails the start when another route holds one."""
+    if not settings.server.openapi:
+        return None
+    # The rule routes.mount reads the prefix by.
+    if str(settings.server.route_prefix or "").strip().strip("/"):
+        return None
+    return (
+        "server.openapi is on with no server.route_prefix: kubed-mcp's /openapi.yaml "
+        "and /openapi.json would take this server's own at the root; "
+        "set ROUTE_PREFIX, or OPENAPI=false"
+    )
+
+
 # Variables no item reads any more, each with what replaces it.
 RETIRED_ENV = {
     "REDIS_URL": (

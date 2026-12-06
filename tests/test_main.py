@@ -125,6 +125,16 @@ def test_a_load_error_exits_naming_it_and_never_the_value(tmp_path, listened, mo
     assert listened == []
 
 
+def test_openapi_at_the_root_exits_in_one_line(tmp_path, listened, monkeypatch):
+    monkeypatch.setenv("OPENAPI", "true")
+    monkeypatch.setenv("ROUTE_PREFIX", "/")
+    with pytest.raises(SystemExit) as caught:
+        main_module.main(config(tmp_path))
+    assert str(caught.value.code).startswith("selenium-flow: server.openapi is on with no ")
+    assert "\n" not in str(caught.value.code)
+    assert listened == []
+
+
 def test_an_unreachable_store_exits_in_one_line_not_a_traceback(tmp_path, listened, monkeypatch):
     """kubed-mcp pings the store as the lifespan enters, which FastMCP runs
     before uvicorn starts, so the failure comes out of `run()`."""
