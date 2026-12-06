@@ -233,9 +233,9 @@ class SeleniumMCP:
                 component.bind(self)
         self.mcp.selenium = self
         settings = self.settings = self.mcp.config
-        # Held at INFO or the root's level if higher, for every builder: under the
-        # `Cli` at once, built in code when `run()` sets logging up. A logger
-        # `logging.levels` names is the operator's.
+        # Held at INFO or the level the logger would otherwise have, if higher, for
+        # every builder: under the `Cli` at once, built in code when `run()` sets
+        # logging up. A logger `logging.levels` names is the operator's.
         for name in WIRE_LOGGERS:
             if name not in settings.logging.levels:
                 self.mcp.logs.hold(name, "INFO")
