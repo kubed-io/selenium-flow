@@ -544,10 +544,27 @@ def test_quiet_returns_the_filter_it_installs(tmp_path):
     from starlette.applications import Starlette
 
     app = Starlette()
-    first = access_log.quiet(app)
+    first = access_log.quiet(app, LOGS)
     on_access = [f for f in logging.getLogger("uvicorn.access").filters if f is first]
     assert isinstance(first, access_log.RouteTemplates) and on_access == [first]
-    assert access_log.quiet(app) is first
+    assert access_log.quiet(app, LOGS) is first
+
+
+def test_the_filters_are_attached_through_kubed_mcp_s_logs(tmp_path, listened, monkeypatch):
+    attached = []
+    real = LOGS.filter
+    monkeypatch.setattr(LOGS, "filter", lambda name, f: attached.append((name, f)) or real(name, f))
+    assert main_module.cli(config(tmp_path)) == 0
+    assert ("kubed.mcp.config", server_module.BOOT_LINE_FILTER) in attached
+    found = [f for name, f in attached if isinstance(f, access_log.RouteTemplates)]
+    assert {name for name, f in attached if f in found} == {"uvicorn.access", "uvicorn.error"}
+
+
+def test_the_boot_line_filter_is_on_its_logger_once_however_often_it_boots(tmp_path, listened):
+    assert main_module.cli(config(tmp_path)) == 0
+    assert main_module.cli(config(tmp_path)) == 0
+    logger = logging.getLogger("kubed.mcp.config")
+    assert logger.filters.count(server_module.BOOT_LINE_FILTER) == 1
 
 
 SESSION_PATHS = [
