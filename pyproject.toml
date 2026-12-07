@@ -117,7 +117,7 @@ Issues = "https://github.com/kubed-io/selenium-flow/issues"
 Changelog = "https://github.com/kubed-io/selenium-flow/blob/main/CHANGELOG.md"
 
 [project.scripts]
-selenium-flow = "kubed.selenium_flow.main:main"
+selenium-flow = "kubed.selenium_flow.main:cli"
 
 [tool.setuptools_scm]
 
