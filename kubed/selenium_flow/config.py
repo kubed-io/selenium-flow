@@ -10,7 +10,6 @@ Settings tab.
 
 from __future__ import annotations
 
-import argparse
 import functools
 import json
 import logging
@@ -387,7 +386,7 @@ class LiveSettings(Section):
         env="LIVE_GRACE",
         arg="--live-grace",
     )
-    # At least 30: two of the progress heartbeat's 15 s (`mcp/progress.py`), and
+    # At least 30: two of kubed-mcp's `heartbeat` default of 15 s, and
     # under Claude Code's two-minute move of a slow call to the background.
     await_cap: int = Field(
         90,
@@ -718,30 +717,6 @@ def leaves() -> list[Leaf]:
     return found
 
 
-def help_text() -> str:
-    """What `--help` prints: one line per setting, its three spellings and default.
-
-    The parser only formats. kubed-mcp parses the flags.
-    """
-    built = argparse.ArgumentParser(
-        prog="selenium-flow",
-        description="Drive a Selenium Grid browser over MCP and HTTP.",
-        allow_abbrev=False,
-    )
-    for leaf in leaves():
-        shown = "unset" if leaf.default in (None, "", [], {}) else leaf.default
-        text = (
-            f"{leaf.description} (env: {leaf.env} · config: {leaf.path}"
-            f" · default: {shown})"
-        )
-        built.add_argument(
-            leaf.flag,
-            metavar=leaf.path.rsplit(".", 1)[-1].upper(),
-            help=text.replace("%", "%%"),
-        )
-    return built.format_help()
-
-
 def value_of(settings: Config, path: str) -> Any:
     value: Any = settings
     for part in path.split("."):
@@ -749,7 +724,7 @@ def value_of(settings: Config, path: str) -> Any:
     return value
 
 
-class ConfigError(ValueError):
+class ConfigError(kubed.mcp.ConfigError):
     """A configuration this server refuses to start on.
 
     The message says what and where.
@@ -865,6 +840,19 @@ def retired_problem(environ: Mapping[str, str]) -> str | None:
     if not lines:
         return None
     return "the config did not load:\n" + "\n".join(lines)
+
+
+def refusal(settings: Config, environ: Mapping[str, str]) -> str | None:
+    """The first refusal the config earns, or None: the retired variables, then
+    the oidc, recording, store and OpenAPI rules. The one place they run, by the
+    build and by `check`."""
+    return (
+        retired_problem(environ)
+        or oidc_problem(settings)
+        or recording_problem(settings)
+        or store_problem(settings)
+        or openapi_problem(settings)
+    )
 
 
 def recording_dir(settings: Config) -> str | None:

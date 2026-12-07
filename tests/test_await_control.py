@@ -9,6 +9,7 @@ Every conversation is bounded, so a wait that never ends fails by name.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
 import re
 import threading
@@ -453,6 +454,14 @@ async def test_stopping_the_server_releases_a_waiting_task(server, named, monkey
     the lock - or a stop hangs."""
     await hold(server)
     began = entered(server, monkeypatch)
+    callers: list[str] = []
+    real_stop = server.controls.stop
+
+    def stop():
+        callers.append(inspect.stack()[1].function)
+        return real_stop()
+
+    monkeypatch.setattr(server.controls, "stop", stop)
     async with asyncio.timeout(SOON):
         held_turn = turn_held()
         held_turn.__enter__()
@@ -470,6 +479,8 @@ async def test_stopping_the_server_releases_a_waiting_task(server, named, monkey
                 held_turn.__exit__(None, None, None)
     assert stopped < 2
     assert server.browser.read == []
+    # Docket's worker drains only after `before_drain` let the waiters go.
+    assert callers[0] == "release_waiters"
 
 
 async def test_a_waiter_let_go_by_a_stop_says_so_and_reads_nothing(

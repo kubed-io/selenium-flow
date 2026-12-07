@@ -8,12 +8,12 @@ from __future__ import annotations
 
 import logging
 import os
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from kubed.mcp import Config, QuickMCP
+from kubed.mcp import Component, LoadedConfig, QuickMCP
 from starlette.middleware import Middleware
 
 from . import capture as capture_module
@@ -26,12 +26,8 @@ from .config import (
     ConfigError,
     config_file,
     describe,
-    oidc_problem,
-    openapi_problem,
     recording_dir,
-    recording_problem,
-    retired_problem,
-    store_problem,
+    refusal,
     without_config_userinfo,
 )
 from .core import pointer, tabs
@@ -101,9 +97,26 @@ class _BootLineWithoutUserinfo(logging.Filter):
         return True
 
 
-# One instance, so a second server adds nothing: `addFilter` skips a filter
-# already there.
+# Selenium logs every BiDi frame and command body at DEBUG, and site data's
+# frames carry cookie values, which are never logged.
+WIRE_LOGGERS = (
+    "selenium.webdriver.remote.websocket_connection",
+    "selenium.webdriver.remote.remote_connection",
+)
+
+# One instance, so a second server adds nothing: `Logger.addFilter`, under
+# `Logs.filter`, skips a filter already there.
 BOOT_LINE_FILTER = _BootLineWithoutUserinfo()
+
+
+class SeleniumQuickMCP(QuickMCP):
+    """The `QuickMCP` a `SeleniumMCP` serves through.
+
+    It carries the server as `selenium`, so the `Cli`'s `serve`, handed only the
+    `QuickMCP`, runs it.
+    """
+
+    selenium: SeleniumMCP
 
 
 class SeleniumMCP:
@@ -122,20 +135,27 @@ class SeleniumMCP:
         self,
         config: Mapping[str, Any] | None = None,
         *,
+        loaded: LoadedConfig | None = None,
+        components: Sequence[Component] | None = None,
         argv: Sequence[str] | None = None,
         environ: Mapping[str, str] | None = None,
         store: WorkspaceStore | None = None,
         pointers=None,
         telemetry: Telemetry | None = None,
-        on_loaded: Callable[[Config], None] | None = None,
     ):
-        """Load the config, then build everything from it.
+        """Build the server, from a loaded config or by loading one.
 
-        Given ``argv`` or ``environ``, kubed-mcp reads the file, the environment
-        (the process's when ``environ`` is None) and the flags. Otherwise
-        ``config`` is the whole of it and nothing else is read. ``on_loaded``
-        is handed the config before anything else is built.
+        Three ways: from ``loaded``, the config the `Cli` already loaded, with
+        the ``components`` it composed bound to this server; from ``argv`` and
+        ``environ``, where kubed-mcp reads the file, the environment (the
+        process's when ``environ`` is None) and the flags; or from ``config``
+        alone, which is the whole of it and nothing else is read. ``loaded``
+        stands alone.
         """
+        if loaded is not None and (
+            config is not None or argv is not None or environ is not None
+        ):
+            raise TypeError("loaded is the whole config: pass it alone")
 
         # These live on the server's event loop: the bus starts first, so
         # nothing is announced to a loop that is not there, and the monitor
@@ -160,8 +180,8 @@ class SeleniumMCP:
                 if telemetry is not None:
                     telemetry.stop()
                 # First, every waiter is let go before anything it waits on
-                # stops. `waiting.Tasks` has already done it; again here is a
-                # no-op.
+                # stops. `waiting.release_waiters` has already done it, before
+                # Docket's worker drained; again here is a no-op.
                 controls.stop()
                 if collector is not None:
                     await collector.stop()
@@ -170,30 +190,32 @@ class SeleniumMCP:
                 await bus.stop()
                 scrubber.close()
 
-        # On the logger, not a handler, so every builder of a server has it.
-        logging.getLogger("kubed.mcp.config").addFilter(BOOT_LINE_FILTER)
-        # A server built in code reads no environment: only `main` passes argv.
-        loading = (
-            {"config": config, "argv": list(argv or ()), "environ": environ}
-            if argv is not None or environ is not None
-            else {"config": config or {}}
-        )
-        if argv is not None or environ is not None:
-            retired = retired_problem(
-                environ if environ is not None else secrets.process_environ()
+        if loaded is not None:
+            # The `Cli` loaded it and composed the components: they are bound
+            # below, once this server exists.
+            loading = {"loaded": loaded}
+        else:
+            # A server built in code reads no environment unless handed argv
+            # or environ.
+            loading = (
+                {"config": config, "argv": list(argv or ()), "environ": environ}
+                if argv is not None or environ is not None
+                else {"config": config or {}}
             )
-            if retired:
-                raise ConfigError(retired)
+            loading["sections"] = SECTIONS
+            # Handed this server before it has built what they read: each
+            # reads it only when called, at start or on a probe.
+            loading["components"] = [
+                WorkspaceStoreComponent(self),
+                GridComponent(self),
+                waiting.tasks_component(),
+            ]
         try:
             # The name is the skill's namespace too: skill://<SERVER_NAME>/<skill>.
-            self.mcp = QuickMCP(
+            self.mcp = SeleniumQuickMCP(
                 SERVER_NAME,
                 # kubed-mcp's `/health` reads the version off it, as `/info` does.
                 distribution=DISTRIBUTION,
-                sections=SECTIONS,
-                # Handed this server before it has built what they read: each
-                # reads it only when called, at start or on a probe.
-                components=[WorkspaceStoreComponent(self), GridComponent(self)],
                 **loading,
                 instructions=instructions.instructions(),
                 # kubed-mcp's delivery inputs in this server's spelling too:
@@ -206,12 +228,22 @@ class SeleniumMCP:
             # The config did not load: the message names each path and its
             # source, and never a value.
             raise ConfigError(str(exc)) from None
+        if loaded is not None:
+            for component in components or ():
+                component.bind(self)
+        self.mcp.selenium = self
         settings = self.settings = self.mcp.config
+        # Held at INFO or the level the logger would otherwise have, if higher, for
+        # every builder: under the `Cli` at once, built in code when `run()` sets
+        # logging up. A logger `logging.levels` names is the operator's.
+        for name in WIRE_LOGGERS:
+            if name not in settings.logging.levels:
+                self.mcp.logs.hold(name, "INFO")
+        # On the logger, not a handler, so every builder of a server has it;
+        # kubed-mcp logs the line as the lifespan enters.
+        self.mcp.logs.filter("kubed.mcp.config", BOOT_LINE_FILTER)
         # Where each value came from, for the Settings tab.
         self.sources = self.mcp.config_sources
-        # Before anything else is built, so its own log lines are kept.
-        if on_loaded is not None:
-            on_loaded(settings)
         # A default source means nothing set it, a blank value included.
         if (
             settings.store.engine == "memory"
@@ -223,13 +255,17 @@ class SeleniumMCP:
             )
         # Checked here, where every server is built, so no config skips them,
         # and before anything is built: the flows move the data folder, and a
-        # refused config must not.
-        problem = (
-            oidc_problem(settings)
-            or recording_problem(settings)
-            or store_problem(settings)
-            or openapi_problem(settings)
-        )
+        # refused config must not. The retired variables are read from the
+        # environment the config was loaded from: none for one given in code.
+        if loaded is not None:
+            environ_read = secrets.process_environ()
+        elif environ is not None:
+            environ_read = environ
+        elif argv is not None:
+            environ_read = secrets.process_environ()
+        else:
+            environ_read = {}
+        problem = refusal(settings, environ_read)
         if problem:
             raise ConfigError(problem)
         self.grid = Grid(settings.grid.url)
@@ -430,9 +466,9 @@ class SeleniumMCP:
         # Built above, because the routes and the workspaces hold it too; the
         # tools are handed it as `Inject[Actions]`.
         self.mcp.singleton(Actions, instance=self.actions)
-        # Docket's worker waits for its tasks when it stops, so the controls
-        # let every waiter go first.
-        self.mcp.add_extension(waiting.Tasks(first=self.controls.stop))
+        # `waiting.release_waiters` takes the controls as `Inject[Controls]`
+        # before Docket's worker drains.
+        self.mcp.singleton(Controls, instance=self.controls)
         tools.register(self.mcp, self.workspaces, self.secrets, live=settings.live)
 
         # The skill, the prompts a person picks (a failed run's hint names
@@ -598,7 +634,9 @@ class SeleniumMCP:
         if self.settings.transport != "stdio":
             # The access log names each request by its route template, never
             # by its path; the route spans use the same templates.
-            templates = access_log.quiet(self.mcp.server.http_app(path=self.mcp_path))
+            templates = access_log.quiet(
+                self.mcp.server.http_app(path=self.mcp_path), self.mcp.logs
+            )
             middleware = http_middleware(
                 self.telemetry, templates=templates, prefix=self.prefix
             )
@@ -608,23 +646,25 @@ class SeleniumMCP:
 def create_app(
     config: Mapping[str, Any] | None = None,
     *,
+    loaded: LoadedConfig | None = None,
+    components: Sequence[Component] | None = None,
     argv: Sequence[str] | None = None,
     environ: Mapping[str, str] | None = None,
     store: WorkspaceStore | None = None,
     pointers=None,
     telemetry: Telemetry | None = None,
-    on_loaded: Callable[[Config], None] | None = None,
 ) -> SeleniumMCP:
     """The server for ``config``, or for what ``argv`` and ``environ`` say: its
     `mcp` is the `QuickMCP` that serves it."""
     return SeleniumMCP(
         config,
+        loaded=loaded,
+        components=components,
         argv=argv,
         environ=environ,
         store=store,
         pointers=pointers,
         telemetry=telemetry,
-        on_loaded=on_loaded,
     )
 
 

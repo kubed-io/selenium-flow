@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import logging
 import re
+from typing import TYPE_CHECKING
 
 from starlette.routing import compile_path
+
+if TYPE_CHECKING:
+    from kubed.mcp import Logs
 
 
 class RouteTemplates(logging.Filter):
@@ -75,20 +79,27 @@ class RouteTemplates(logging.Filter):
         return True
 
 
-def quiet(app) -> RouteTemplates:
+def quiet(app, logs: Logs) -> RouteTemplates:
     """Log ``app``'s route templates in uvicorn's access log and in its
     WebSocket lines (on ``uvicorn.error``), one filter however often it boots —
-    the last app booted is the one being served. Returns that filter."""
-    loggers = [logging.getLogger(n) for n in ("uvicorn.access", "uvicorn.error")]
+    the last app booted is the one being served. Returns that filter.
+
+    Attached through kubed-mcp's ``Logs``, which owns those loggers' levels
+    (``uvicorn.access`` is one of its traffic loggers)."""
+    names = ("uvicorn.access", "uvicorn.error")
     found = next(
-        (f for lg in loggers for f in lg.filters if isinstance(f, RouteTemplates)),
+        (
+            f
+            for n in names
+            for f in logging.getLogger(n).filters
+            if isinstance(f, RouteTemplates)
+        ),
         None,
     )
     if found is None:
         found = RouteTemplates(app.routes)
     else:
         found.serve(app.routes)
-    for lg in loggers:
-        if found not in lg.filters:
-            lg.addFilter(found)
+    for name in names:
+        logs.filter(name, found)
     return found

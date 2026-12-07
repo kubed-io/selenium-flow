@@ -6,24 +6,25 @@ of things about FastMCP that its documentation does not promise. Each test here
 is one of them, against a toy server, so an upgrade that changes one fails here,
 by name, rather than somewhere in await_control.
 
-The rest pin `waiting.Tasks`: the worker polls and its scheduler ticks once a
-second, a server with no worker only warns, and a task still starts at once (the
-backend wakes the worker's blocking read on a write).
+The rest pin `waiting.tasks_component()`: Docket in memory whatever the store,
+the worker's poll and tick at a second, the waiters released before the drain, a
+task that outlives `execution_ttl`, and a task that starts at once (the backend
+wakes the worker's blocking read on a write).
 
 Over real streamable HTTP (an in-process ASGI app), because headers only exist
 there and the worker's lack of a request is the point of one test.
 """
 
 import asyncio
-import logging
 import time
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import timedelta
 
+import fastmcp
 import httpx2
 import pytest
-from docket import Worker
+from docket import Docket, Worker
 from fastmcp import Client, Context, FastMCP
 from fastmcp.client.transports import StreamableHttpTransport
 from fastmcp.server.dependencies import get_http_headers, get_http_request
@@ -31,9 +32,11 @@ from fastmcp.server.middleware import Middleware
 from fastmcp.tools.base import ToolResult
 from fastmcp.utilities.tasks import TaskConfig
 from fastmcp_tasks import TasksExtension, call_tool_task
-from fastmcp_tasks.dependencies import CurrentWorker
+from fastmcp_tasks.dependencies import CurrentDocket, CurrentWorker
 from fastmcp_tasks.models import CreateTaskResult
+from kubed.mcp import QuickMCP, StoreSettings
 
+from kubed.selenium_flow.live.control import Controls
 from kubed.selenium_flow.mcp import clients, waiting
 
 pytestmark = pytest.mark.unit
@@ -235,56 +238,102 @@ async def test_cancel_cancels_the_wait():
         assert (await task.status()).status == "cancelled"
 
 
-def test_the_worker_polls_once_a_second():
-    """An idle worker turns once a second, not at FastMCP's 50 ms default."""
-    tasks = waiting.Tasks(first=lambda: None)
-    assert tasks.docket_settings.minimum_check_interval == waiting.CHECK
-    assert timedelta(seconds=1) == waiting.CHECK
+class StandIn(Controls):
+    """The controls `release_waiters` resolves: its stop opens the gate."""
+
+    def __init__(self):
+        self.gate = asyncio.Event()
+        self.stops = 0
+
+    def stop(self):
+        self.stops += 1
+        self.gate.set()
 
 
-async def test_the_scheduler_ticks_once_a_second():
-    """Docket's scheduler moves due tasks every second, not at its 250 ms default.
+def quick(components, **config) -> tuple[QuickMCP, StandIn]:
+    """A QuickMCP with `components` and a `StandIn` as its `Controls`."""
+    mcp = QuickMCP("toy", components=components, config=config)
+    stand_in = StandIn()
+    mcp.singleton(Controls, instance=stand_in)
+    return mcp, stand_in
 
-    Read through FastMCP's own `CurrentWorker()`, so this fails if the worker
-    moves or docket renames `scheduling_resolution`."""
-    mcp = FastMCP("toy")
-    mcp.add_extension(waiting.Tasks(first=lambda: None))
+
+def test_docket_stays_in_memory_under_a_redis_store(monkeypatch):
+    """The canary: `MemoryTasks.register` swaps the store's engine for the
+    length of kubed-mcp's own `register`, which reads it from `mcp._provided`."""
+    added = []
+    real = fastmcp.FastMCP.add_extension
+
+    def record(self, extension):
+        added.append(extension)
+        return real(self, extension)
+
+    monkeypatch.setattr(fastmcp.FastMCP, "add_extension", record)
+    mcp, _ = quick([waiting.tasks_component()], store={"engine": "redis"})
+    [tasks] = [e for e in added if isinstance(e, TasksExtension)]
+    assert tasks.docket_settings.url == "memory://"
+    assert tasks.docket_settings.name == f"{mcp.store_prefix}-tasks"
+    assert mcp._provided[StoreSettings].engine == "redis"  # put back after register
+
+
+async def test_the_worker_polls_and_ticks_once_a_second():
+    """An idle worker turns once a second, not at FastMCP's 50 ms default, and
+    docket's scheduler ticks every second, not at its 250 ms default."""
+    mcp, _ = quick([waiting.tasks_component()])
 
     @mcp.tool(task=TASK)
     async def tick(worker: Worker = CurrentWorker()) -> dict:  # noqa: B008 - docket's injection
-        return {"seconds": worker.scheduling_resolution.total_seconds()}
+        return {
+            "poll": worker.minimum_check_interval.total_seconds(),
+            "tick": worker.scheduling_resolution.total_seconds(),
+        }
 
-    async with connect(mcp) as client:
+    async with connect(mcp.server) as client:
         result = await (await call_tool_task(client, "tick")).result()
-    assert result.structured_content == {"seconds": waiting.CHECK.total_seconds()}
+    assert result.structured_content == {"poll": 1.0, "tick": 1.0}
+    assert waiting.CHECK_INTERVAL == 1.0
 
 
-async def test_no_worker_to_tick_is_a_warning(caplog):
-    """With no task tool FastMCP starts no worker: the server still serves, and
-    says why its scheduler keeps docket's default."""
-    mcp = FastMCP("toy")
-    mcp.add_extension(waiting.Tasks(first=lambda: None))
+async def test_before_drain_releases_a_waiting_task():
+    """No server lifespan here: only `release_waiters` can open the gate."""
+    mcp, stand_in = quick([waiting.tasks_component()])
+    started = asyncio.Event()
 
-    @mcp.tool
-    def plain() -> dict:
+    @mcp.tool(task=TASK)
+    async def waits() -> dict:
+        started.set()
+        async with asyncio.timeout(SOON):
+            await stand_in.gate.wait()
         return {}
 
-    with caplog.at_level(logging.WARNING, logger=waiting.__name__):
-        async with connect(mcp) as client:
-            await client.call_tool("plain")
-    warned = [
-        r.getMessage()
-        for r in caplog.records
-        if r.name == waiting.__name__ and r.levelno == logging.WARNING
-    ]
-    assert warned == ["docket's scheduler keeps its default tick: FastMCP started no worker"]
+    async with connect(mcp.server) as client:
+        await call_tool_task(client, "waits")
+        await started.wait()
+        began = time.monotonic()
+    assert time.monotonic() - began < 2
+    assert stand_in.stops == 1
+
+
+async def test_a_task_outlives_its_execution_ttl():
+    """`execution_ttl` is the retention of a finished record, not a limit on a
+    running task."""
+    mcp, _ = quick([waiting.MemoryTasks(check_interval=waiting.CHECK_INTERVAL, execution_ttl=1)])
+
+    @mcp.tool(task=TASK)
+    async def slow(docket: Docket = CurrentDocket()) -> dict:  # noqa: B008 - docket's injection
+        await asyncio.sleep(2)
+        return {"done": True, "ttl": docket.execution_ttl.total_seconds()}
+
+    async with connect(mcp.server) as client:
+        result = await (await call_tool_task(client, "slow")).result()
+    # The 1 s reached Docket, and the 2 s task still finished.
+    assert result.structured_content == {"done": True, "ttl": 1.0}
 
 
 async def test_a_task_starts_without_waiting_for_the_poll():
     """Fails if the backend stops waking the worker's blocking read on a write,
     so every task would wait out the poll."""
-    mcp = FastMCP("toy")
-    mcp.add_extension(waiting.Tasks(first=lambda: None))
+    mcp, _ = quick([waiting.tasks_component()])
     entered: list[float] = []
 
     @mcp.tool(task=TASK)
@@ -292,9 +341,9 @@ async def test_a_task_starts_without_waiting_for_the_poll():
         entered.append(time.monotonic())
         return {}
 
-    async with connect(mcp) as client:
+    async with connect(mcp.server) as client:
         await (await call_tool_task(client, "stamp")).result()  # warm-up
         entered.clear()
         submitted = time.monotonic()
         await (await call_tool_task(client, "stamp")).result()
-    assert entered[0] - submitted < waiting.CHECK.total_seconds() / 2
+    assert entered[0] - submitted < waiting.CHECK_INTERVAL / 2
