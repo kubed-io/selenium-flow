@@ -1,8 +1,9 @@
 """What this server starts with kubed-mcp, and what it reports on kubed-mcp's
 probes.
 
-Each component is handed the server before the server has built what it
-reads, and reads it only when called: at start, or when a probe asks.
+Each component is bound to the server and reads it only when called: at
+start, or when a probe asks. They are built before any server exists when the
+`Cli` composes them, and bound to it once it is built.
 """
 
 from __future__ import annotations
@@ -30,16 +31,24 @@ class WorkspaceStoreComponent(Component):
 
     name = "workspaces"
 
-    def __init__(self, server: SeleniumMCP) -> None:
+    def __init__(self, server: SeleniumMCP | None = None) -> None:
         self._server = server
         self._mcp: QuickMCP | None = None
+
+    def bind(self, server: SeleniumMCP) -> None:
+        self._server = server
+
+    def _bound(self) -> SeleniumMCP:
+        if self._server is None:
+            raise RuntimeError(f"{self.name} is bound to its server before serving")
+        return self._server
 
     def register(self, mcp: QuickMCP, section: BaseModel | None) -> None:
         super().register(mcp, section)
         self._mcp = mcp
 
     async def start(self, section: BaseModel | None) -> None:
-        server = self._server
+        server = self._bound()
         store = server.store
         # An injected store keeps its client: a test's fake must never be
         # swapped for a real Redis.
@@ -67,11 +76,19 @@ class GridComponent(Component):
     name = "grid"
     health_model = GridHealth
 
-    def __init__(self, server: SeleniumMCP) -> None:
+    def __init__(self, server: SeleniumMCP | None = None) -> None:
         self._server = server
 
+    def bind(self, server: SeleniumMCP) -> None:
+        self._server = server
+
+    def _bound(self) -> SeleniumMCP:
+        if self._server is None:
+            raise RuntimeError(f"{self.name} is bound to its server before serving")
+        return self._server
+
     def health(self, section: BaseModel | None) -> GridHealth:
-        server = self._server
+        server = self._bound()
         return GridHealth(
             grid=urls.public_url(server.actions.grid.url),
             workspaces=server.workspaces.kind,
@@ -79,7 +96,7 @@ class GridComponent(Component):
 
     async def ready(self, section: BaseModel | None) -> Readiness:
         # Read when called: a test swaps the Grid after the server is built.
-        grid = self._server.actions.grid
+        grid = self._bound().actions.grid
 
         def ask() -> tuple[bool, int]:
             # Briefly and once, as the telemetry gauge asks: kubed-mcp stops

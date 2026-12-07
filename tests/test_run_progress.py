@@ -115,6 +115,28 @@ async def test_one_long_step_keeps_reporting_while_it_waits(slow_server, monkeyp
     assert len(during) >= 4, seen
 
 
+async def test_a_step_that_starts_during_the_first_report_is_still_reported(monkeypatch):
+    """The ticker notes the step it has reported before it enters the
+    heartbeat, so a step that starts while the first report is in flight is
+    seen as new at the next look, not left for the next beat."""
+    monkeypatch.setattr(progress, "LOOK", 0.05)
+    watch = progress.Watch()
+    messages = []
+
+    class Ctx:
+        async def report_progress(self, value, total=None, message=None):
+            messages.append(message)
+            if len(messages) == 1:
+                watch.step({"n": 1, "summary": "x"}, 3)
+
+    async with anyio.create_task_group() as group:
+        group.start_soon(progress._tick, Ctx(), watch)
+        with anyio.fail_after(progress.LOOK * 20):
+            while not any(m.startswith("step 1/3") for m in messages):
+                await anyio.sleep(0.01)
+        group.cancel_scope.cancel()
+
+
 async def test_a_caller_that_stops_waiting_stops_the_run(slow_server):
     """Before this, cancelling the call cancelled the coroutine and not the
     thread: the flow drove the browser to the end for nobody."""
