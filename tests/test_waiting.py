@@ -90,4 +90,4 @@ async def test_a_failed_report_warns_once_by_type(caplog):
         assert await waiting.waited(Ctx(fails=True), work, cap=90, message=lambda: "w") == "done"
     warned = [r for r in caplog.records if r.levelno == logging.WARNING]
     assert len(warned) == 1 and "RuntimeError" in warned[0].getMessage()
-    assert not any("example.com" in r.getMessage() for r in caplog.records)
+    assert sum(r.getMessage().count("example.com") for r in caplog.records) == 0
