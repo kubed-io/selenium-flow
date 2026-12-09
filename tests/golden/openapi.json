@@ -7353,6 +7353,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "How long to wait for control to change before answering, as 30s, 1500ms, 2m or bare seconds, cut to 30 s; with nobody in control, 0 or a value that does not parse, it answers at once.",
+            "in": "query",
+            "name": "wait",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
