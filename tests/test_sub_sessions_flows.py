@@ -37,7 +37,7 @@ from .fakes import (
     untabbed,
 )
 from .test_admin_live import hub  # noqa: F401 - a fixture, used below
-from .test_await_control import (  # noqa: F401 - fixtures, used below
+from .test_control_read import (  # noqa: F401 - fixtures, used below
     GRID,
     OUTLINE,
     entered,

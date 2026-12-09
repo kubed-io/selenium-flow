@@ -334,6 +334,22 @@ class Controls:
         sentence = HELD if gate.state == "held" else REQUESTED
         return Controlled(sentence.format(who=said(gate.who), at=_hhmm(gate.since)))
 
+    def holder(self, key: str) -> dict:
+        """Who holds the session ``key``'s browser now, as the context's
+        ``control`` says it: ``{"holder": "agent"}``, or the person with the
+        state, who and since when. From any thread: the episode, then its
+        gate, each one dict read, as `refusal` reads the gate."""
+        episode = self._episodes.get(key)
+        gate = None if episode is None else self._gates.get(episode.grid_id)
+        if gate is None or gate.workspace != key:
+            return {"holder": "agent"}
+        return {
+            "holder": "person",
+            "state": gate.state,
+            "who": names(gate.who),
+            "since": _iso(gate.since),
+        }
+
     def controlling(self, workspace: str, who: str) -> bool:
         """Whether ``who`` holds Control of the workspace now: never while requested."""
         episode = self._episodes.get(workspace)

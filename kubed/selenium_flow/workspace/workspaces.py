@@ -191,6 +191,7 @@ CONTEXT_KEYS = (
     "in_frame",
     "window",
     "tabs",
+    "control",
     "grid_timeout",
     "version",
     "store",
@@ -654,6 +655,13 @@ class Workspaces:
             "in_frame": None,
             "window": None,
             "tabs": [],
+            # Who holds the browser now: a dict read off `Controls`, never
+            # the browser (WS-91).
+            "control": (
+                self.control.holder(key)
+                if self.control is not None
+                else {"holder": "agent"}
+            ),
             "grid_timeout": None,
             "version": None,
             "store": self.kind,

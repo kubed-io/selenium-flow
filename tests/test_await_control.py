@@ -1,3 +1,4 @@
+# ruff: noqa: F811 - the fixtures are test_control_read's, imported below
 """`await_control`: wait for the person to hand back, and hear what they did
 (spec 2026-10-27-live-control, rulings 4, 6, 8, 15-17, 29-31, R1-R6).
 
@@ -14,13 +15,11 @@ import logging
 import re
 import threading
 import time
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import contextmanager
 from dataclasses import replace
 
-import httpx2
 import pytest
 from fastmcp import Client
-from fastmcp.client.transports import StreamableHttpTransport
 from fastmcp.exceptions import ToolError
 from fastmcp.server.dependencies import get_http_request
 from fastmcp_tasks import call_tool_task
@@ -39,105 +38,34 @@ from kubed.selenium_flow.live.control import (
 from kubed.selenium_flow.mcp import clients as clients_module
 from kubed.selenium_flow.mcp import waiting
 from kubed.selenium_flow.principal import Principal
-from kubed.selenium_flow.server import SeleniumMCP
 from kubed.selenium_flow.workspace import locks
 
-from .conftest import TOKEN, calling_as
-from .fakes import held, loaded, record_of, seated, shared_of, untabbed
+from .conftest import TOKEN
+from .fakes import held, loaded, record_of, seated, shared_of
+from .test_control_read import (  # noqa: F401 - fixtures, used below
+    GRID,
+    OUTLINE,
+    SOON,
+    W1,
+    entered,
+    hand_back,
+    hold,
+    legacy,
+    named,
+    over_http,
+    server,
+    token_server,
+    web,
+)
 
 pytestmark = pytest.mark.unit
 
-GRID = "g1"
-SOON = 5
-# As the pages are heard: raw, credentials and all, oldest first.
-PAGES = [
-    {"url": "https://u:pw@idp.example/login?code=s3cret#top", "title": "Sign in"},
-    {"url": "https://u:pw@app.example/home?tab=2", "title": "Home"},
-]
 VISITED = [
     {"url": "https://idp.example/login", "title": "Sign in"},
     {"url": "https://app.example/home?tab=2", "title": "Home"},
 ]
-OUTLINE = {
-    "url": "https://app.example/home?tab=2",
-    "title": "Home",
-    "count": 1,
-    "total": 1,
-    "elements": [{"role": "button", "name": "Go", "css": "#go"}],
-}
 HISTORY = [{"origin": "https://a.test", "url": "https://a.test/", "at": 1.0}]
 HHMM = r"\d\d:\d\d"
-# The session a caller naming `w1` and no session reaches: its own, `default`.
-W1 = "w1/default"
-
-
-class Browser:
-    """What the fakes saw: the live Grid ids and every page read."""
-
-    def __init__(self):
-        self.alive = {GRID}
-        self.read: list[str] = []
-        self.opened = 0
-
-
-@pytest.fixture
-def server(monkeypatch):
-    return built(monkeypatch, {"grid": {"url": "http://grid.invalid:4444"}})
-
-
-@pytest.fixture
-def token_server(monkeypatch):
-    """`server`, behind the server token."""
-    return built(
-        monkeypatch,
-        {"grid": {"url": "http://grid.invalid:4444"}, "auth": {"token": TOKEN}},
-    )
-
-
-def built(monkeypatch, settings):
-    server = untabbed(SeleniumMCP(settings))
-    browser = Browser()
-    monkeypatch.setattr(server.grid, "is_alive", lambda sid: sid in browser.alive)
-
-    def opened(*_args, **_kwargs):
-        browser.opened += 1
-        raise AssertionError("await_control opened a browser")
-
-    monkeypatch.setattr(server.grid, "open", opened)
-    monkeypatch.setattr(
-        server.actions,
-        "outline",
-        lambda sid, **_kw: browser.read.append(sid) or dict(OUTLINE),
-    )
-
-    async def followed(*_args, **_kwargs):
-        return None
-
-    monkeypatch.setattr(server.monitor, "attach_here", followed)
-    monkeypatch.setattr(
-        server.pages, "listed", lambda _gid: ([dict(p) for p in PAGES], 0)
-    )
-    seated(server.store, "w1", session_id=GRID, history=list(HISTORY))
-    server.browser = browser
-    return server
-
-
-@pytest.fixture
-def named(monkeypatch):
-    calling_as(monkeypatch, "w1")
-
-
-def entered(server, monkeypatch) -> asyncio.Event:
-    """Set once a wait for the hand-back has begun."""
-    event = asyncio.Event()
-    wait = server.controls.wait
-
-    async def waiting(workspace, timeout):
-        event.set()
-        return await wait(workspace, timeout)
-
-    monkeypatch.setattr(server.controls, "wait", waiting)
-    return event
 
 
 def cancelled(server, monkeypatch) -> asyncio.Event:
@@ -177,19 +105,6 @@ def answered_at_once(server, monkeypatch) -> list[str]:
 
     monkeypatch.setattr(server.controls, "wait", at_once)
     return kinds
-
-
-def hand_back(tunnel):
-    tunnel.mode = "watch"
-    tunnel.on_mode()
-
-
-async def hold(server, who="alex"):
-    return await asyncio.to_thread(held, server.tunnels, W1, who, "control", GRID)
-
-
-def legacy(server):
-    return Client(server.mcp.server, mode="legacy")
 
 
 # ---- the blocking path -----------------------------------------------------
@@ -531,30 +446,6 @@ async def test_a_page_that_cannot_be_read_is_said_and_the_hand_back_spent(
 # ---- the workspace, carried to the worker ------------------------------------
 
 
-@asynccontextmanager
-async def over_http(server, url, headers=None, mode="auto"):
-    app = server.mcp.server.http_app()
-
-    def factory(headers=None, timeout=None, auth=None, **kwargs):
-        return httpx2.AsyncClient(
-            transport=httpx2.ASGITransport(app=app),
-            base_url="http://test",
-            headers=headers,
-            timeout=timeout if timeout is not None else httpx2.Timeout(30),
-            **kwargs,
-        )
-
-    transport = StreamableHttpTransport(
-        url, headers=headers or {}, httpx_client_factory=factory
-    )
-    async with (
-        asyncio.timeout(SOON),
-        app.router.lifespan_context(app),
-        Client(transport, mode=mode) as client,
-    ):
-        yield client
-
-
 async def test_the_workspace_reaches_the_worker_from_the_query(server):
     """``?workspace=`` is lost to the worker (R3): it is carried in a private
     header set at submission, overwriting one the client sent (ruling 31)."""
@@ -775,19 +666,6 @@ async def test_a_carried_principal_the_client_sent_is_ignored(server):
 
 
 # ---- the long poll -------------------------------------------------------------
-
-
-@asynccontextmanager
-async def web(server):
-    app = server.mcp.server.http_app()
-    async with (
-        asyncio.timeout(SOON),
-        app.router.lifespan_context(app),
-        httpx2.AsyncClient(
-            transport=httpx2.ASGITransport(app=app), base_url="http://test"
-        ) as client,
-    ):
-        yield client
 
 
 async def test_the_long_poll_answers_the_same_summary(server, monkeypatch):

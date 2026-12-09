@@ -40,7 +40,7 @@ from .fakes import (
     seated,
     shared_of,
 )
-from .test_await_control import over_http
+from .test_control_read import over_http
 from .test_golden import AUTH, twin  # noqa: F401 - a fixture, used below
 from .test_locks import in_thread
 from .test_recording_open import Recorder
