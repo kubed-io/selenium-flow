@@ -27,10 +27,7 @@ from .fakes import Anywhere, FakeMonitor, WorkspaceActions, record_of, seated
 
 pytestmark = pytest.mark.unit
 
-REFUSED = (
-    "a person has control of this browser since 09:41 UTC. Call await_control "
-    "(POST /browser/await-control), which returns when they hand back."
-)
+REFUSED = "a person has control of this browser since 09:41 UTC."
 CALLER = Caller("ws", "query")
 
 
@@ -262,3 +259,44 @@ def test_paste_is_never_refused():
     assert workspaces.paste("ws/default", "hello") == {"typed": 5}
     assert workspaces.actions.reached == ["paste"]
     assert [tool for _, tool in gate.asked] == ["paste"]
+
+
+# ---- over HTTP the sentence ends at the time (#281, LIVE-24) --------------------
+
+
+async def test_the_http_409_ends_at_the_time(monkeypatch):
+    import re
+
+    from .test_control_read import built, hold, web
+
+    server = built(monkeypatch, {"grid": {"url": "http://grid.invalid:4444"}})
+    await hold(server)
+    async with web(server) as client:
+        refused = await client.post(
+            "/browser/navigate",
+            json={"url": "https://example.test/"},
+            headers={"Sf-Workspace": "w1"},
+        )
+    assert refused.status_code == 409, refused.text
+    said = refused.json()["error"]
+    assert re.fullmatch(r"alex has control of this browser since \d\d:\d\d UTC\.", said)
+    assert "Read " not in refused.text and "control?wait" not in refused.text
+
+
+async def test_the_openapi_409_sends_a_caller_to_get_browser(monkeypatch):
+    from .test_control_read import built, web
+
+    server = built(monkeypatch, {"grid": {"url": "http://grid.invalid:4444"}})
+    async with web(server) as client:
+        spec = (await client.get("/openapi.json")).json()
+    said = [
+        operation["responses"]["409"]["description"]
+        for path in spec["paths"].values()
+        for operation in path.values()
+        if isinstance(operation, dict) and "409" in operation.get("responses", {})
+    ]
+    controlled = [text for text in said if "live view" in text]
+    assert controlled
+    for text in controlled:
+        assert "GET /browser" in text and "?wait=" in text, text
+        assert "await" not in text, text

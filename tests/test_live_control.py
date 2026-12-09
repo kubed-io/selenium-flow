@@ -13,14 +13,9 @@ from .fakes import Clock
 pytestmark = pytest.mark.unit
 
 T = 1_793_113_931.0  # 15:12 UTC
-HELD = (
-    "{who} has control of this browser since {at} UTC. Call await_control "
-    "(POST /browser/await-control), which returns when they hand back."
-)
-REQUESTED = (
-    "{who} asked for control of this browser at {at} UTC. Call await_control "
-    "(POST /browser/await-control), which returns when they hand back."
-)
+HELD = "{who} has control of this browser since {at} UTC."
+REQUESTED = "{who} asked for control of this browser at {at} UTC."
+ADDRESS = "workspace://current/control"
 
 
 class Behind:
@@ -124,7 +119,7 @@ async def test_leaving_while_requested_ends_the_episode(controls, passed, t1):  
     controls.ask(t1)
     controls.withdraw(t1)
     assert controls.refusal("g1", "navigate") is None
-    assert controls.notice("w1")["state"] == "handed_back"
+    assert controls.unsaid("w1").granted is None
     passed.value = True
     await asyncio.sleep(0.05)
     assert not t1.granted  # the pending grant went with it
@@ -205,7 +200,7 @@ async def test_stop_cancels_a_pending_grant_and_sets_every_event(controls, passe
     assert not t1.granted
     assert controls.refusal("g1", "navigate") is None
     assert controls.refusal("g2", "navigate") is None
-    assert controls.notice("w1") is None and controls.notice("w2") is None
+    assert controls.unsaid("w1") is None and controls.unsaid("w2") is None
 
 
 async def test_a_grant_that_fails_for_one_tunnel_still_grants_the_others(
@@ -232,10 +227,14 @@ async def test_the_refusal_says_who_and_when():
     controls.ask(admin)
     await until(lambda: admin.granted)
     refusal = controls.refusal("g1", "navigate")
-    assert str(refusal) == (
-        "a person has control of this browser since 15:12 UTC. Call "
-        "await_control (POST /browser/await-control), which returns when they hand back."
-    )
+    assert str(refusal) == "a person has control of this browser since 15:12 UTC."
+
+
+async def test_the_refusal_carries_the_session_it_refused(controls):
+    controls.ask(FakeTunnel("oidc:drk", workspace="w1/tester", grid_id="g2"))
+    refused = controls.refusal("g2", "navigate")
+    assert refused.key == "w1/tester"
+    assert controls.refusal("g1", "navigate") is None
 
 
 async def test_the_requested_refusal_says_who_and_when(controls, passed):
@@ -274,7 +273,7 @@ async def test_the_agent_reads_an_oidc_viewer_by_its_plain_name(controls, t1):
     assert str(controls.refusal("g1", "navigate")).startswith(
         "drk has control of this browser"
     )
-    assert controls.notice("w1")["who"] == ["drk"]
+    assert controls.notice("w1", ADDRESS)["who"] == ["drk"]
 
 
 def test_a_gate_is_a_frozen_snapshot():
@@ -295,42 +294,46 @@ async def test_the_gate_is_read_from_a_worker_thread(controls, t1):
 async def test_the_notice_while_requested(controls, passed):
     passed.value = False
     controls.ask(FakeTunnel("oidc:alex"))
-    assert controls.notice("w1") == {
+    assert controls.notice("w1", ADDRESS) == {
         "state": "requested",
         "who": ["alex"],
         "since": "2026-10-27T15:12:11Z",
         "hint": (
             "alex asked for control of this browser at 15:12 UTC; it is theirs "
-            "once this call ends. Call await_control, which returns when they hand back."
+            "once this call ends. Read workspace://current/control."
         ),
     }
-    assert controls.notice("w1")["state"] == "requested"  # said every time
+    assert controls.notice("w1", ADDRESS)["state"] == "requested"  # said every time
 
 
 async def test_the_notice_while_held(controls, t1):
     controls.ask(t1)
     await until(lambda: t1.granted)
-    notice = controls.notice("w1")
+    notice = controls.notice("w1", "session://tester/control")
     assert notice["state"] == "held" and notice["who"] == ["drk"]
-    assert notice["hint"] == HELD.format(who="drk", at="15:12")
+    assert notice["hint"] == (
+        "drk has control of this browser since 15:12 UTC. "
+        "Read session://tester/control."
+    )
 
 
-async def test_the_hand_back_is_said_once(controls, clock, t1):
+async def test_the_hand_back_is_taken_once_and_never_a_notice(controls, clock, t1):
     controls.ask(t1)
     clock.now = T + 180
     controls.withdraw(t1)
-    assert controls.notice("w1") == {
-        "state": "handed_back",
-        "who": ["drk"],
-        "since": "2026-10-27T15:15:11Z",
-        "hint": (
-            "control of this browser was handed back at 15:15 UTC; the page may "
-            "have changed. Call await_control for what they did, or look at the "
-            "page before carrying on."
-        ),
-    }
-    assert controls.notice("w1") is None
-    assert controls.notice("w2") is None
+    assert controls.notice("w1", ADDRESS) is None
+    back = controls.unsaid("w1")
+    assert back.who == ["oidc:drk"] and back.until == T + 180
+    assert controls.unsaid("w1") is None
+    assert controls.unsaid("w2") is None
+
+
+async def test_a_hand_back_put_back_is_taken_again(controls, t1):
+    controls.ask(t1)
+    controls.withdraw(t1)
+    back = controls.unsaid("w1")
+    controls.put_back("w1", back)
+    assert controls.unsaid("w1") is back
 
 
 async def test_a_new_episode_forgets_an_unsaid_hand_back(controls, t1, t2):
@@ -338,14 +341,14 @@ async def test_a_new_episode_forgets_an_unsaid_hand_back(controls, t1, t2):
     controls.withdraw(t1)
     controls.ask(t2)
     await until(lambda: t2.granted)
-    assert controls.notice("w1")["state"] == "held"
+    assert controls.notice("w1", ADDRESS)["state"] == "held"
     controls.withdraw(t2)
-    assert controls.notice("w1")["who"] == ["kim"]
-    assert controls.notice("w1") is None
+    assert controls.unsaid("w1").who == ["oidc:kim"]
+    assert controls.unsaid("w1") is None
 
 
 async def test_a_fresh_controls_knows_nothing(controls):
-    assert controls.notice("w1") is None
+    assert controls.notice("w1", ADDRESS) is None and controls.unsaid("w1") is None
     assert controls.refusal("g1", "navigate") is None
     assert not controls.controlling("w1", "oidc:drk")
 
@@ -362,7 +365,7 @@ async def test_waiting_returns_an_unsaid_hand_back_once(controls, t1):
     controls.withdraw(t1)
     first = await controls.wait("w1", 1)
     assert first.kind == "handed_back" and first.episode.who == ["oidc:drk"]
-    assert controls.notice("w1") is None  # said by the wait
+    assert controls.unsaid("w1") is None  # said by the wait
     assert (await controls.wait("w1", 1)).kind == "nobody"
 
 
@@ -376,7 +379,7 @@ async def test_waiting_returns_at_the_hand_back(controls, t1):
         waited = await waiter
     assert waited.kind == "handed_back" and waited.episode.state == "released"
     assert not waited.episode.ended
-    assert controls.notice("w1") is None  # the wait said it
+    assert controls.unsaid("w1") is None  # the wait said it
 
 
 async def test_waiting_answers_still_at_its_timeout(controls, t1):

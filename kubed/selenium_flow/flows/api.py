@@ -40,6 +40,7 @@ from ..core.capabilities import ENDPOINTS, LIBRARY_ARG, capability, method_for
 from ..core.coerce import as_bool
 from ..http import answer as answer_module
 from ..mcp import clients, progress, timing
+from ..mcp import control as mcp_control
 from ..mcp.tools import SecretRef, Session
 from ..names import GLOBAL_WORKSPACE, valid_name
 from ..workspace import calls as calls_module
@@ -457,6 +458,7 @@ def register(
 
         def work():
             key = workspaces.session_of(caller, session)
+            own = workspaces.own(caller, session, key)
             return run_for(
                 store,
                 actions,
@@ -464,7 +466,9 @@ def register(
                 workspace,
                 name,
                 key=key,
-                own=workspaces.own(caller, session, key),
+                own=own,
+                # Over MCP a step refused for control names where to wait.
+                refused=mcp_control.refused_step(own),
                 params=params,
                 verbose=verbose,
                 secrets_catalogue=secrets_catalogue,
@@ -603,6 +607,7 @@ def run_for(
     params=None, verbose: bool = False,
     secrets_catalogue=None,
     before_step=None, stop=None, key: str | None = None, own: str | None = None,
+    refused=None,
 ) -> dict:
     """Run a saved flow in a session's browser, and update its record.
 
@@ -610,7 +615,8 @@ def run_for(
     key it runs in (`Workspaces.session_of`), the workspace's ``default`` (the
     session no principal names, WS-82) when unset;
     ``own`` the caller's own session (`Workspaces.own`), which the run's and
-    its steps' pointers are read against.
+    its steps' pointers are read against; ``refused`` the words of a step
+    refused for control (`engine.Hooks`), the refusal's own when unset.
     The run's browser, turn, origins, scrubbing and record are that session's.
 
     Shared by the tool and the endpoint. Each step is a call like any other
@@ -726,6 +732,7 @@ def run_for(
                 in_scope=in_scope,
                 stop=stop,
                 secrets_catalogue=secrets_catalogue,
+                refused=refused,
             )
         page = calls_module.total(
             step_hints, workspace, workspace if own is None else own

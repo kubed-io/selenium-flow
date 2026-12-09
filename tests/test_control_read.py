@@ -473,7 +473,7 @@ async def test_a_wait_never_says_the_hand_back(server, named):
         await call
         # The summary is the next tool result's to say (Task 4), not the read's.
         assert not server.controls.quiet()
-        assert server.controls.notice(W1)["state"] == "handed_back"
+        assert W1 in server.controls._unsaid
 
 
 OURS = {"_next_change", "_settled", "unshared", "until", "read"}
@@ -515,7 +515,7 @@ async def test_a_cancelled_wait_changes_nothing(server, named):
         assert server.controls._gates[GRID] is gate
         assert not episode.done.is_set()
         hand_back(tunnel)
-        assert server.controls.notice(W1)["state"] == "handed_back"
+        assert W1 in server.controls._unsaid
 
 
 async def test_a_wait_holds_no_thread_and_no_turn(server, named, monkeypatch):

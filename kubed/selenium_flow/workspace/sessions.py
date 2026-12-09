@@ -95,6 +95,17 @@ def pointer(acted: str, own: str, path: str) -> str:
     return f"session://{path}" if downloads else f"workspace://{path}"
 
 
+def control_address(acted: str, own: str | None, *, wait: str | None = None) -> str:
+    """Where the session ``acted``'s control is read by a caller whose own
+    session is ``own`` (None: the caller's own): ``workspace://current/control``
+    for its own, else ``session://<name>/control``; with ``?wait=`` when
+    ``wait`` is given (LIVE-24, LIVE-26)."""
+    query = f"?wait={wait}" if wait else ""
+    if own is None or acted == own:
+        return f"workspace://current/control{query}"
+    return f"session://{split(acted)[1]}/control{query}"
+
+
 def repointed(uri, acted: str, own: str):
     """``uri``, a pointer into the caller's own session's state, made to point
     into ``acted`` instead (`pointer`); anything else as it is."""

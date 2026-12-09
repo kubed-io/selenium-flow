@@ -555,7 +555,7 @@ def test_the_socket_asks_control_of_the_registry_and_leaving_hands_back(
         time.sleep(0.01)
     assert not server.controls.controlling(W1, "admin")
     assert server.controls.refusal(GRID_ID, "navigate") is None
-    assert server.controls.notice(W1)["state"] == "handed_back"
+    assert W1 in server.controls._unsaid
 
 
 def left_line(client, monkeypatch, caplog) -> str:

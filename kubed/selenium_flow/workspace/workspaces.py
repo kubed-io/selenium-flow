@@ -1677,9 +1677,9 @@ class Workspaces:
         surface: str = "mcp",
         own: str | None = None,
     ) -> dict:
-        """`await_control`'s summary of a hand-back, or of nobody in control
-        (``episode`` None): everything but its sentence, which
-        `live.control.await_control` says.
+        """What a hand-back's notice says (`live.control.back_notice`), or
+        `await_control`'s summary of nobody in control (``episode`` None):
+        everything but its sentence.
 
         ``episode`` is plain values (`live.control.handed`): who and for how
         long, whether the browser ended under it, and the pages the person
@@ -1728,10 +1728,10 @@ class Workspaces:
                 session_id,
                 kind,
                 self.actions.outline,
-                tool="await_control",
+                tool="outline",
                 surface=surface,
             ).result
-            # Said as `await_control`, cut as the outline it is, after its scrub.
+            # Said as the outline it is, cut as one, after its scrub.
             read = cut_names(read)
         except Exception as exc:  # noqa: BLE001 - the hand-back is said regardless
             # By type: a Grid failure's text quotes the Grid's URL.

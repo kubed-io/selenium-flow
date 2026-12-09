@@ -547,14 +547,14 @@ WAIT_PARAMETER = {
 }
 
 CONTROLLED = (
-    "A person holds this workspace's browser in the live view. Call POST "
-    "/browser/await-control, then retry."
+    "A person holds this workspace's browser in the live view. Read control "
+    "from GET /browser, with ?wait=, then decide again."
 )
 # An action's 409: a person in control, or its tab gone (`faults.TabClosed`).
 ACTION_CONFLICT = (
-    "A person holds this workspace's browser in the live view (call POST "
-    "/browser/await-control, then retry), or the tab the call was to act on "
-    "closed before it could act (call again)."
+    "A person holds this workspace's browser in the live view (read control "
+    "from GET /browser, with ?wait=, then decide again), or the tab the call "
+    "was to act on closed before it could act (call again)."
 )
 NOT_FOUND = {
     "network_body": (

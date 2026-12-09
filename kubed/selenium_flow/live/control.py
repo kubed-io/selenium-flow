@@ -45,23 +45,21 @@ ANONYMOUS = ("admin", "open", "oidc")
 # `controlling` check: the person in control is never refused.
 PASTE = "paste"
 
-HELD = (
-    "{who} has control of this browser since {at} UTC. Call await_control "
-    "(POST /browser/await-control), which returns when they hand back."
-)
-REQUESTED = (
-    "{who} asked for control of this browser at {at} UTC. Call await_control "
-    "(POST /browser/await-control), which returns when they hand back."
-)
+HELD = "{who} has control of this browser since {at} UTC."
+REQUESTED = "{who} asked for control of this browser at {at} UTC."
+# What an MCP refusal adds (`mcp.control.Notices`), and how long its address
+# waits: the HTTP surface's sentence ends at the time.
+WAIT_FOR = "Read {address} for the hand-back."
+REFUSAL_WAIT = "60s"
+# The notice on a result while a person asks or holds: the call was let finish.
+NOTICE_HELD = HELD + " Read {address}."
 NOTICE_REQUESTED = (
     "{who} asked for control of this browser at {at} UTC; it is theirs once this "
-    "call ends. Call await_control, which returns when they hand back."
+    "call ends. Read {address}."
 )
-HANDED_BACK = (
-    "control of this browser was handed back at {at} UTC; the page may have "
-    "changed. Call await_control for what they did, or look at the page before "
-    "carrying on."
-)
+# After a hand-back's sentence, when the person held the browser and it is
+# still there.
+LOOK = "Look at the page before carrying on."
 
 # What `await_control` answers, its progress line, and the clauses of the
 # hand-back's sentence.
@@ -368,7 +366,10 @@ class Controls:
         if gate is None or tool == PASTE or tool in ANSWERS:
             return None
         sentence = HELD if gate.state == "held" else REQUESTED
-        return Controlled(sentence.format(who=said(gate.who), at=_hhmm(gate.since)))
+        return Controlled(
+            sentence.format(who=said(gate.who), at=_hhmm(gate.since)),
+            key=gate.workspace,
+        )
 
     def holder(self, key: str) -> dict:
         """Who holds the session ``key``'s browser now, as the context's
@@ -420,28 +421,30 @@ class Controls:
         result then has nothing to carry, and need not look up its session."""
         return not self._episodes and not self._unsaid
 
-    def notice(self, workspace: str) -> dict | None:
-        """What the agent's result says about control, or None; a hand-back once."""
-        episode = self._episodes.get(workspace)
-        if episode is not None:
-            gate = self._gates.get(episode.grid_id)
-            if gate is not None:
-                sentence = HELD if gate.state == "held" else NOTICE_REQUESTED
-                return {
-                    "state": gate.state,
-                    "who": names(gate.who),
-                    "since": _iso(gate.since),
-                    "hint": sentence.format(who=said(gate.who), at=_hhmm(gate.since)),
-                }
-        back = self._unsaid.pop(workspace, None)
-        if back is None:
+    def notice(self, key: str, address: str) -> dict | None:
+        """What the agent's result says while a person asks for or holds the
+        session ``key``'s browser, naming ``address`` to read; None otherwise.
+        Said every time, so it never spends anything: a hand-back is
+        `unsaid`'s."""
+        episode = self._episodes.get(key)
+        gate = None if episode is None else self._gates.get(episode.grid_id)
+        if gate is None:
             return None
+        sentence = NOTICE_HELD if gate.state == "held" else NOTICE_REQUESTED
         return {
-            "state": "handed_back",
-            "who": names(back.who),
-            "since": _iso(back.until),
-            "hint": HANDED_BACK.format(at=_hhmm(back.until)),
+            "state": gate.state,
+            "who": names(gate.who),
+            "since": _iso(gate.since),
+            "hint": sentence.format(
+                who=said(gate.who), at=_hhmm(gate.since), address=address
+            ),
         }
+
+    def unsaid(self, key: str) -> Episode | None:
+        """The session ``key``'s hand-back nobody has been told yet, taken:
+        the next result says it (`back_notice`), and `put_back` returns it
+        when that result is never sent."""
+        return self._unsaid.pop(key, None)
 
     def waiting(self, workspace: str) -> str:
         """The progress line of a wait for this workspace's hand-back. Reads
@@ -500,6 +503,33 @@ def handed(episode: Episode) -> dict:
         "followed": episode.followed,
         "pages": [dict(page) for page in episode.pages],
         "dropped": episode.dropped,
+    }
+
+
+# What a hand-back's notice carries of `Workspaces.handed_back`'s summary,
+# beside who, when and the sentence.
+SUMMARY_KEYS = (
+    "visited", "dropped", "page", "outline", "page_error", "tab", "opened",
+    "closed", "reopened", "site_data", "main", "main_moved",
+)
+
+
+def back_notice(episode: Episode, summary: dict) -> dict:
+    """The notice of the first MCP result after a hand-back: who and when
+    (`handed`'s), whether the browser ended, what ``summary``
+    (`Workspaces.handed_back`'s) read, and the sentence, which ends `LOOK`
+    when the person held the browser and it is still there."""
+    told = handed(episode)["control"]
+    ended = bool(summary.get("ended"))
+    hint = _message(episode, summary)
+    if episode.granted is not None and not ended:
+        hint = f"{hint} {LOOK}"
+    return {
+        "state": "handed_back",
+        **told,
+        "ended": ended,
+        **{key: summary[key] for key in SUMMARY_KEYS if key in summary},
+        "hint": hint,
     }
 
 

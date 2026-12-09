@@ -646,7 +646,6 @@ CONTROL_PAGE = SKILLS_DIR / ENTRY_SKILL / "references/CONTROL.md"
     [
         ("has control of this browser since", "HELD"),
         ("asked for control of this browser at", "REQUESTED"),
-        ("control of this browser was handed back", "HANDED_BACK"),
         ("'s control; call again.", "STILL"),
     ],
 )
