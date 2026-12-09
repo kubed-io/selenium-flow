@@ -586,3 +586,69 @@ async def test_a_prefixed_session_read_is_scrubbed_with_that_sessions_secrets(
     assert OLD not in behind and "[secret:demo/password]" in behind
     assert unlinked(behind) == unlinked(bare)
     assert json.loads(behind)["uri"] == f"sf+session://tester/network/{rid}"
+
+
+# ---- an argument takes the prefix off; a hint carries it ---------------------
+
+
+async def test_keep_file_takes_a_prefixed_address(workspace):
+    """Review Focus 2: a model copies `sf+workspace://…` from a listing into
+    `keep_file`, and the screenshot lands in Files."""
+    workspace.flows.create_file(NAMED, "s.png", b"\x89PNG", "screenshots")
+    async with over_http(workspace, PREFIX, {"workspace": NAMED}) as c:
+        kept = await c.call_tool(
+            "keep_file", {"uri": "sf+workspace://files/screenshots/s.png"}
+        )
+    assert kept.structured_content["uri"] == "workspace://files/s.png"
+    assert "s.png" in [entry["name"] for entry in workspace.flows.files(NAMED)]
+
+
+async def test_upload_file_takes_a_prefixed_download(sessioned):
+    """Review Focus 2: `upload_file(file=)` reads a prefixed download as the
+    plain one."""
+    from pathlib import Path
+
+    from .fakes import ScriptedDriver
+
+    typed = []
+
+    def reconnect(session_id):
+        driver = ScriptedDriver()
+        driver.element.send_keys = lambda path: typed.append(Path(path).read_bytes())
+        return driver
+
+    sessioned.workspaces.actions.grid.reconnect = reconnect
+    async with over_http(sessioned, PREFIX, {"workspace": NAMED}) as c:
+        uploaded = await c.call_tool("upload_file", {
+            "selector": {"css": "input"}, "file": "sf+session://downloads/g-default.pdf",
+        })
+    assert uploaded.structured_content["filename"] == "g-default.pdf"
+    assert typed == [b"PDF of g-default"]
+
+
+async def test_show_draws_a_prefixed_address(data_server):
+    async with over_http(data_server, PREFIX, {"workspace": NAMED}) as c:
+        await c.call_tool("save_flow", PROBE)
+        shown = await c.call_tool("show", {"uri": "sf+flow://flows/probe"})
+        listed = await c.call_tool("show", {"uri": "sf+flow://flows"})
+    drawn = shown.structured_content
+    assert (drawn["component"], drawn["uri"]) == ("flow", "flow://flows/probe")
+    assert drawn["data"]["name"] == "probe"
+    assert listed.structured_content["component"] == "flows"
+    assert [block.text for block in shown.content] == [
+        "Showing sf+flow://flows/probe to the person (flow)."
+    ]
+
+
+async def test_a_hint_carries_the_prefix_in_text_only(sessioned):
+    """Review Focus 5 (Decided 18): a result's text names a flow behind the
+    prefix, its `structured_content` keeps the plain address."""
+    from .fakes import ScriptedDriver
+
+    sessioned.workspaces.actions.grid.reconnect = lambda session_id: ScriptedDriver()
+    sessioned.flows.save(NAMED, "probe", {**PROBE, "sites": ["example.com"]})
+    async with over_http(sessioned, PREFIX, {"workspace": NAMED}) as c:
+        landed = await c.call_tool("navigate", {"url": "https://example.com/"})
+    text = "".join(block.text for block in landed.content)
+    assert "sf+flow://flows/probe" in text
+    assert landed.structured_content["flows_here"][0]["uri"] == "flow://flows/probe"

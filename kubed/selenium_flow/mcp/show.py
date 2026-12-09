@@ -22,7 +22,7 @@ from kubed.mcp.skills import FolderNotFound
 
 from ..core.annotations import reads
 from ..http import files
-from ..names import SERVER_NAME, retired_uri
+from ..names import SERVER_NAME, plain_uri, retired_uri
 from . import clients, timing
 from .failures import nameless
 from .scrubbed import owner
@@ -385,6 +385,9 @@ def register(
     )
     @timing.timed(workspaces, TOOL)
     async def show(uri: str) -> ToolResult:
+        # Copied from text written behind a gateway, it may carry the prefix:
+        # drawn, and answered in `structured_content`, as the plain address.
+        uri = plain_uri(uri)
         view = row_for(uri)
         component = view.component
         if _folder_of(folders, uri) is not None:

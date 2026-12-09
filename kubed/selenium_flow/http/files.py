@@ -55,7 +55,14 @@ from starlette.responses import JSONResponse
 from ..core.annotations import hints
 from ..faults import Held, NoSession, NotFound
 from ..mcp import clients, timing
-from ..names import META, RESERVED_IN_FILES, candidates, retired_uri, valid_file_name
+from ..names import (
+    META,
+    RESERVED_IN_FILES,
+    candidates,
+    plain_uri,
+    retired_uri,
+    valid_file_name,
+)
 from ..workspace import sessions
 from . import answer as answer_module
 from . import links
@@ -620,7 +627,11 @@ def read_file(
     A session the URI names is resolved for ``caller`` (the request's when
     None) as ``session://{name}/downloads`` reads it: one another subject
     holds is `faults.Held`, and one with no record `NoSession` (WS-84).
+
+    ``uri`` may carry the request's gateway prefix, as the text it was copied
+    from did (`names.plain_uri`).
     """
+    uri = plain_uri(uri)
     folder_of, leaf = parse_uri(uri)
     named = named_in(uri) if folder_of == DOWNLOADS else None
     if named:
@@ -900,6 +911,8 @@ def register(mcp, sources: FileSources) -> set[str]:
         # The caller is named last, for the reason `FileSources.read` gives.
         if store is None:
             raise ValueError(OFF)
+        # Copied from text written behind a gateway, it may carry the prefix.
+        uri = plain_uri(uri)
         folder_of, _ = parse_uri(uri)
         named = named_in(uri)
         if named and session and sessions.valid_session_name(session) != named:

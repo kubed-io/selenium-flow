@@ -209,6 +209,17 @@ MOVED: tuple[tuple[str, str | None], ...] = (
 )
 
 
+def plain_uri(uri) -> str:
+    """``uri`` without the request's gateway prefix (``sf+workspace://…`` is
+    ``workspace://…``): the address a model copied from text the server wrote
+    behind a gateway, given back as an argument. Anything else is ``uri``."""
+    # kubed-mcp's gateway imports FastMCP, which nothing at this layer may.
+    from kubed.mcp import gateway
+
+    text = str(uri or "")
+    return gateway.unprefixed(text, gateway.prefix())
+
+
 def retired_uri(uri) -> None:
     """Refuse a URI that has moved, naming its new spelling."""
     text = str(uri or "")
