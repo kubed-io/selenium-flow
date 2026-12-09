@@ -50,7 +50,7 @@ Open the one row that matches.
 | When | Read |
 |---|---|
 | Naming or sharing a workspace, a second browser or a subagent's session, a `reopened` or `main_moved` result, browser version, headless | `references/WORKSPACES.md` |
-| A call refused because a person holds the browser, a `control` field on a result | `references/CONTROL.md` |
+| A call refused because a person holds the browser, a `control` field on a result | `references/CONTROL.md`: the refusal names the address to read, `workspace://current/control?wait=60s` |
 | Reading a page, choosing a selector, `outline` entries, screenshots | `references/READING_PAGES.md` |
 | A whole task end to end; hover menus, dragging, typing, keys, iframes, tabs, dialogs, scrolling | `references/INTERACTION.md` |
 | A download, keeping a file, a link to give a person, a print, a recording, an upload | `references/FILES.md` |
@@ -86,7 +86,6 @@ Open the one row that matches.
 | `assert` | check or wait for something no element shows |
 | `save_site_data` | after a sign-in you have confirmed |
 | `network_body` | a response body, by id from `workspace://network`; pass the `session` the id came from |
-| `await_control` | a person holds your browser |
 | `show` | draw a resource for the person, in a client that shows apps |
 | `keep_file` | keep a screenshot, recording or download in Files |
 | `save_flow` | save steps under a name |

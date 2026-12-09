@@ -4,8 +4,8 @@ The Live tab shows a session's browser screen as it is now. A person watches an
 agent work there, and takes the browser over to sign in, solve a captcha or fix
 something by hand. Only a person in this tab holds a browser: no tool, route or
 flow takes control. An agent driving this page in its own browser could click
-**Control**, and `references/AGENT_AS_ADMIN.md` forbids it; an agent waits for control with
-`await_control`.
+**Control**, and `references/AGENT_AS_ADMIN.md` forbids it; an agent waits for control by
+reading `workspace://current/control?wait=60s`.
 
 ## Opening it
 
@@ -26,7 +26,7 @@ reaches the browser. A view nobody looks at closes after `live.grace` seconds
    never cut off. Until then the request waits.
 2. Click and type in the screen. Every call of the agent's that would change
    that browser is refused with a sentence naming the person and the time, and
-   the agent waits in `await_control`. Its reads still answer.
+   the refusal tells the agent where to wait for the hand-back. Its reads still answer.
 3. **Paste** (📋), in Control only, types text at the element that has focus.
    Click into the field first. It types up to 10,000 characters, a trailing
    newline dropped, and is refused while the agent is working inside a frame.
@@ -38,7 +38,7 @@ them goes back to Watch or leaves. Control has no time limit.
 
 ## What the agent is told
 
-When the person hands back, the agent's waiting `await_control` returns with
+When the person hands back, the agent's next result says so, with
 the pages the person reached, oldest first, at most 100, and whether the
 browser ended under them. The agent is told once, and decides from that what
 to do next, so a person who signed in or moved the page on need not explain.

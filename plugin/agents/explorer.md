@@ -78,9 +78,9 @@ names your session.
 A session of your own starts with no site data, so you are signed in nowhere.
 Sign in through a flow, and only when the hand-off names the sign-in.
 
-A refusal naming `await_control` means a person holds the browser. Call
-`await_control` once with the session you work in, and if they still hold it,
-stop and report.
+A refusal that names a `control` address means a person holds the browser. Read
+that address once, with its `?wait=`, and if `control` still says a person
+holds it, stop and report.
 
 When you report, end your session's browser with `end_browser(session=…)`.
 Leave a session you shared open.
@@ -124,7 +124,7 @@ something on the site, and by default you take none of them.
 - Something you were not given blocks you: a sign-in, a CAPTCHA, a value no
   flow or page supplies.
 - The next step would change the site and the hand-off does not name it.
-- A person still holds the browser after one `await_control`.
+- A person still holds the browser after one read of the address the refusal named.
 - You have 40 turns. By about the 35th, stop and write the report, so a run cut
   short still says what it found.
 

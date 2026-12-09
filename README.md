@@ -77,7 +77,7 @@ A workspace can hold more browsers: pass `session="tester"` to `open_session` an
 
 ## 👀 Watch it live, and take the wheel
 
-The admin UI shows each workspace's browser live in its Live tab. When an agent hits a captcha or a sign-in it can't do, take control. While you hold it, the agent's calls that would change the page are refused and its reads still answer. Solve it and hand back: the agent, waiting in `await_control`, learns which pages you went through.
+The admin UI shows each workspace's browser live in its Live tab. When an agent hits a captcha or a sign-in it can't do, take control. While you hold it, the agent's calls that would change the page are refused and its reads still answer. Solve it and hand back: the agent reads `control` to see when you are done, and its next result says which pages you went through.
 
 ---
 

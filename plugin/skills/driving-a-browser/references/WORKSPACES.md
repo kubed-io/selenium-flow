@@ -58,8 +58,8 @@ as a new user.
 | Subagents | a subagent shares its main agent's connection, so `workspace://…` is the main agent's session; it reads its own at `session://<name>/…`, and in Claude Code only when its `tools:` lists `ReadMcpResourceTool` and `ToolSearch`; one that shares its main agent's session never calls `end_browser` on it |
 
 A flow runs in one session: the one its `run_flow` names. A person's control
-covers one session, so `await_control` takes the `session` a refused call
-named (`references/CONTROL.md`).
+covers one session, so its `control` is read at `session://<name>/control`,
+the address a refused call named (`references/CONTROL.md`).
 
 ## What `workspace://current` says
 

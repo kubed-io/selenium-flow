@@ -82,7 +82,7 @@ wrong. Then it is one of two things:
 ```
 
 `args` are the tool's own arguments, `wait_timeout` included to bound one slow
-step. `open_session`, `end_browser`, `await_control`, `outline`,
+step. `open_session`, `end_browser`, `outline`,
 `network_body`, `run_flow`, `save_flow` and the resource tools are not steps,
 and a step names no session.
 

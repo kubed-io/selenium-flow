@@ -13,6 +13,7 @@ import json
 import re
 import threading
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import anyio
 import httpx2
@@ -712,3 +713,21 @@ async def test_a_client_sent_carried_header_names_nothing(token_server):
     assert said["session"] == "admin"
     assert "spoofed" not in result.content[0].text
     assert "sub-x" not in result.content[0].text
+
+
+def test_no_text_a_model_reads_names_await_control():
+    """`await_control` and `await-control` are gone from every file a model reads."""
+    root = Path(__file__).resolve().parent.parent
+    golden = root / "tests" / "golden"
+    files = [root / "README.md"]
+    files += [f for f in (root / "plugin").rglob("*") if f.is_file()]
+    files += [f for pattern in ("plugin-*", "tools-*", "openapi*") for f in golden.glob(pattern)]
+    named = [
+        str(f.relative_to(root))
+        for f in files
+        if re.search(r"await[_-]control", f.read_text(errors="ignore"))
+    ]
+    assert not named, named
+    from kubed.selenium_flow.mcp import instructions
+
+    assert not re.search(r"await[_-]control", json.dumps(vars(instructions), default=str))
