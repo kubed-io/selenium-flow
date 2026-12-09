@@ -37,16 +37,6 @@ from .fakes import (
     untabbed,
 )
 from .test_admin_live import hub  # noqa: F401 - a fixture, used below
-from .test_control_read import (  # noqa: F401 - fixtures, used below
-    GRID,
-    OUTLINE,
-    entered,
-    hand_back,
-    hold,
-    legacy,
-    named,
-    server,
-)
 from .test_golden import AUTH, SETTINGS, Acting, handed_to
 from .test_sub_sessions import A_SITE, B_SITE, as_, ids, two_open
 
@@ -237,35 +227,6 @@ def test_control_of_one_session_leaves_another_acting():
     workspaces.act(as_(), lambda s: {"url": B_SITE}, session="tester", tool="navigate")
 
 
-async def test_await_control_waits_for_its_own_session(server, named, monkeypatch):  # noqa: F811
-    store = server.store
-    seated(store, "w1", "tester", session_id="g2")
-    server.browser.alive.add("g2")
-    tunnel = await asyncio.to_thread(
-        held, server.tunnels, "w1/tester", "alex", "control", "g2"
-    )
-    began = entered(server, monkeypatch)
-    async with asyncio.timeout(5), legacy(server) as client:
-        # The default is nobody's: it answers at once.
-        quiet = await client.call_tool("await_control")
-        assert quiet.structured_content["handed_back"] is False
-        assert quiet.structured_content["control"] is None
-        call = asyncio.create_task(
-            client.call_tool("await_control", {"session": "tester"})
-        )
-        await began.wait()
-        await asyncio.sleep(0.05)
-        assert not call.done()
-        hand_back(tunnel)
-        result = await call
-    summary = result.structured_content
-    assert summary["handed_back"] is True
-    assert summary["control"]["who"] == ["alex"]
-    assert summary["page"]["url"] == OUTLINE["url"]
-    # The default's answer read its own page; the hand-back read the session's.
-    assert server.browser.read == [GRID, "g2"]
-
-
 def test_a_notice_names_the_session_it_is_about():
     from kubed.selenium_flow.mcp.control import Notices
 
@@ -274,9 +235,14 @@ def test_a_notice_names_the_session_it_is_about():
     from .test_sub_sessions import pinned
 
     notices = Notices(tunnels.controls, workspaces)
-    assert notices.notice_for(as_(), None) is None
-    assert notices.notice_for(as_(), "tester")["state"] == "held"
-    assert notices.notice_for(pinned("tester"), None)["state"] == "held"
+
+    def notice_for(caller, session):
+        key = notices.key_for(caller, session)
+        return tunnels.controls.notice(key, "workspace://current/control")
+
+    assert notice_for(as_(), None) is None
+    assert notice_for(as_(), "tester")["state"] == "held"
+    assert notice_for(pinned("tester"), None)["state"] == "held"
 
 
 # ---- the admin's live view, one session at a time ------------------------------

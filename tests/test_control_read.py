@@ -107,19 +107,6 @@ def named(monkeypatch):
     calling_as(monkeypatch, "w1")
 
 
-def entered(server, monkeypatch) -> asyncio.Event:
-    """Set once a wait for the hand-back has begun."""
-    event = asyncio.Event()
-    wait = server.controls.wait
-
-    async def waiting(workspace, timeout):
-        event.set()
-        return await wait(workspace, timeout)
-
-    monkeypatch.setattr(server.controls, "wait", waiting)
-    return event
-
-
 def hand_back(tunnel):
     tunnel.mode = "watch"
     tunnel.on_mode()
@@ -127,10 +114,6 @@ def hand_back(tunnel):
 
 async def hold(server, who="alex"):
     return await asyncio.to_thread(held, server.tunnels, W1, who, "control", GRID)
-
-
-def legacy(server):
-    return Client(server.mcp.server, mode="legacy")
 
 
 @asynccontextmanager
@@ -513,7 +496,7 @@ async def test_a_cancelled_wait_changes_nothing(server, named):
         # ... and the episode is the person's, as it was.
         assert server.controls._episodes[W1] is episode
         assert server.controls._gates[GRID] is gate
-        assert not episode.done.is_set()
+        assert episode.state == "held"
         hand_back(tunnel)
         assert W1 in server.controls._unsaid
 
@@ -639,3 +622,50 @@ def test_no_wait_is_no_wait():
     from kubed.selenium_flow.http import wait
 
     assert wait.seconds(None) is None
+
+
+# ---- Task 5: no tool or route waits for control (LIVE-45) -----------------------
+
+
+async def test_no_tool_or_route_waits_for_control(server, named):
+    from kubed.selenium_flow.core.capabilities import CAPABILITIES, Capability
+
+    async with asyncio.timeout(SOON), Client(server.mcp.server) as client:
+        listed = {tool.name for tool in await client.list_tools()}
+    assert listed and "await_control" not in listed
+    async with web(server) as client:
+        posted = await client.post(
+            "/browser/await-control", headers={"Sf-Workspace": "w1"}
+        )
+    assert posted.status_code in (404, 405), posted.text
+    assert "waits" not in Capability.__dataclass_fields__
+    assert not any(hasattr(row, "waits") for row in CAPABILITIES)
+
+
+async def test_a_flow_step_naming_await_control_is_an_unknown_tool(tmp_path, monkeypatch):
+    calling_as(monkeypatch, "w1")
+    server = built(
+        monkeypatch,
+        {"grid": {"url": "http://grid.invalid:4444"}, "data": {"dir": str(tmp_path)}},
+    )
+    async with asyncio.timeout(SOON), Client(server.mcp.server) as client:
+        saved = await client.call_tool(
+            "save_flow",
+            {"name": "wait", "steps": [{"tool": "await_control"}]},
+            raise_on_error=False,
+        )
+    said = saved.content[0].text
+    assert saved.is_error
+    assert "there is no tool called 'await_control'" in said
+    assert "is not a step" not in said
+
+
+def test_live_await_cap_is_refused_in_a_config_file(tmp_path):
+    from .fakes import loaded
+
+    path = tmp_path / "c.yaml"
+    path.write_text("live:\n  await_cap: 90\n")
+    with pytest.raises(ValueError, match="await_cap"):
+        loaded(["--config-file", str(path)], {})
+    with pytest.raises(ValueError, match="--live-await-cap"):
+        loaded(["--live-await-cap", "90"], {})

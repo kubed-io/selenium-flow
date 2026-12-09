@@ -608,8 +608,7 @@ async def test_every_acting_tool_takes_a_session_and_no_flow_step_does(server):
         for row in CAPABILITIES
     }
     lacking = [
-        name for name, schema in tools.items()
-        if name != "await_control" and "session" not in schema["properties"]
+        name for name, schema in tools.items() if "session" not in schema["properties"]
     ]
     assert lacking == []
     assert not [

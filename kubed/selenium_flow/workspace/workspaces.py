@@ -1672,13 +1672,12 @@ class Workspaces:
     def handed_back(
         self,
         name: str,
-        episode: dict | None,
+        episode: dict,
         *,
         surface: str = "mcp",
         own: str | None = None,
     ) -> dict:
-        """What a hand-back's notice says (`live.control.back_notice`), or
-        `await_control`'s summary of nobody in control (``episode`` None):
+        """What a hand-back's notice says (`live.control.back_notice`):
         everything but its sentence.
 
         ``episode`` is plain values (`live.control.handed`): who and for how
@@ -1696,11 +1695,11 @@ class Workspaces:
         restore report it carries names ``name`` when that is another (`act`).
         """
         summary: dict = {
-            "handed_back": episode is not None,
-            "ended": bool(episode and episode["ended"]),
-            "control": dict(episode["control"]) if episode else None,
+            "handed_back": True,
+            "ended": bool(episode["ended"]),
+            "control": dict(episode["control"]),
         }
-        if episode is not None and episode["followed"]:
+        if episode["followed"]:
             pages = episode["pages"]
             summary["visited"] = [
                 {
@@ -1720,7 +1719,7 @@ class Workspaces:
             summary["visited"] = self.scrubber.resource(name, summary["visited"])
         session_id, kind = ("", "") if summary["ended"] else self._live(name)
         if not session_id:
-            summary["ended"] = episode is not None
+            summary["ended"] = True
             return summary
         try:
             read = self._said(

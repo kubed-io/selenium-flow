@@ -15,7 +15,15 @@ from kubed.selenium_flow.workspace import store as store_module
 from kubed.selenium_flow.workspace import workspaces as workspaces_module
 from kubed.selenium_flow.workspace.store import MemoryStore, RedisStore, StoreConflict
 
-from .fakes import Anywhere, Clock, FakeRedis, RecordingActions, record_of, shared_of
+from .fakes import (
+    Anywhere,
+    Clock,
+    FakeRedis,
+    RecordingActions,
+    handed,
+    record_of,
+    shared_of,
+)
 from .test_locks import in_thread
 from .test_session_holder import FIRST, SECOND, as_, built, pinned
 
@@ -240,11 +248,12 @@ def secret_write(workspaces, actions, tmp_path):
     )
 
 
-def await_control(workspaces, actions, tmp_path):
-    return workspaces.handed_back(FIRST_KEY, None, own=FIRST_KEY)
+def hand_back(workspaces, actions, tmp_path):
+    """The summary the first result after a hand-back says (`back_notice`)."""
+    return workspaces.handed_back(FIRST_KEY, handed(), own=FIRST_KEY)
 
 
-@pytest.mark.parametrize("tool", [run_flow, secret_write, await_control])
+@pytest.mark.parametrize("tool", [run_flow, secret_write, hand_back])
 def test_the_notice_rides_every_tools_result(tool, tmp_path):
     workspaces, store, actions, _ = reaped(actions=Driving())
     workspaces.resolve(FIRST_KEY)

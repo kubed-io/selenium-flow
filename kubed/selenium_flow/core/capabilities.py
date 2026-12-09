@@ -22,11 +22,8 @@ arguments and the same answer. Each column of its row:
 * ``closed`` names the ``Actions`` method asked, with the workspace's name and
   the call's arguments, when no session is open (`Workspaces.act`);
 * ``under_control`` is ``answers`` for what changes nothing on the page while a
-  person holds the browser in the live view, ``refused`` (a 409 naming
-  `await_control`) for the rest;
-* ``waits`` marks the call that waits, served by a body of its own on both
-  surfaces, so no lock or refusal stands in front of it; its ``method`` names
-  no ``Actions`` method, and it is never a flow step.
+  person holds the browser in the live view, ``refused`` (a 409, or over MCP an
+  error naming where to wait for the hand-back) for the rest.
 
 A tool's parameters and docstring stay literal Python in ``mcp/tools.py``, where
 FastMCP reads them as its schema and description.
@@ -59,7 +56,6 @@ class Capability:
     visibility: tuple[str, ...] = ()
     closed: str | None = None
     under_control: Literal["answers", "refused"] = "refused"
-    waits: bool = False
 
 
 # ---- what each one answers -------------------------------------------------
@@ -436,102 +432,6 @@ OUTLINE_ELEMENTS = {
             "expanded": {"type": "boolean"},
         },
     },
-}
-
-
-# What `await_control` answers: the hand-back's summary, the cap's "call
-# again", or nobody in control.
-AWAIT_RESPONSE = {
-    "type": "object",
-    "properties": {
-        "handed_back": {
-            "type": "boolean",
-            "description": (
-                "True when a person handed the browser back: the rest says what "
-                "they did. False at the cap (call again) or with nobody in control."
-            ),
-        },
-        "ended": {
-            "type": "boolean",
-            "description": (
-                "True when the browser ended while a person had control: there is "
-                "no page to read; call open_session."
-            ),
-        },
-        "control": {
-            "type": ["object", "null"],
-            "description": (
-                "Who had control and for how long; at the cap, who has it and "
-                "since when. Null with nobody in control."
-            ),
-            "properties": {
-                "who": {"type": "array", "items": {"type": "string"}},
-                "since": {
-                    "type": "string",
-                    "description": "When control was theirs (UTC), or was asked for.",
-                },
-                "until": {"type": "string", "description": "When they handed back."},
-                "held_for": {
-                    "type": "integer",
-                    "description": "Seconds they held it; 0 if it was never granted.",
-                },
-                "state": {
-                    "type": "string",
-                    "enum": ["requested", "held"],
-                    "description": "At the cap only: asked for, or held.",
-                },
-            },
-            "required": ["who", "since"],
-        },
-        "page": {
-            "type": "object",
-            "description": "Where the browser is now. Absent when it ended.",
-            "properties": PAGE_STATE,
-        },
-        # When reading the page followed a popup the person opened.
-        **{key: TAB_HINTS[key] for key in ("tab", "opened", "closed")},
-        "visited": {
-            "type": "array",
-            "description": (
-                "Every page the person reached, oldest first: the last with its "
-                "whole URL, earlier ones origin, path and hash route. Absent "
-                "when the pages could not be followed."
-            ),
-            "items": {
-                "type": "object",
-                "properties": {
-                    "url": {"type": "string"},
-                    "title": {"type": "string"},
-                },
-                "required": ["url"],
-            },
-        },
-        "dropped": {
-            "type": "integer",
-            "description": "Earlier pages left out of visited, past its 100.",
-        },
-        "outline": {
-            "type": "object",
-            "description": "The current page's elements, as outline maps them.",
-            "properties": {
-                "count": {"type": "integer"},
-                "total": {"type": "integer"},
-                "elements": OUTLINE_ELEMENTS,
-            },
-        },
-        "page_error": {
-            "type": "string",
-            "description": (
-                "Present instead of page and outline when they could not be read."
-            ),
-        },
-        "site_data": SITE_DATA_HINT,
-        "reopened": REOPENED_HINT,
-        "main": MAIN_HINT,
-        "main_moved": MAIN_MOVED_HINT,
-        "message": {"type": "string", "description": "What happened, in a sentence."},
-    },
-    "required": ["handed_back", "ended", "control", "message"],
 }
 
 
@@ -1028,17 +928,6 @@ CAPABILITIES: tuple[Capability, ...] = (
         response=BODY_RESPONSE,
         visibility=("model", "app"),
         closed="network_body_closed",
-    ),
-    # A long poll over HTTP, a task or a capped blocking call over MCP.
-    Capability(
-        name="await_control",
-        method="await_control",
-        route="await-control",
-        http_method="POST",
-        annotations=reads("Wait for a person to hand back"),
-        under_control="answers",
-        waits=True,
-        response=AWAIT_RESPONSE,
     ),
     Capability(
         name="end_browser",

@@ -1567,6 +1567,24 @@ def held(tunnels, workspace, who, mode, grid_id="g1"):
     return tunnel
 
 
+def handed(**changes) -> dict:
+    """What a released episode tells `Workspaces.handed_back`
+    (`live.control.handed`): a hand-back by `alex`, its pages not followed."""
+    return {
+        "control": {
+            "who": ["alex"],
+            "since": "2026-12-09T01:40:00Z",
+            "until": "2026-12-09T01:42:00Z",
+            "held_for": 120,
+        },
+        "ended": False,
+        "followed": False,
+        "pages": [],
+        "dropped": 0,
+        **changes,
+    }
+
+
 # ---- drivers ------------------------------------------------------------------
 
 

@@ -89,10 +89,6 @@ ASSERTION = "assert"
 
 # Tools a step may not name, each with the reason the refusal gives.
 NOT_STEPS = {
-    "await_control": (
-        "A flow cannot wait for a person: a refused step stops the run, and "
-        "whoever started it calls await_control"
-    ),
     "open_session": (
         "A flow runs in the browser you already have, which is what lets one "
         "flow run on Chrome and then on Firefox without being edited"

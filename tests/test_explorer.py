@@ -30,7 +30,6 @@ IN = {
     "press_key",
     "frame",
     "dialog",
-    "await_control",
     "run_flow",
     "save_flow",
     "execute_script",

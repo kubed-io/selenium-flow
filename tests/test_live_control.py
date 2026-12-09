@@ -6,7 +6,7 @@ import asyncio
 import pytest
 
 from kubed.selenium_flow.faults import BidiUnavailable, Controlled
-from kubed.selenium_flow.live.control import Controls, Gate, Waited, said
+from kubed.selenium_flow.live.control import Controls, Gate, said
 
 from .fakes import Clock
 
@@ -157,9 +157,8 @@ async def test_the_browser_ending_releases_with_ended(controls, t1):
     assert controls.refusal("g1", "navigate") is not None
     controls.ended("g1")
     assert controls.refusal("g1", "navigate") is None
-    waited = await controls.wait("w1", 1)
-    assert waited.kind == "handed_back" and waited.episode.ended
-    assert waited.episode.state == "released" and waited.episode.done.is_set()
+    back = controls.unsaid("w1")
+    assert back.ended and back.state == "released"
 
 
 async def test_the_browser_ending_cancels_a_pending_grant(controls, passed, t1):
@@ -187,14 +186,13 @@ async def test_stop_cancels_a_pending_grant_and_sets_every_event(controls, passe
     passed.value = False
     controls.ask(t1)  # w1 waits for a call
     waiters = [
-        asyncio.create_task(controls.wait("w1", None)),
-        asyncio.create_task(controls.wait("w2", None)),
+        asyncio.create_task(controls.changed("w1")),
+        asyncio.create_task(controls.changed("w2")),
     ]
     await asyncio.sleep(0.02)
     controls.stop()
     async with asyncio.timeout(1):
-        results = await asyncio.gather(*waiters)
-    assert [w.kind for w in results] == ["handed_back", "handed_back"]
+        await asyncio.gather(*waiters)
     passed.value = True
     await asyncio.sleep(0.05)
     assert not t1.granted
@@ -351,58 +349,6 @@ async def test_a_fresh_controls_knows_nothing(controls):
     assert controls.notice("w1", ADDRESS) is None and controls.unsaid("w1") is None
     assert controls.refusal("g1", "navigate") is None
     assert not controls.controlling("w1", "oidc:drk")
-
-
-# ---- waiting -------------------------------------------------------------------
-
-
-async def test_waiting_with_nobody_in_control_returns_at_once(controls):
-    assert await controls.wait("w1", 1) == Waited("nobody", None)
-
-
-async def test_waiting_returns_an_unsaid_hand_back_once(controls, t1):
-    controls.ask(t1)
-    controls.withdraw(t1)
-    first = await controls.wait("w1", 1)
-    assert first.kind == "handed_back" and first.episode.who == ["oidc:drk"]
-    assert controls.unsaid("w1") is None  # said by the wait
-    assert (await controls.wait("w1", 1)).kind == "nobody"
-
-
-async def test_waiting_returns_at_the_hand_back(controls, t1):
-    controls.ask(t1)
-    waiter = asyncio.create_task(controls.wait("w1", None))
-    await asyncio.sleep(0.02)
-    assert not waiter.done()
-    controls.withdraw(t1)
-    async with asyncio.timeout(1):
-        waited = await waiter
-    assert waited.kind == "handed_back" and waited.episode.state == "released"
-    assert not waited.episode.ended
-    assert controls.unsaid("w1") is None  # the wait said it
-
-
-async def test_waiting_answers_still_at_its_timeout(controls, t1):
-    controls.ask(t1)
-    waited = await controls.wait("w1", 0.05)
-    assert waited.kind == "still" and waited.episode.state == "held"
-    assert controls.refusal("g1", "navigate") is not None
-
-
-async def test_a_cancelled_wait_leaves_the_episode_holding(controls, t1):  # Review Focus 5
-    controls.ask(t1)
-    waiter = asyncio.create_task(controls.wait("w1", None))
-    await asyncio.sleep(0.02)
-    waiter.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await waiter
-    assert controls.refusal("g1", "navigate") is not None
-    assert controls.controlling("w1", "oidc:drk")
-    again = asyncio.create_task(controls.wait("w1", None))
-    await asyncio.sleep(0.02)
-    controls.withdraw(t1)
-    async with asyncio.timeout(1):
-        assert (await again).kind == "handed_back"
 
 
 async def test_a_release_during_the_grant_tells_no_further_viewer(controls, passed):

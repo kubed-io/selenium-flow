@@ -471,7 +471,7 @@ class SeleniumMCP:
         # `waiting.release_waiters` takes the controls as `Inject[Controls]`
         # before Docket's worker drains.
         self.mcp.singleton(Controls, instance=self.controls)
-        tools.register(self.mcp, self.workspaces, self.secrets, live=settings.live)
+        tools.register(self.mcp, self.workspaces, self.secrets)
 
         # The skill, the prompts a person picks (a failed run's hint names
         # one) and the agents, all from the plugin folder.
@@ -623,7 +623,6 @@ class SeleniumMCP:
             auth_token,
             self.prefix,
             catalogue=self.secrets,
-            live=settings.live,
         )
 
         # Always on: the signed file route is the only way an image reaches

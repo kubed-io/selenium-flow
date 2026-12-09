@@ -17,8 +17,9 @@ mark in the lock's queue that the loop polls; no thread waits on the lock for it
 gate, and `changed` what a ``?wait=`` read of it waits on: the next change of
 that value, the grant and the release included.
 
-`await_control` is the agent's side: it waits for the episode to end and answers
-with what the person did, read through `Workspaces.handed_back`.
+The agent hears it on its own results (`mcp.control.Notices`): `notice` while a
+person asks or holds, and once they hand back `unsaid`, said once as
+`back_notice` with what the person did, read through `Workspaces.handed_back`.
 
 Process memory, like the tunnels: a restart forgets every episode.
 """
@@ -26,14 +27,10 @@ Process memory, like the tunnels: a restart forgets every episode.
 from __future__ import annotations
 
 import asyncio
-import contextlib
-import functools
 import time
 from collections.abc import Callable, Coroutine, Iterable
 from dataclasses import dataclass, field
 from typing import Literal
-
-import anyio
 
 from ..core.capabilities import UNDER_CONTROL
 from ..faults import Controlled
@@ -61,10 +58,7 @@ NOTICE_REQUESTED = (
 # still there.
 LOOK = "Look at the page before carrying on."
 
-# What `await_control` answers, its progress line, and the clauses of the
-# hand-back's sentence.
-STILL = "still in {who}'s control; call again."
-NOBODY = "nobody has control of this browser: carry on."
+# The clauses of a hand-back's sentence (`back_notice`).
 ENDED = "the browser ended while {who} had control: call open_session."
 BACK = "{who} handed back at {at} UTC after {held}; {pages}"
 WITHDRAWN = (
@@ -75,8 +69,6 @@ REACHED = "visited lists the {n} they reached, oldest first."
 REACHED_SOME = "visited lists the last {n} of the {total} pages they reached."
 REACHED_NONE = "they reached no other page."
 UNFOLLOWED = "the pages they reached could not be followed."
-WAITING = "waiting for {who} to hand back control"
-STOPPING = "the server is stopping: call await_control again once it is back."
 
 ANSWERS = frozenset(name for name, says in UNDER_CONTROL.items() if says == "answers")
 
@@ -137,7 +129,6 @@ class Episode:
     # taken at the release.
     pages: list[dict] = field(default_factory=list, repr=False)
     dropped: int = 0
-    done: asyncio.Event = field(default_factory=asyncio.Event, repr=False)
     # The tunnels asking or holding now, and the grant's poll while requested.
     tunnels: list = field(default_factory=list, repr=False)
     pending: asyncio.Task | None = field(default=None, repr=False)
@@ -150,12 +141,6 @@ class Change:
 
     event: asyncio.Event = field(default_factory=asyncio.Event)
     waiting: int = 0
-
-
-@dataclass(frozen=True)
-class Waited:
-    kind: Literal["handed_back", "still", "nobody"]
-    episode: Episode | None
 
 
 def _running_task() -> asyncio.Task | None:
@@ -193,8 +178,7 @@ class Controls:
         self._unsaid: dict[str, Episode] = {}  # workspace -> its last hand-back
         self._gates: dict[str, Gate] = {}  # Grid id -> read from any thread
         self._changes: dict[str, Change] = {}  # workspace -> its next change
-        # From `stop` to the next `start`: a waiter let go answers at once,
-        # never reading a page behind a call's turn on the lock.
+        # From `stop` to the next `start`: no hand-back is put back.
         self.stopped = False
 
     # ---- the person's side, on the loop ---------------------------------------
@@ -254,8 +238,8 @@ class Controls:
         self.stopped = False
 
     def stop(self) -> None:
-        """The server is stopping: every pending grant goes, every waiter returns
-        with its episode, and nothing is left to be said to a later call."""
+        """The server is stopping: every pending grant goes, every read waiting
+        on a change answers, and nothing is left to be said to a later call."""
         self.stopped = True
         for episode in list(self._episodes.values()):
             self._release(episode)
@@ -337,7 +321,6 @@ class Controls:
         if gate is not None and gate.workspace == episode.workspace:
             self._gates.pop(episode.grid_id, None)
         self._unsaid[episode.workspace] = episode
-        episode.done.set()
         self._changed(episode.workspace)
 
     def _shut(self, episode: Episode) -> None:
@@ -446,44 +429,15 @@ class Controls:
         when that result is never sent."""
         return self._unsaid.pop(key, None)
 
-    def waiting(self, workspace: str) -> str:
-        """The progress line of a wait for this workspace's hand-back. Reads
-        the episode only: never says, so never spends, a hand-back."""
-        episode = self._episodes.get(workspace)
-        who = said(episode.who) if episode is not None else PERSON
-        return WAITING.format(who=who)
-
-    async def wait(self, workspace: str, timeout: float | None) -> Waited:
-        """Until the workspace's episode ends, up to ``timeout`` (None: no cap).
-
-        With none under way, at once: the unsaid hand-back, which this says, or
-        nobody. Cancelled, it changes nothing: the episode and its event are
-        the person's, not the waiter's.
-        """
-        episode = self._episodes.get(workspace)
-        if episode is None:
-            back = self._unsaid.pop(workspace, None)
-            if back is None:
-                return Waited("nobody", None)
-            return Waited("handed_back", back)
-        with contextlib.suppress(TimeoutError):
-            async with asyncio.timeout(timeout):
-                await episode.done.wait()
-        if not episode.done.is_set():
-            return Waited("still", episode)
-        if self._unsaid.get(workspace) is episode:
-            del self._unsaid[workspace]
-        return Waited("handed_back", episode)
-
     def put_back(self, workspace: str, episode: Episode) -> None:
-        """Make a hand-back `wait` spent unsaid again, for a waiter that never
-        answered; not once the workspace has moved on or the server stops."""
+        """Make a hand-back `unsaid` took unsaid again, for a result that was
+        never sent; not once the workspace has moved on or the server stops."""
         if self.stopped or workspace in self._episodes or workspace in self._unsaid:
             return
         self._unsaid[workspace] = episode
 
 
-# ---- await_control ---------------------------------------------------------------
+# ---- the hand-back's notice -------------------------------------------------------
 
 
 def handed(episode: Episode) -> dict:
@@ -533,37 +487,6 @@ def back_notice(episode: Episode, summary: dict) -> dict:
     }
 
 
-def _still(episode: Episode) -> dict:
-    """At the cap: who has it and since when, and call again."""
-    held = episode.state == "held" and episode.granted is not None
-    return {
-        "handed_back": False,
-        "ended": False,
-        "control": {
-            "who": names(episode.who),
-            "since": _iso(episode.granted if held else episode.since),
-            "state": "held" if held else "requested",
-        },
-        "message": STILL.format(who=said(episode.who)),
-    }
-
-
-def _stopping(episode: Episode | None) -> dict:
-    """The server is stopping: nothing is read, so a stop is never held behind
-    a call's turn on the browser. Control is forgotten with the process; the
-    agent calls again once it is back."""
-    control = None
-    if episode is not None:
-        since = episode.granted if episode.granted is not None else episode.since
-        control = {"who": names(episode.who), "since": _iso(since)}
-    return {
-        "handed_back": False,
-        "ended": False,
-        "control": control,
-        "message": STOPPING,
-    }
-
-
 def _reached(episode: Episode, summary: dict) -> str:
     if not episode.followed:
         return UNFOLLOWED
@@ -575,9 +498,7 @@ def _reached(episode: Episode, summary: dict) -> str:
     return REACHED.format(n="1 page" if count == 1 else f"{count} pages")
 
 
-def _message(episode: Episode | None, summary: dict) -> str:
-    if episode is None:
-        return NOBODY
+def _message(episode: Episode, summary: dict) -> str:
     who = said(episode.who)
     if summary.get("ended"):
         return ENDED.format(who=who)
@@ -590,46 +511,3 @@ def _message(episode: Episode | None, summary: dict) -> str:
         held=duration(max(until - episode.granted, 0)),
         pages=_reached(episode, summary),
     )
-
-
-async def await_control(
-    controls: Controls,
-    workspaces,
-    name: str,
-    *,
-    cap: float | None,
-    surface: str = "mcp",
-    own: str | None = None,
-) -> dict:
-    """`await_control`'s one body, for both surfaces. ``own`` is the caller's
-    own session (`Workspaces.own`), which the summary's pointers name ``name``
-    from.
-
-    Waits for the workspace's episode to end, up to ``cap`` (None: until it
-    does, as a background task). With nobody in control it answers at once,
-    with the unsaid hand-back if there is one, which this says.
-    The summary is read by ``workspaces.handed_back`` (`Workspaces`, duck-typed)
-    in a worker thread: it reaches the Grid, and never reopens a browser. Let
-    go by the server stopping, it reads nothing and says so.
-    """
-    waited = await controls.wait(name, cap)
-    episode = waited.episode
-    if controls.stopped:
-        return _stopping(episode)
-    if waited.kind == "still":
-        return _still(episode)
-    told = None if episode is None else handed(episode)
-    try:
-        summary = await anyio.to_thread.run_sync(
-            functools.partial(
-                workspaces.handed_back, name, told, surface=surface, own=own
-            )
-        )
-    except asyncio.CancelledError:
-        # A task is marked cancelled a moment before its coroutine is, so a
-        # hand-back can wake a wait nobody will read: the next call says it.
-        if waited.kind == "handed_back":
-            controls.put_back(name, episode)
-        raise
-    summary["message"] = _message(episode, summary)
-    return summary

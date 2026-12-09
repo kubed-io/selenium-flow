@@ -19,9 +19,7 @@ a returned result's text with the request's prefix and passes a raised error
 unwritten, so the address it names would not read behind a prefix.
 
 Passed through untouched: a task's stub (`CreateTaskResult`), which has no
-text to add to, so an unsaid hand-back waits for the next result; and
-`await_control`, whose ``control`` the notice would replace, spending a
-hand-back it did not say.
+text to add to, so an unsaid hand-back waits for the next result.
 """
 
 from __future__ import annotations
@@ -38,9 +36,6 @@ from ..faults import Controlled
 from ..live.control import REFUSAL_WAIT, WAIT_FOR, Controls, back_notice, handed
 from ..workspace.sessions import control_address
 from . import clients
-
-# The tools whose answer is about control already.
-SAYS_CONTROL = frozenset({"await_control"})
 
 
 def wait_for(refused: Controlled, own: str | None) -> str:
@@ -97,13 +92,6 @@ class Notices(Middleware):
             return self.workspaces.own(caller, named, key)
         except Exception:  # noqa: BLE001 - "" names the session by its name
             return ""
-
-    def notice_for(self, caller, named: str | None) -> dict | None:
-        key = self.key_for(caller, named)
-        if key is None:
-            return None
-        address = control_address(key, self.own_for(caller, named, key))
-        return self.controls.notice(key, address)
 
     @staticmethod
     def _named(context) -> str | None:
@@ -169,8 +157,6 @@ class Notices(Middleware):
         return back_notice(episode, summary)
 
     async def on_call_tool(self, context, call_next):
-        if context.message.name in SAYS_CONTROL:
-            return await call_next(context)
         try:
             result = await call_next(context)
         except ToolError as exc:

@@ -203,13 +203,6 @@ async def build_spec(
                 },
             }
         }
-        if row.waits:
-            # It takes nothing, is what a 409 sends a caller to, and reports an
-            # ended browser in its answer, never as a 404.
-            operation = paths[route][row.http_method.lower()]
-            operation["requestBody"]["required"] = False
-            for status in ("404", "409"):
-                operation["responses"].pop(status)
 
     # The browser this caller holds: one resource, three methods. Its two
     # capabilities are the rows with no path of their own; the third method is

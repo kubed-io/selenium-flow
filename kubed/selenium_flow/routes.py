@@ -30,12 +30,10 @@ from starlette.responses import JSONResponse, Response
 
 from . import secrets as secrets_module
 from . import urls
-from .config import LiveSettings
 from .core.actions import Actions
 from .core.capabilities import CAPABILITIES, ENDPOINTS, Capability
 from .http import answer as answer_module
 from .http import wait as wait_module
-from .live import control as control_module
 from .mcp import resources
 from .mcp.libraries import WorkspaceLibrary
 from .principal import ADMIN
@@ -63,8 +61,6 @@ def register(
     token: str | None,
     prefix: str = "",
     catalogue=None,
-    *,
-    live: LiveSettings | None = None,
 ) -> None:
     """Register `/info`, the spec, and the browser resource on ``mcp``.
 
@@ -72,7 +68,6 @@ def register(
     kubed-mcp answers the probes at the root alone.
     """
     browser_root = f"{prefix}/browser"
-    live = live if live is not None else LiveSettings()
 
     # ---- the ops endpoint ---------------------------------------------------
 
@@ -207,33 +202,9 @@ def register(
             configs=workspaces.configs,
         )
 
-    # Awaited on the loop: a long poll holding a worker thread would starve
-    # every other call while it waited.
-    async def awaited(caller, body):
-        """Wait for the person to hand back, up to `live.await_cap`."""
-        key = await run_in_threadpool(
-            workspaces.reading, caller, body.get("session")
-        )
-        own = await run_in_threadpool(
-            workspaces.own, caller, body.get("session"), key
-        )
-        return await control_module.await_control(
-            workspaces.control, workspaces, key,
-            cap=live.await_cap, surface="http", own=own,
-        )
-
-    waiting = {"await_control": awaited}
-
     # Every row of the table, at the path and method it declares. A row the
     # resource has no call for is a KeyError at startup, not a missing route.
     for row in CAPABILITIES:
-        if row.waits:
-            _bind(
-                mcp, token, f"{browser_root}/{row.route}", row.http_method,
-                f"browser_{row.route}", row.route, waiting[row.name],
-                workspaces.configs,
-            )
-            continue
         if row.route:
             _add(mcp, actions, workspaces, token, browser_root, row, catalogue)
             continue

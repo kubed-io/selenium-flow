@@ -30,7 +30,7 @@ The browser lives on the Grid, so the server can restart without anyone losing a
 
 ## 🧰 Every action, both ways
 
-Twenty-one actions, each an MCP tool and an HTTP endpoint with one schema between them. Hand a whole job to an agent, or drive the same steps yourself from an n8n HTTP node.
+Twenty actions, each an MCP tool and an HTTP endpoint with one schema between them. Hand a whole job to an agent, or drive the same steps yourself from an n8n HTTP node.
 
 | Action | |
 |---|---|
@@ -53,7 +53,6 @@ Twenty-one actions, each an MCP tool and an HTTP endpoint with one schema betwee
 | [`upload_file`](https://github.com/kubed-io/selenium-flow/wiki/upload_file) | Put a file into a file input |
 | [`save_site_data`](https://github.com/kubed-io/selenium-flow/wiki/save_site_data) | Keep cookies and storage for the next browser |
 | [`network_body`](https://github.com/kubed-io/selenium-flow/wiki/network_body) | One captured response body |
-| [`await_control`](https://github.com/kubed-io/selenium-flow/wiki/await_control) | Wait for a person to hand the browser back |
 | [`end_browser`](https://github.com/kubed-io/selenium-flow/wiki/end_browser) | Give the Grid slot back, keep the workspace |
 
 Most of them take an optional `url`: if the browser is somewhere else it goes there first, so you can jump straight to a page in one call. Every parameter and return field is on the [wiki](https://github.com/kubed-io/selenium-flow/wiki/Actions), generated from the live tool schemas.

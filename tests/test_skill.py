@@ -646,7 +646,6 @@ CONTROL_PAGE = SKILLS_DIR / ENTRY_SKILL / "references/CONTROL.md"
     [
         ("has control of this browser since", "HELD"),
         ("asked for control of this browser at", "REQUESTED"),
-        ("'s control; call again.", "STILL"),
     ],
 )
 def test_the_control_notice_phrases_are_what_the_server_sends(phrase, sent):
@@ -660,7 +659,7 @@ def test_the_control_notice_phrases_are_what_the_server_sends(phrase, sent):
     assert phrase in re.sub(r"\s+", " ", page)
 
 
-@pytest.mark.parametrize("sent", ["HELD", "STILL"])
+@pytest.mark.parametrize("sent", ["HELD"])
 def test_the_control_sentences_the_skill_quotes_whole_are_the_servers(sent):
     """A fragment survives a clause dropped from the code's sentence; the
     example quoted whole does not."""

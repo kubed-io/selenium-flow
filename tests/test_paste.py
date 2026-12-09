@@ -23,7 +23,7 @@ from kubed.selenium_flow.workspace.store import MemoryStore, Session
 from kubed.selenium_flow.workspace.workspaces import Workspaces
 
 from .conftest import manager
-from .fakes import FocusedDriver, element, record_of, seated, shared_of
+from .fakes import FocusedDriver, element, handed, record_of, seated, shared_of
 
 pytestmark = pytest.mark.unit
 
@@ -249,7 +249,7 @@ def test_a_hand_back_says_the_kind_of_the_browser_it_read(held, monkeypatch):
     seated(workspaces.store, "w1", session_id="abc", settings={"browser": "chrome"})
     monkeypatch.setattr(workspaces.actions, "outline", lambda session_id: {"url": None})
     said = reopened_between_reads(workspaces, monkeypatch)
-    workspaces.handed_back("w1/default", None)
+    workspaces.handed_back("w1/default", handed())
     assert said == ["chrome"]
 
 def test_a_paste_waits_for_a_call_in_flight(held):

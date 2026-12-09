@@ -89,7 +89,6 @@ ARGS = {
     "print": {},
     "save_site_data": {},
     "network_body": {"id": "1.1"},
-    "await_control": {},
     "end_browser": {},
 }
 # A bound write takes its own road (`secrets.perform_write`): one more call.
@@ -153,7 +152,7 @@ class Leaky:
 # The `Actions` methods the double answers for, by name: every capability's,
 # and what a bound write and a failed flow step read the page with.
 METHODS = sorted(
-    {row.method for row in CAPABILITIES if not row.waits}
+    {row.method for row in CAPABILITIES}
     | {"page", "outline", "open_session", "end_browser"}
 )
 
@@ -570,7 +569,7 @@ async def every_answer(server, leaky, monkeypatch) -> Answers:
         leaky.raises = False
 
     # Every route, over HTTP. With the server's lifespan running, as it does
-    # deployed: `await_control` waits on it.
+    # deployed.
     q = f"?workspace={NAMED}"
     with TestClient(server.mcp.server.http_app(), headers=AUTH) as client:
         http_ = functools.partial(answers.http, client)

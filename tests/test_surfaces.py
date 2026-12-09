@@ -12,7 +12,6 @@ import pytest
 from kubed.selenium_flow.core.capabilities import (
     ENDPOINTS,
     UNDER_CONTROL,
-    capability,
     method_for,
 )
 from kubed.selenium_flow.flows import api as flowapi
@@ -86,15 +85,11 @@ EXPECTED = {
     "outline",
     "save_site_data",
     "network_body",
-    "await_control",
 }
 
 
 def test_every_route_maps_to_a_real_action(actions):
     for path, method_name in ENDPOINTS.items():
-        if capability(method_name).waits:
-            # Served by a body of its own on both surfaces, not by an action.
-            continue
         # Through `method_for`, because `assert` is a keyword and its method is
         # `assert_`. Everything else maps to itself.
         method = method_for(method_name)
@@ -112,7 +107,7 @@ def test_what_answers_under_control():
     answers (spec 2026-10-27-live-control, rulings 11 and 21); every other row
     is refused."""
     assert {n for n, v in UNDER_CONTROL.items() if v == "answers"} == {
-        "extract", "outline", "screenshot", "print", "network_body", "await_control"
+        "extract", "outline", "screenshot", "print", "network_body"
     }
     assert set(UNDER_CONTROL.values()) == {"answers", "refused"}
     assert set(UNDER_CONTROL) == EXPECTED | RESOURCE_ACTIONS
@@ -205,7 +200,7 @@ async def test_only_reading_the_page_is_marked_read_only(server, resources):
     sometimes.
 
     `network_body` is in: it reads the browser's kept response and writes
-    nothing. So is `await_control`, which waits and reads the page.
+    nothing.
 
     `outline` is the interesting inclusion. It runs JavaScript, which is the
     thing that makes `execute_script` destructive — but the script is *ours* and
@@ -218,10 +213,8 @@ async def test_only_reading_the_page_is_marked_read_only(server, resources):
         t.name for t in tools if t.annotations and t.annotations.read_only_hint
     } - FLOW_TOOLS - RESOURCE_TOOLS
     assert read_only == {
-        "extract", "outline", "network_body", "await_control"
+        "extract", "outline", "network_body"
     }, "only these read the page"
-    tool = await server.mcp.get_tool("await_control")
-    assert tool.annotations.destructive_hint is False
 
 
 async def test_a_tool_that_can_act_on_the_page_admits_it(server):

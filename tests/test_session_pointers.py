@@ -5,6 +5,7 @@ did; and every `session://<name>/…` a pointer names can be read."""
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import contextlib
 import json
@@ -42,6 +43,7 @@ from .fakes import (
     FakeMonitor,
     PageActions,
     ScriptedDriver,
+    held,
     record_of,
     seated,
 )
@@ -521,9 +523,18 @@ async def test_a_hand_back_names_the_session_it_restored(server, monkeypatch):
         lambda sid, **kw: {"url": "https://b.example.test/", "title": "B"},
         raising=False,
     )
+    tunnel = await asyncio.to_thread(held, server.tunnels, TESTER, "alex", "control", "g-tester")
+    tunnel.mode = "watch"
+    tunnel.on_mode()  # handed back: the next result naming `tester` says it
+    server.workspaces.actions.grid.read_file = lambda sid, name: b"%PDF" + b"x" * 100
     async with Client(server.mcp.server) as c:
-        back = await c.call_tool("await_control", {"session": "tester"})
-    assert back.structured_content["site_data"]["uri"] == "session://tester/site-data"
+        kept = await c.call_tool(
+            "keep_file",
+            {"uri": "session://tester/downloads/report.pdf", "session": "tester"},
+        )
+    back = kept.structured_content["control"]
+    assert back["state"] == "handed_back"
+    assert back["site_data"]["uri"] == "session://tester/site-data"
 
 
 async def test_mcp_tools_point_at_the_session_they_named(server, monkeypatch):
