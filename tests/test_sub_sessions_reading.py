@@ -129,14 +129,22 @@ async def test_session_resource_reads_a_named_session(server):
         "default", True, A_SITE,
     )
     assert default["workspace"] == tester["workspace"] == NAMED
-    assert (await read(server, "session://tester/downloads"))["files"] == []
+    # Downloads are a folder, read as its index (Decided 11).
+    assert await read(server, "session://tester/downloads/_index.json") == []
 
 
 async def test_session_name_resource_for_an_unknown_name_is_not_found(server):
-    for uri in ("session://nobody", "session://nobody/console", "session://nobody/network"):
+    for uri in (
+        "session://nobody", "session://nobody/console", "session://nobody/network",
+        "session://nobody/downloads/_index.md",
+    ):
         with pytest.raises(MCPError) as missing:
             await read(server, uri)
-        assert missing.value.error.code == -32002, uri
+        # kubed-mcp's miss, with the reason (#280).
+        assert missing.value.error.message == (
+            f"Resource not found: {uri!r}: no such session in workspace "
+            f"{NAMED!r}: workspace://current lists them"
+        ), uri
     assert record_of(server.workspaces.store, NAMED, "nobody") is None
 
 
@@ -149,7 +157,7 @@ async def test_capture_is_kept_per_session(server):
     assert texts(await read(server, "session://default/console")) == ["from the default"]
     network = await read(server, "session://tester/network")
     assert network["requests"] == []
-    narrowed = await read(server, "session://tester/console?level=error")
+    narrowed = await read(server, "session://tester/console/error")
     assert texts(narrowed) == ["from tester"]
     assert (await read(server, "session://tester"))["captured"]["errors"] == 1
     assert (await read(server, "workspace://current"))["captured"]["errors"] == 1
@@ -162,7 +170,7 @@ async def test_a_sub_sessions_capture_lasts_as_its_record(server):
     server.clock.now += 3601
     with pytest.raises(MCPError) as gone:
         await read(server, "session://tester/console")
-    assert gone.value.error.code == -32002
+    assert "no such session" in gone.value.error.message
     assert capture.counts(TESTER) is None, "the buffer goes with the record"
     heard(server, NAMED_KEY, "s1", "default")
     server.workspaces.forget(NAMED)
@@ -211,20 +219,20 @@ def _caller(session=None):
 
 
 
-async def test_a_named_sessions_console_and_network_honour_their_query(server):
+async def test_a_named_sessions_console_and_network_honour_their_path(server):
     """The same narrowing and refusals as workspace://console and /network."""
     heard(server, TESTER, "s2", "from tester")
     for tail, says in (
-        ("console?level=bogus", "level is one of"),
-        ("console?pages=9", "1 to 5"),
-        ("network?filter=bogus", "filter is one of"),
-        ("network?pages=0", "1 to 5"),
+        ("console/bogus", "level is one of"),
+        ("console/all/9", "1 to 5"),
+        ("network/bogus/1", "filter is one of"),
+        ("network/all/0", "1 to 5"),
     ):
         with pytest.raises(MCPError, match=says):
             await read(server, "session://tester/" + tail)
-    errors = await read(server, "session://tester/console?level=error")
+    errors = await read(server, "session://tester/console/error")
     assert [e["text"] for e in errors["entries"]] == ["from tester"]
-    assert (await read(server, "session://tester/console?level=warn"))["entries"] == []
+    assert (await read(server, "session://tester/console/warn"))["entries"] == []
     assert "entries" in await read(server, "session://tester/console")
-    assert "requests" in await read(server, "session://tester/network?filter=failed")
+    assert "requests" in await read(server, "session://tester/network/failed")
     assert "requests" in await read(server, "session://tester/network")

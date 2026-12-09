@@ -55,7 +55,7 @@ def test_a_call_that_caused_errors_says_so_on_its_result(captured_ws):
         return {"url": "https://a.test/", "title": "A"}
 
     result = workspaces.act(Caller("ws", "query"), click, tool="interact", surface="mcp")
-    assert result["page"] == {"errors": 1, "failed_requests": 1, "see": "workspace://console?level=error"}
+    assert result["page"] == {"errors": 1, "failed_requests": 1, "see": "workspace://console/error"}
 
 
 def test_no_hint_when_nothing_went_wrong_or_capture_is_off(captured_ws, plain_ws):
@@ -88,7 +88,7 @@ def test_a_failed_call_says_what_the_page_reported(captured_ws):
     with pytest.raises(TimeoutException) as raised:
         workspaces.act(Caller("ws", "query"), click_then_time_out, tool="interact")
     assert faults.message(raised.value).endswith(
-        "This call caused 0 page error(s) and 1 failed request(s): read workspace://network?filter=failed.")
+        "This call caused 0 page error(s) and 1 failed request(s): read workspace://network/failed.")
 
 
 def test_a_failed_call_without_a_hint_says_only_its_own_words(captured_ws):
@@ -327,15 +327,15 @@ def test_a_workspace_that_captures_nothing_is_never_flushed(monkeypatch):
 
 def test_the_hint_points_at_the_console_first_then_the_network():
     assert hint({"errors": 0, "failed_requests": 0}) is None
-    assert hint({"errors": 0, "failed_requests": 3})["see"] == "workspace://network?filter=failed"
-    assert hint({"errors": 2, "failed_requests": 3})["see"] == "workspace://console?level=error"
+    assert hint({"errors": 0, "failed_requests": 3})["see"] == "workspace://network/failed"
+    assert hint({"errors": 2, "failed_requests": 3})["see"] == "workspace://console/error"
 
 
 def test_a_total_sums_the_hints_and_is_none_when_there_were_none():
     assert total([None, None]) is None
     assert total([None, hint({"errors": 0, "failed_requests": 1}),
                   hint({"errors": 0, "failed_requests": 2})]) == {
-        "errors": 0, "failed_requests": 3, "see": "workspace://network?filter=failed"}
+        "errors": 0, "failed_requests": 3, "see": "workspace://network/failed"}
 
 
 def test_only_our_note_reaches_a_caller():
@@ -448,7 +448,7 @@ def flow_run_with_capture(tmp_path):
 
 def test_a_flow_run_sums_its_steps_hints(flow_run_with_capture):
     report = flow_run_with_capture(steps=[("interact", 1, 0), ("interact", 0, 2)])  # (tool, errors, failed) per step
-    assert report["page"] == {"errors": 1, "failed_requests": 2, "see": "workspace://console?level=error"}
+    assert report["page"] == {"errors": 1, "failed_requests": 2, "see": "workspace://console/error"}
     assert [e.surface for e in flow_run_with_capture.monitor.published] == ["flow", "flow"]
 
 
@@ -527,3 +527,34 @@ def test_a_step_that_fails_before_it_acts_still_ends_its_call(flow_run_with_capt
     assert report["status"] != "ok"
     said = [kind for kind, _ in run.monitor.touched]
     assert said == ["calling", "called"]
+
+
+# ---- the hint names the path form (CAP-53) --------------------------------------
+
+
+def test_see_names_the_path_form(captured_ws):
+    from kubed.selenium_flow.workspace.workspaces import acting
+
+    workspaces, capture, _ = captured_ws
+
+    def erring(sid):
+        capture.ingest(acting(), sid, *log("Uncaught TypeError", type="javascript", level="error"))
+        return {"url": "https://a.test/"}
+
+    def failing_request(sid):
+        capture.ingest(acting(), sid, *req("r1", "https://a.test/api", initiator="fetch"))
+        capture.ingest(acting(), sid, *done("r1", 500))
+        return {"url": "https://a.test/"}
+
+    caller = Caller("ws", "query")
+    assert workspaces.act(caller, erring, tool="interact")["page"]["see"] == (
+        "workspace://console/error"
+    )
+    assert workspaces.act(caller, failing_request, tool="interact")["page"]["see"] == (
+        "workspace://network/failed"
+    )
+    workspaces.open_browser(caller, session="tester")
+    key = "ws/tester"
+    capture.attached(key, workspaces.store.get(key).session_id, "chrome", "top-1", again=False)
+    acted = workspaces.act(caller, erring, session="tester", tool="interact")
+    assert acted["page"]["see"] == "session://tester/console/error"

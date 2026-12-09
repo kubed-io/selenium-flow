@@ -8,8 +8,9 @@ import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
+from kubed.selenium_flow.http import files
 from kubed.selenium_flow.http.files import NO_DOWNLOADS
-from kubed.selenium_flow.mcp import apps, show
+from kubed.selenium_flow.mcp import apps, clients, show
 from kubed.selenium_flow.server import SeleniumMCP
 from kubed.selenium_flow.workspace.store import Session
 
@@ -26,6 +27,24 @@ def flow_server(data_server, named_caller):
     """A server with a flow library and a caller who has named their workspace."""
     data_server.flows.save(named_caller, "login", {"steps": GOOD, "description": "Log in"})
     return data_server
+
+
+# Files, its two folders and the downloads are a library's folders (#280): a
+# bare read is a miss naming the index, so what `show` draws is compared with
+# the data the folder is made from.
+KEPT = {
+    files.ROOT_URI: files.FILES,
+    files.FOLDER_URI[files.SCREENSHOTS]: files.SCREENSHOTS,
+    files.FOLDER_URI[files.RECORDINGS]: files.RECORDINGS,
+    files.FOLDER_URI[files.DOWNLOADS]: files.DOWNLOADS,
+}
+
+
+async def listed(server, c, uri: str) -> dict:
+    """What ``uri`` lists: a kept folder's data, or the resource's JSON."""
+    if uri in KEPT:
+        return server.file_sources.listing(clients.caller(), KEPT[uri])
+    return json.loads((await c.read_resource(uri))[0].text)
 
 
 @pytest.fixture
@@ -67,9 +86,12 @@ def secrets_server(tmp_path, named_caller):
         ("skill://selenium-flow/reading-pages/SKILL.md", "document"),
         ("skill://selenium-flow/reading-pages/references/OUTLINE.md", "document"),
         ("workspace://console", "console"),
-        ("workspace://console?level=error&pages=2", "console"),
+        ("workspace://console/error", "console"),
+        ("workspace://console/error/2", "console"),
         ("workspace://network", "network"),
-        ("workspace://network?filter=failed", "network"),
+        ("workspace://network/failed", "network"),
+        ("workspace://network/xhr", "network"),
+        ("workspace://network/all/2", "network"),
         ("workspace://network/3.7", "request"),
     ],
 )
@@ -127,7 +149,7 @@ def test_anything_else_is_refused_naming_what_can_be_shown(uri):
     ("uri", "component"),
     [
         ("flow://flows/login", "flow"),
-        ("flow://flows", "flows"),
+        # flow://flows reads only as its index: test_libraries draws it.
         ("workspace://files", "files"),
         ("session://downloads", "folder"),
         ("workspace://files/screenshots", "folder"),
@@ -140,7 +162,7 @@ async def test_show_returns_the_resources_own_json(flow_server, uri, component, 
     monkeypatch.setattr(flow_server.actions.grid, "files", lambda session_id: [])
     async with Client(flow_server.mcp.server) as c:
         shown = (await c.call_tool("show", {"uri": uri})).structured_content
-        read = json.loads((await c.read_resource(uri))[0].text)
+        read = await listed(flow_server, c, uri)
     assert shown == {"component": component, "uri": uri, "data": read}
 
 
@@ -148,7 +170,7 @@ async def test_a_kept_file_shows_as_the_resource_lists_it(flow_server, named_cal
     flow_server.flows.write_file(named_caller, "report.pdf", b"%PDF-1.4")
     async with Client(flow_server.mcp.server) as c:
         shown = (await c.call_tool("show", {"uri": "workspace://files"})).structured_content
-        read = json.loads((await c.read_resource("workspace://files"))[0].text)
+        read = await listed(flow_server, c, "workspace://files")
 
     def unsigned(data):
         # The signed url carries an expiry that can cross a second between calls.
@@ -176,7 +198,6 @@ async def test_a_result_claude_would_drop_is_refused(flow_server, monkeypatch):
     [
         ("flow://flows/login", "Showing flow://flows/login to the person (flow)."),
         ("workspace://current", "Showing workspace://current to the person (context)."),
-        ("flow://flows", "Showing flow://flows to the person: 1 flow."),
         ("workspace://files", "Showing workspace://files to the person: 0 kept files."),
         ("workspace://files/screenshots", "Showing workspace://files/screenshots to the person: 0 files."),
     ],
@@ -186,7 +207,7 @@ async def test_the_payload_goes_once_and_the_model_gets_one_line(flow_server, ur
     model reads resources to think; the text is a line saying what was shown."""
     async with Client(flow_server.mcp.server) as c:
         result = await c.call_tool("show", {"uri": uri})
-        read = json.loads((await c.read_resource(uri))[0].text)
+        read = await listed(flow_server, c, uri)
     assert [block.text for block in result.content] == [summary]
     assert result.structured_content["data"].keys() == read.keys()
     assert result.structured_content["uri"] == uri
@@ -395,8 +416,8 @@ async def test_one_file_is_drawn_from_its_listing_entry(
     monkeypatch.setattr(flow_server.workspaces, "resolved", never)
     async with Client(flow_server.mcp.server) as c:
         shown = (await c.call_tool("show", {"uri": uri})).structured_content
-        listed = json.loads((await c.read_resource(listing))[0].text)
-    entry = next(f for f in listed["files"] if f["name"] == name)
+        folder = await listed(flow_server, c, listing)
+    entry = next(f for f in folder["files"] if f["name"] == name)
 
     def unsigned(e):
         return {k: v for k, v in e.items() if k != "url"}
@@ -541,8 +562,14 @@ async def test_a_chatty_network_is_drawn_from_its_newest_requests(flow_server, n
     assert data["requests"][0]["id"] == "1.600"
 
 
-async def test_its_errors_drill_down_is_drawn_too(flow_server, named_caller):
+async def test_show_draws_a_narrowed_console(flow_server, named_caller):
+    """Its errors drill-down is drawn too, by path; a query is no view."""
     chatty(flow_server, named_caller)
     async with Client(flow_server.mcp.server) as c:
-        shown = (await c.call_tool("show", {"uri": "workspace://console?level=error"})).structured_content
+        shown = (await c.call_tool("show", {"uri": "workspace://console/error"})).structured_content
+        queried = await c.call_tool(
+            "show", {"uri": "workspace://console?level=error"}, raise_on_error=False
+        )
+    assert shown["component"] == "console"
     assert shown["data"]["count"] == 500
+    assert queried.is_error

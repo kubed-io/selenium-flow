@@ -85,7 +85,7 @@ DOWNLOADS = "downloads"
 
 
 def pointer(acted: str, own: str, path: str) -> str:
-    """Where ``path`` (``console?level=error``, ``network/3.7``, ``site-data``,
+    """Where ``path`` (``console/error``, ``network/3.7``, ``site-data``,
     ``downloads/a.pdf``) of the session ``acted`` is read by a caller whose own
     session is ``own``: ``workspace://<path>`` (``session://downloads…`` for
     downloads) when they are one, else ``session://<name>/<path>``."""

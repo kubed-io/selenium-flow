@@ -102,10 +102,11 @@ class Explained(Middleware):
         'uri': <str(exc)>", and a Grid failure quotes the Grid's own URL in that
         text. `read_resource` reads through this too.
 
-        A caller's mistake (a 4xx over HTTP, such as ``?pages=9``) is invalid
-        params (-32602), and one that names something not there (a 404) is
-        MCP's resource not found (-32002). A `ResourceError` would go out as an
-        internal error (-32603).
+        A caller's mistake (a 4xx over HTTP) is invalid params (-32602), and
+        one that names something not there (a 404) is MCP's resource not found
+        (-32002). A `ResourceError` would go out as an internal error (-32603).
+        A library's miss, a query on its address included (RES-25), passes
+        through unchanged: kubed-mcp raises it (-32602) inside the provider.
         """
         try:
             return await call_next(context)

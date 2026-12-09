@@ -10,7 +10,7 @@ from .capture_events import done, fail, log, nav_started, req
 
 pytestmark = pytest.mark.unit
 
-PAGES = "pages is 1 to 5: how many of the last navigations to show"
+PAGES = "pages is 1 to 5: how many of the last navigations to show, as in workspace://console/all/2"
 
 
 @pytest.fixture
@@ -54,9 +54,9 @@ def test_filter_is_read_loosely(value, expected):
 
 
 def test_a_bad_level_or_filter_names_the_allowed_values():
-    with pytest.raises(ValueError, match="all, error, warn"):
+    with pytest.raises(ValueError, match="all, error, warn, as in workspace://console/error"):
         check_level("info")
-    with pytest.raises(ValueError, match="all, failed, xhr"):
+    with pytest.raises(ValueError, match="all, failed, xhr, as in workspace://network/failed"):
         check_filter("static")
 
 

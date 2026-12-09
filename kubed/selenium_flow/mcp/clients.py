@@ -10,6 +10,7 @@ delivery inputs, Via among them, are kubed-mcp's too.
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from dataclasses import replace
 from urllib.parse import urlsplit
 
@@ -193,7 +194,10 @@ class Carry(Middleware):
 class Refused(Middleware):
     """Refuse every call, read and prompt that names a workspace whose config
     is refused (`workspace.config`), before anything it would do. A
-    ``skill://`` read is not refused.
+    ``skill://`` read is not refused. A folder's listing and a completion are
+    what the workspace holds too, so `LISTING` is refused as a read is: added
+    before the first library, since kubed-mcp answers a library's completion
+    in a middleware of its own.
 
     Here, where the name is read, so no tool or resource can forget to: a
     broken file may be one that locks the workspace, and ignoring it would
@@ -234,11 +238,36 @@ class Refused(Middleware):
             )
         return await call_next(context)
 
+    async def on_request(self, context, call_next):
+        if context.method not in LISTING or _of_skill(context.message):
+            return await call_next(context)
+        refusal = await self._refusal()
+        if refusal is not None:
+            raise MCPError(code=INVALID_PARAMS, message=faults.message(refusal))
+        return await call_next(context)
+
     async def on_get_prompt(self, context, call_next):
         refusal = await self._refusal()
         if refusal is not None:
             raise MCPError(code=INVALID_PARAMS, message=faults.message(refusal))
         return await call_next(context)
+
+
+# The requests that list what a folder holds, as a read would: neither is a
+# `resources/read`, so `on_read_resource` never sees them.
+LISTING = ("resources/directory/read", "completion/complete")
+
+
+def _of_skill(message) -> bool:
+    """Whether a `LISTING` request is about a ``skill://`` address: the folder
+    it lists, or the template it completes."""
+    def field(of, name):
+        return of.get(name) if isinstance(of, Mapping) else getattr(of, name, None)
+
+    uri = field(message, "uri")
+    if uri is None:
+        uri = field(field(message, "ref"), "uri")
+    return urlsplit(str(uri or "")).scheme == "skill"
 
 
 async def _tasked(context, name: str) -> bool:
