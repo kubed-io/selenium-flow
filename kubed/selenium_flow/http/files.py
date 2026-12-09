@@ -40,19 +40,21 @@ import json
 import logging
 import mimetypes
 import stat
-from dataclasses import replace
-from typing import Annotated
+from dataclasses import dataclass, replace
+from typing import Annotated, Any
 from urllib.parse import quote, unquote
 
 from kubed.mcp import ResourceContent, ResourceResult
+from kubed.mcp.resources import Entry
+from kubed.mcp.resources import NotFound as LibraryNotFound
 from pydantic import Field
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from ..core.annotations import hints
-from ..faults import NoSession, NotFound
+from ..faults import Held, NoSession, NotFound
 from ..mcp import clients, timing
-from ..names import RESERVED_IN_FILES, candidates, retired_uri, valid_file_name
+from ..names import META, RESERVED_IN_FILES, candidates, retired_uri, valid_file_name
 from ..workspace import sessions
 from . import answer as answer_module
 from . import links
@@ -703,21 +705,158 @@ ITEM_DESCRIPTION = {
 }
 
 
-def register(
-    mcp,
-    actions,
-    workspaces,
-    store,
-    token,
-    base="",
-    prefix: str = "",
-    ttl: int = links.DEFAULT_TTL,
-) -> set[str]:
+@dataclass(frozen=True)
+class FileSources:
+    """Every file listing and file read, for every surface that serves one.
+
+    Built once by the server with what a listing needs: the store, the token
+    that signs a link, and where the server is reachable. ``caller`` is asked
+    for its name only after the checks that do not need it, so Files off or a
+    URI that is not a file is said before "name your workspace". ``named`` is
+    a session named by its address (``session://<name>/downloads``).
+    """
+
+    actions: Any
+    workspaces: Any
+    store: Any
+    token: str | None
+    base: str = ""
+    mount: str = ""
+    ttl: int = links.DEFAULT_TTL
+
+    def session(self, caller, which: str, named: str | None = None) -> str | None:
+        """The key of the session whose downloads ``caller`` reads, made by no
+        read (`Workspaces.reading`); None for the other sections, which are the
+        workspace's. ``named`` is the session a call names by argument."""
+        if which != DOWNLOADS and not named:
+            return None
+        return self.workspaces.reading(caller, named)
+
+    def named(self, caller, name: str):
+        """``(caller, key)`` for the session ``name`` of the caller's
+        workspace, read as `session://{name}` reads it: a valid name with no
+        session behind it is not found."""
+        caller = replace(caller, pin=name)
+        try:
+            return caller, self.workspaces.reading(caller)
+        except NoSession:
+            raise NotFound(
+                f"no such session in workspace {caller.name!r}: "
+                "workspace://current lists them"
+            ) from None
+
+    def _folder(self, caller, which: str, named: str | None = None) -> dict:
+        """One section's own listing (`folder`), read where it is addressed."""
+        if named:
+            caller, key = self.named(caller, named)
+            at = downloads_of(named)
+        else:
+            key, at = self.session(caller, which), ""
+        return folder(
+            self.actions, self.workspaces, self.store, self.token, caller.name,
+            which, base=self.base, mount=self.mount, ttl=self.ttl, session=key,
+            at=at,
+        )
+
+    def listing(self, caller, which: str, named: str | None = None) -> dict:
+        """``workspace://files`` (`root`, with its two folders) or one
+        section's listing (`folder`), as JSON."""
+        if which == FILES and not named:
+            return root(
+                self.actions, self.workspaces, self.store, self.token,
+                caller.name, base=self.base, mount=self.mount, ttl=self.ttl,
+            )
+        return self._folder(caller, which, named)
+
+    def entries(self, caller, which: str, named: str | None = None) -> list[Entry]:
+        """One row per file in a section, for its library folder: its type,
+        size and link said and carried in ``_meta``. A file named as kubed-mcp
+        names its own (``_index.md``) is left out; its link stays in the
+        admin page. A section that cannot be listed is `resources.NotFound`
+        with the reason: Files off, or no session behind the downloads."""
+        if which != DOWNLOADS and self.store is None:
+            raise LibraryNotFound(OFF)
+        try:
+            listed = self._folder(caller, which, named)
+        except (ValueError, NotFound, Held) as exc:  # no session, or unnamed
+            raise LibraryNotFound(str(exc)) from None
+        rows = []
+        for described in listed["files"]:
+            kind, size, link = (
+                described["content_type"], described["size"], described["url"]
+            )
+            try:
+                rows.append(
+                    Entry(
+                        described["uri"].split("://", 1)[1],
+                        name=described["name"],
+                        description=f"{kind}, {size} bytes. Link: {link}",
+                        mime_type=kind,
+                        meta={
+                            f"{META}/content_type": kind,
+                            f"{META}/size": size,
+                            f"{META}/link": link,
+                        },
+                    )
+                )
+            except ValueError:
+                # Not by name: a site names a download, and may put a secret in it.
+                log.debug("a file in %s is named as kubed-mcp names its own", which)
+        return rows
+
+    def entry(self, caller, which: str, name: str) -> dict | None:
+        """One stored file's entry, described and signed, or None."""
+        listed = self.listing(caller, which)
+        return next((f for f in listed["files"] if f["name"] == unquote(name)), None)
+
+    def read(
+        self, caller, which: str, name: str, named: str | None = None
+    ) -> ResourceContent | dict:
+        """One file: its bytes with its own type, or, for a recording or a
+        kept video, its entry, whose url plays it."""
+        if which == RECORDINGS:
+            if self.store is None:
+                raise ValueError(OFF)
+            entry = self.entry(caller, RECORDINGS, name)
+            if entry is None:
+                raise ValueError(
+                    f"no recording called {name!r}. {FOLDER_URI[RECORDINGS]} lists them"
+                )
+            return entry
+        if named:
+            caller, key = self.named(caller, named)
+            leaf, data = read_file(
+                self.actions, self.workspaces, self.store, uri_of(DOWNLOADS, name),
+                caller.name, session=key,
+            )
+            return ResourceContent(data, mime_type=content_type(leaf))
+        # The caller is named last: with Files off, or a URI that is not one,
+        # naming the workspace would not fix the call.
+        folder_of, leaf = parse_uri(uri_of(which, name))
+        if folder_of != DOWNLOADS and self.store is None:
+            raise ValueError(OFF)
+        if folder_of == FILES and content_type(leaf).startswith("video/"):
+            # A kept recording answers its entry, as a recording does.
+            entry = self.entry(caller, FILES, name)
+            if entry is None:
+                raise ValueError(
+                    f"no file at {uri_of(which, name)}. {ROOT_URI} lists what there is"
+                )
+            return ResourceContent(json.dumps(entry), mime_type="application/json")
+        leaf, data = read_file(
+            self.actions, self.workspaces, self.store, uri_of(which, name),
+            caller.name, session=self.session(caller, folder_of),
+        )
+        return ResourceContent(data, mime_type=content_type(leaf))
+
+
+def register(mcp, sources: FileSources) -> set[str]:
     """Register the file resources and ``keep_file``.
 
     Returns no tool names: ``keep_file`` is a capability with no resource behind
     it, so it is visible to every client, and `show` draws the listings.
     """
+    actions, workspaces, store = sources.actions, sources.workspaces, sources.store
 
     @mcp.resource(
         ROOT_URI,
@@ -726,29 +865,11 @@ def register(
         mime_type="application/json",
     )
     def files_resource() -> dict:
-        return root(
-            actions, workspaces, store, token, clients.caller().name,
-            base=base, mount=prefix, ttl=ttl,
-        )
-
-    def _session(caller, which: str, named: str | None = None) -> str | None:
-        """The key of the session whose downloads ``caller`` reads, made by no
-        read (`Workspaces.reading`); None for the other
-        sections, which are the workspace's."""
-        if which != DOWNLOADS and not named:
-            return None
-        return workspaces.reading(caller, named)
-
-    def _listed(which: str) -> dict:
-        caller = clients.caller()
-        return folder(
-            actions, workspaces, store, token, caller.name, which,
-            base=base, mount=prefix, ttl=ttl, session=_session(caller, which),
-        )
+        return sources.listing(clients.caller(), FILES)
 
     def _folder_resource(which: str):
         def read() -> dict:
-            return _listed(which)
+            return sources.listing(clients.caller(), which)
 
         return read
 
@@ -763,24 +884,7 @@ def register(
         mime_type="application/json",
     )
     def session_downloads_resource(name: str) -> dict:
-        caller, key = _named(name)
-        return folder(
-            actions, workspaces, store, token, caller.name, DOWNLOADS,
-            base=base, mount=prefix, ttl=ttl, session=key, at=downloads_of(name),
-        )
-
-    def _named(name: str):
-        """``(caller, key)`` for the session ``name`` of the caller's
-        workspace, read as `session://{name}` reads it: a valid name with no
-        session behind it is not found."""
-        caller = replace(clients.caller(), pin=name)
-        try:
-            return caller, workspaces.reading(caller)
-        except NoSession:
-            raise NotFound(
-                f"no such session in workspace {caller.name!r}: "
-                "workspace://current lists them"
-            ) from None
+        return sources.listing(clients.caller(), DOWNLOADS, named=name)
 
     @mcp.resource(
         "session://{name}/downloads/{file}",
@@ -793,12 +897,9 @@ def register(
         mime_type="application/octet-stream",
     )
     def session_download_resource(name: str, file: str) -> ResourceResult:
-        caller, key = _named(name)
-        leaf, data = read_file(
-            actions, workspaces, store, uri_of(DOWNLOADS, file), caller.name,
-            session=key,
+        return ResourceResult(
+            [sources.read(clients.caller(), DOWNLOADS, file, named=name)]
         )
-        return ResourceResult([ResourceContent(data, mime_type=content_type(leaf))])
 
     for which in (SCREENSHOTS, RECORDINGS, DOWNLOADS):
         mcp.resource(
@@ -808,35 +909,9 @@ def register(
             mime_type="application/json",
         )(_folder_resource(which))
 
-    def _entry(which: str, name: str) -> dict | None:
-        """One stored file's entry, described and signed, or None."""
-        listing = _listed(which)
-        return next((f for f in listing["files"] if f["name"] == unquote(name)), None)
-
     def _item_resource(which: str):
         def read(name: str) -> ResourceResult:
-            # The caller is named last: with Files off, or a URI that is not
-            # one, naming the workspace would not fix the call.
-            folder_of, leaf = parse_uri(uri_of(which, name))
-            if folder_of != DOWNLOADS and store is None:
-                raise ValueError(OFF)
-            if folder_of == FILES and content_type(leaf).startswith("video/"):
-                # A kept recording answers its entry, as a recording does.
-                entry = _entry(FILES, name)
-                if entry is None:
-                    raise ValueError(
-                        f"no file at {uri_of(which, name)}. {ROOT_URI} lists what "
-                        "there is"
-                    )
-                return ResourceResult(
-                    [ResourceContent(json.dumps(entry), mime_type="application/json")]
-                )
-            caller = clients.caller()
-            leaf, data = read_file(
-                actions, workspaces, store, uri_of(which, name), caller.name,
-                session=_session(caller, folder_of),
-            )
-            return ResourceResult([ResourceContent(data, mime_type=content_type(leaf))])
+            return ResourceResult([sources.read(clients.caller(), which, name)])
 
         return read
 
@@ -863,14 +938,7 @@ def register(
         mime_type="application/json",
     )
     def recording_resource(name: str) -> dict:
-        if store is None:
-            raise ValueError(OFF)
-        entry = _entry(RECORDINGS, name)
-        if entry is None:
-            raise ValueError(
-                f"no recording called {name!r}. {FOLDER_URI[RECORDINGS]} lists them"
-            )
-        return entry
+        return sources.read(clients.caller(), RECORDINGS, name)
 
     @mcp.tool(
         name=KEEP_TOOL,
@@ -891,7 +959,7 @@ def register(
     )
     @timing.timed(workspaces, KEEP_TOOL)
     def keep_file(uri: str, session: Session = None) -> dict:
-        # The caller is named last, for the reason `_item_resource` gives.
+        # The caller is named last, for the reason `FileSources.read` gives.
         if store is None:
             raise ValueError(OFF)
         folder_of, _ = parse_uri(uri)
@@ -901,7 +969,11 @@ def register(
         caller = clients.caller()
         name = caller.name
         # A named one is read as `session://{name}/downloads` reads it.
-        key = _named(named)[1] if named else _session(caller, folder_of, session)
+        key = (
+            sources.named(caller, named)[1]
+            if named
+            else sources.session(caller, folder_of, session)
+        )
         at = (
             kept_from(workspaces, caller, key, named or session)
             if folder_of == DOWNLOADS
@@ -914,7 +986,10 @@ def register(
             lambda: keep(actions, workspaces, store, uri, name, session=key, at=at),
         )
 
-    _routes(mcp, actions, workspaces, store, token, base, prefix, ttl, _session)
+    _routes(
+        mcp, actions, workspaces, store, sources.token, sources.base, sources.mount,
+        sources.ttl, sources.session,
+    )
     return set()
 
 

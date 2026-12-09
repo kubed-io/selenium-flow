@@ -20,10 +20,9 @@ from kubed.mcp.resources import Entry, Library, NotFound, collection, item
 from .. import secrets as secrets_module
 from ..flows import api as flowapi
 from ..flows.shape import Shape
+from ..names import META
 from . import clients
 
-# A row's `_meta` keys: this server's own namespace (MCP `_meta`, a reverse domain).
-META = "io.kubed.selenium-flow"
 JSON = "application/json"
 
 

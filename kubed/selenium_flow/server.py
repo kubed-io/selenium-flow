@@ -497,16 +497,17 @@ class SeleniumMCP:
             )
         apps_enabled = settings.mcp.apps and apps.available()
         app_config = apps.config_for(base) if apps_enabled else None
-        app_tools = files.register(
-            self.mcp,
+        # One way to list and read files, for every surface that serves one.
+        self.file_sources = files.FileSources(
             self.actions,
             self.workspaces,
             self.flows,
             auth_token,
             base,
-            prefix=self.prefix,
+            mount=self.prefix,
             ttl=settings.link_ttl,
         )
+        app_tools = files.register(self.mcp, self.file_sources)
         # A folder reads only as its index, so `show` draws one from its data.
         app_tools |= show.register(
             self.mcp,

@@ -15,6 +15,10 @@ import re
 # under: skill://<SERVER_NAME>/<skill>/SKILL.md.
 SERVER_NAME = "selenium-flow"
 
+# The namespace of a resource row's `_meta` keys, `<META>/<name>`: MCP spells one
+# as a reverse domain, and kubed-mcp keeps `io.kubed/` for its own.
+META = f"io.kubed.{SERVER_NAME}"
+
 # The installed distribution, pyproject's [project] name: the version the server
 # reports is read off it.
 DISTRIBUTION = "kubed-selenium-flow"

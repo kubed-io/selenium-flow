@@ -15,6 +15,7 @@ from mcp.shared.exceptions import MCPError
 from mcp.types import ResourceTemplateReference
 
 from kubed.selenium_flow.flows import api as flowapi
+from kubed.selenium_flow.mcp.libraries import flow_entry
 
 from .conftest import NAMED, calling_as, over_http
 
@@ -82,6 +83,20 @@ async def test_a_flow_row_carries_its_detail_in_meta(data_server, prefixed):
     }
     assert rows["shared-one"]["_meta"]["io.kubed.selenium-flow/shared"] is True
     assert rows["shared-one"]["description"] == "One for all. Shared."
+
+
+def test_a_flow_row_carries_parameters_and_shared_in_meta():
+    row = flow_entry({
+        "name": "probe",
+        "description": "Probe it.",
+        "parameters": PROBE["parameters"],
+        "shared": True,
+    })
+    assert row.meta == {
+        "io.kubed.selenium-flow/parameters": ["email"],
+        "io.kubed.selenium-flow/shared": True,
+    }
+    assert row.description == "Probe it. Parameters: email. Shared."
 
 
 async def test_the_bare_flows_folder_names_its_index(plain):
