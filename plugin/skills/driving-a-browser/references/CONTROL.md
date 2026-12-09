@@ -23,9 +23,9 @@ another tool: every tool that acts is refused the same way. Read the address.
 
 Read the address the refusal named. A read answers at once when nobody is in
 control. While a person has asked or holds, it answers when that changes (they
-hand back, withdraw the request or the browser ends) or when the wait ends, with
-the value as it then stands. A wait is cut to 30 seconds and still answered, so
-if `control` still says a person, read it again.
+are granted it, someone joins or leaves, they hand back, withdraw the request or
+the browser ends) or when the wait ends, with the value as it then stands. A wait is cut to 30 seconds and still answered, so
+while `control` still says a person, read it again.
 
 ```json
 {"workspace": "w1", "control": {"holder": "person", "state": "held", "who": ["alex"], "since": "2026-12-09T14:02:00Z"}}
