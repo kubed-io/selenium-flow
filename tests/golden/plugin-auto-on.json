@@ -634,7 +634,7 @@
           "tags": []
         }
       },
-      "description": "What the page logged since the last navigation, newest first: errors, warnings, info, and uncaught exceptions with where they were thrown. ?level=error or ?level=warn narrows it; ?pages=2 (up to 5) reaches back over earlier pages. debug entries are counted, not kept. dropped, when present, counts events lost in a flood, so some may be missing. Present only for a workspace opened with open_session(capture=true); otherwise it says so. Reading this never opens a browser. What was captured is the workspace's, not the browser's: it stays readable after the session ends, until capture.ttl passes with nothing new or a new browser opens without capture; an open_session that joins keeps it. This is your own session's; session://{name}/console is another's.",
+      "description": "What the page logged since the last navigation, newest first: errors, warnings, info, and uncaught exceptions with where they were thrown. workspace://console/error or /warn narrows it; a second segment, as in workspace://console/all/2 (up to 5), reaches back over earlier pages. debug entries are counted, not kept. dropped, when present, counts events lost in a flood, so some may be missing. Present only for a workspace opened with open_session(capture=true); otherwise it says so. Reading this never opens a browser. What was captured is the workspace's, not the browser's: it stays readable after the session ends, until capture.ttl passes with nothing new or a new browser opens without capture; an open_session that joins keeps it. This is your own session's; session://{name}/console is another's.",
       "mimeType": "application/json",
       "name": "Console",
       "uri": "workspace://console"
@@ -645,10 +645,32 @@
           "tags": []
         }
       },
-      "description": "Requests the page made since the last navigation, newest first, each with an id: method, URL, status, type, size and time. ?filter=failed or ?filter=xhr narrows it; ?pages=2 (up to 5) reaches back. Successful stylesheets, images, fonts, scripts and media are counted, not kept; dropped, when present, counts events lost in a flood; unmasked, credentials too long to mask, which an echo may show. workspace://network/{id} shows one with its headers; network_body(id) fetches its response body while the browser lives. Credentials are shown as •••. What was captured is the workspace's, not the browser's: it stays readable after the session ends, until capture.ttl passes with nothing new or a new browser opens without capture; an open_session that joins keeps it. This is your own session's; session://{name}/network is another's.",
+      "description": "Requests the page made since the last navigation, newest first, each with an id: method, URL, status, type, size and time. workspace://network/failed or /xhr narrows it; a second segment, as in workspace://network/all/2 (up to 5), reaches back. Successful stylesheets, images, fonts, scripts and media are counted, not kept; dropped, when present, counts events lost in a flood; unmasked, credentials too long to mask, which an echo may show. workspace://network/{id} shows one with its headers; network_body(id) fetches its response body while the browser lives. Credentials are shown as •••. What was captured is the workspace's, not the browser's: it stays readable after the session ends, until capture.ttl passes with nothing new or a new browser opens without capture; an open_session that joins keeps it. This is your own session's; session://{name}/network is another's.",
       "mimeType": "application/json",
       "name": "Network",
       "uri": "workspace://network"
+    },
+    {
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      },
+      "description": "Requests the page made since the last navigation, newest first, each with an id: method, URL, status, type, size and time. workspace://network/failed or /xhr narrows it; a second segment, as in workspace://network/all/2 (up to 5), reaches back. Successful stylesheets, images, fonts, scripts and media are counted, not kept; dropped, when present, counts events lost in a flood; unmasked, credentials too long to mask, which an echo may show. workspace://network/{id} shows one with its headers; network_body(id) fetches its response body while the browser lives. Credentials are shown as •••. What was captured is the workspace's, not the browser's: it stays readable after the session ends, until capture.ttl passes with nothing new or a new browser opens without capture; an open_session that joins keeps it. This is your own session's; session://{name}/network is another's.",
+      "mimeType": "application/json",
+      "name": "Network, failed requests",
+      "uri": "workspace://network/failed"
+    },
+    {
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      },
+      "description": "Requests the page made since the last navigation, newest first, each with an id: method, URL, status, type, size and time. workspace://network/failed or /xhr narrows it; a second segment, as in workspace://network/all/2 (up to 5), reaches back. Successful stylesheets, images, fonts, scripts and media are counted, not kept; dropped, when present, counts events lost in a flood; unmasked, credentials too long to mask, which an echo may show. workspace://network/{id} shows one with its headers; network_body(id) fetches its response body while the browser lives. Credentials are shown as •••. What was captured is the workspace's, not the browser's: it stays readable after the session ends, until capture.ttl passes with nothing new or a new browser opens without capture; an open_session that joins keeps it. This is your own session's; session://{name}/network is another's.",
+      "mimeType": "application/json",
+      "name": "Network, XHR and fetch",
+      "uri": "workspace://network/xhr"
     },
     {
       "_meta": {
@@ -1634,10 +1656,10 @@
           "tags": []
         }
       },
-      "description": "What the page logged since the last navigation, newest first: errors, warnings, info, and uncaught exceptions with where they were thrown. ?level=error or ?level=warn narrows it; ?pages=2 (up to 5) reaches back over earlier pages. debug entries are counted, not kept. dropped, when present, counts events lost in a flood, so some may be missing. Present only for a workspace opened with open_session(capture=true); otherwise it says so. Reading this never opens a browser. What was captured is the workspace's, not the browser's: it stays readable after the session ends, until capture.ttl passes with nothing new or a new browser opens without capture; an open_session that joins keeps it. This is your own session's; session://{name}/console is another's.",
+      "description": "What the page logged since the last navigation, newest first: errors, warnings, info, and uncaught exceptions with where they were thrown. workspace://console/error or /warn narrows it; a second segment, as in workspace://console/all/2 (up to 5), reaches back over earlier pages. debug entries are counted, not kept. dropped, when present, counts events lost in a flood, so some may be missing. Present only for a workspace opened with open_session(capture=true); otherwise it says so. Reading this never opens a browser. What was captured is the workspace's, not the browser's: it stays readable after the session ends, until capture.ttl passes with nothing new or a new browser opens without capture; an open_session that joins keeps it. This is your own session's; session://{name}/console is another's.",
       "mimeType": "application/json",
       "name": "Console, narrowed",
-      "uriTemplate": "workspace://console{?level,pages}"
+      "uriTemplate": "workspace://console/{level}"
     },
     {
       "_meta": {
@@ -1645,10 +1667,21 @@
           "tags": []
         }
       },
-      "description": "Requests the page made since the last navigation, newest first, each with an id: method, URL, status, type, size and time. ?filter=failed or ?filter=xhr narrows it; ?pages=2 (up to 5) reaches back. Successful stylesheets, images, fonts, scripts and media are counted, not kept; dropped, when present, counts events lost in a flood; unmasked, credentials too long to mask, which an echo may show. workspace://network/{id} shows one with its headers; network_body(id) fetches its response body while the browser lives. Credentials are shown as •••. What was captured is the workspace's, not the browser's: it stays readable after the session ends, until capture.ttl passes with nothing new or a new browser opens without capture; an open_session that joins keeps it. This is your own session's; session://{name}/network is another's.",
+      "description": "What the page logged since the last navigation, newest first: errors, warnings, info, and uncaught exceptions with where they were thrown. workspace://console/error or /warn narrows it; a second segment, as in workspace://console/all/2 (up to 5), reaches back over earlier pages. debug entries are counted, not kept. dropped, when present, counts events lost in a flood, so some may be missing. Present only for a workspace opened with open_session(capture=true); otherwise it says so. Reading this never opens a browser. What was captured is the workspace's, not the browser's: it stays readable after the session ends, until capture.ttl passes with nothing new or a new browser opens without capture; an open_session that joins keeps it. This is your own session's; session://{name}/console is another's.",
       "mimeType": "application/json",
-      "name": "Network, narrowed",
-      "uriTemplate": "workspace://network{?filter,pages}"
+      "name": "Console, narrowed, pages back",
+      "uriTemplate": "workspace://console/{level}/{pages}"
+    },
+    {
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      },
+      "description": "Requests the page made since the last navigation, newest first, each with an id: method, URL, status, type, size and time. workspace://network/failed or /xhr narrows it; a second segment, as in workspace://network/all/2 (up to 5), reaches back. Successful stylesheets, images, fonts, scripts and media are counted, not kept; dropped, when present, counts events lost in a flood; unmasked, credentials too long to mask, which an echo may show. workspace://network/{id} shows one with its headers; network_body(id) fetches its response body while the browser lives. Credentials are shown as •••. What was captured is the workspace's, not the browser's: it stays readable after the session ends, until capture.ttl passes with nothing new or a new browser opens without capture; an open_session that joins keeps it. This is your own session's; session://{name}/network is another's.",
+      "mimeType": "application/json",
+      "name": "Network, narrowed, pages back",
+      "uriTemplate": "workspace://network/{filter}/{pages}"
     },
     {
       "_meta": {
@@ -1678,18 +1711,7 @@
           "tags": []
         }
       },
-      "description": "One session's console, by name, as workspace://console reads yours: ?level= and ?pages= narrow it the same, and it needs open_session(session=name, capture=true). A name with no session is not found.",
-      "mimeType": "application/json",
-      "name": "Session Console, narrowed",
-      "uriTemplate": "session://{name}/console{?level,pages}"
-    },
-    {
-      "_meta": {
-        "fastmcp": {
-          "tags": []
-        }
-      },
-      "description": "One session's console, by name, as workspace://console reads yours: ?level= and ?pages= narrow it the same, and it needs open_session(session=name, capture=true). A name with no session is not found.",
+      "description": "One session's console, by name, as workspace://console reads yours: session://{name}/console/error and /console/all/2 narrow it the same, and it needs open_session(session=name, capture=true). A name with no session is not found.",
       "mimeType": "application/json",
       "name": "Session Console",
       "uriTemplate": "session://{name}/console"
@@ -1700,10 +1722,10 @@
           "tags": []
         }
       },
-      "description": "One session's requests, by name, as workspace://network lists yours, ?filter= and ?pages= included. session://{name}/network/{id} shows one with its headers; network_body(id, session=name) fetches its response body while the browser lives. A name with no session is not found.",
+      "description": "One session's console, by name, as workspace://console reads yours: session://{name}/console/error and /console/all/2 narrow it the same, and it needs open_session(session=name, capture=true). A name with no session is not found.",
       "mimeType": "application/json",
-      "name": "Session Network, narrowed",
-      "uriTemplate": "session://{name}/network{?filter,pages}"
+      "name": "Session Console, narrowed",
+      "uriTemplate": "session://{name}/console/{level}"
     },
     {
       "_meta": {
@@ -1711,10 +1733,54 @@
           "tags": []
         }
       },
-      "description": "One session's requests, by name, as workspace://network lists yours, ?filter= and ?pages= included. session://{name}/network/{id} shows one with its headers; network_body(id, session=name) fetches its response body while the browser lives. A name with no session is not found.",
+      "description": "One session's console, by name, as workspace://console reads yours: session://{name}/console/error and /console/all/2 narrow it the same, and it needs open_session(session=name, capture=true). A name with no session is not found.",
+      "mimeType": "application/json",
+      "name": "Session Console, narrowed, pages back",
+      "uriTemplate": "session://{name}/console/{level}/{pages}"
+    },
+    {
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      },
+      "description": "One session's requests, by name, as workspace://network lists yours, narrowed the same: session://{name}/network/failed, /xhr and /network/all/2. session://{name}/network/{id} shows one with its headers; network_body(id, session=name) fetches its response body while the browser lives. A name with no session is not found.",
       "mimeType": "application/json",
       "name": "Session Network",
       "uriTemplate": "session://{name}/network"
+    },
+    {
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      },
+      "description": "One session's requests, by name, as workspace://network lists yours, narrowed the same: session://{name}/network/failed, /xhr and /network/all/2. session://{name}/network/{id} shows one with its headers; network_body(id, session=name) fetches its response body while the browser lives. A name with no session is not found.",
+      "mimeType": "application/json",
+      "name": "Session Network, failed requests",
+      "uriTemplate": "session://{name}/network/failed"
+    },
+    {
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      },
+      "description": "One session's requests, by name, as workspace://network lists yours, narrowed the same: session://{name}/network/failed, /xhr and /network/all/2. session://{name}/network/{id} shows one with its headers; network_body(id, session=name) fetches its response body while the browser lives. A name with no session is not found.",
+      "mimeType": "application/json",
+      "name": "Session Network, XHR and fetch",
+      "uriTemplate": "session://{name}/network/xhr"
+    },
+    {
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      },
+      "description": "One session's requests, by name, as workspace://network lists yours, narrowed the same: session://{name}/network/failed, /xhr and /network/all/2. session://{name}/network/{id} shows one with its headers; network_body(id, session=name) fetches its response body while the browser lives. A name with no session is not found.",
+      "mimeType": "application/json",
+      "name": "Session Network, narrowed, pages back",
+      "uriTemplate": "session://{name}/network/{filter}/{pages}"
     },
     {
       "_meta": {
