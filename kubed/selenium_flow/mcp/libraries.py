@@ -15,6 +15,7 @@ raises is answered as an internal error, none of its text sent.
 from __future__ import annotations
 
 import functools
+import logging
 
 import anyio
 from kubed.mcp.resources import Entry, Library, NotFound, collection, item
@@ -30,6 +31,8 @@ from ..site_data import snapshot as site_data
 from ..workspace.sessions import nameless
 from . import clients
 from . import resources as described
+
+log = logging.getLogger(__name__)
 
 JSON = "application/json"
 BYTES = "application/octet-stream"
@@ -137,20 +140,43 @@ class SecretLibrary(Library):
 
 
 
+# Said after a retryable failure's sentence (ERR-18): the Grid may serve the
+# read again in a moment.
+RETRY = "The Grid could not answer just now: try again."
+
+
+class HookFailed(Exception):
+    """A hook's fault of ours, with no text and no cause: kubed-mcp logs what a
+    hook raises with its traceback, and `_answered` has already logged the
+    fault itself, its userinfo and sub-session names taken out (ERR-32)."""
+
+
 async def _answered(read, *args, **kwargs):
     """``read(*args, **kwargs)`` in a worker thread, as FastMCP ran the closures
     it replaces: the store may be NFS. A caller's mistake (a 4xx over HTTP: a
     bad level, a part that is no key, Files off, a workspace not named or
     named badly, so ``read`` asks the caller for it) is the miss with its
-    reason (Decided 16); anything else is ours, answered as an internal error."""
+    reason (Decided 16). A Grid that cannot serve it now (a 503) is the miss
+    that says to try again, logged as one WARNING line; anything else is ours,
+    its traceback logged once and answered as an internal error (ERR-13)."""
+    failure = None
     try:
         return await anyio.to_thread.run_sync(functools.partial(read, *args, **kwargs))
     except NotFound:
         raise
-    except Exception as exc:
-        if errors.status_for(exc) >= 500:
-            raise
-        raise NotFound(faults.message(exc)) from None
+    except Exception as exc:  # noqa: BLE001 - answered below, by its status
+        failure = exc
+    # Outside the `except`, so nothing raised here chains the failure: kubed-mcp
+    # logs a hook's exception with its traceback, chain included.
+    status = errors.status_for(failure)
+    if status < 500:
+        raise NotFound(faults.message(failure))
+    if status == 500:
+        log.error("a library hook failed\n%s", nameless(faults.formatted(failure)))
+        raise HookFailed
+    said = faults.message(failure)
+    log.warning("a library read is unavailable (%s): %s", status, nameless(said))
+    raise NotFound(f"{said}. {RETRY}")
 
 
 async def _nameless(read, *args, **kwargs):

@@ -547,6 +547,75 @@ async def test_a_sessions_miss_never_names_a_session(sessioned, monkeypatch):
     )
 
 
+GRID_FILES = "http://alice:hunter2@grid.example.com:4444/session/g-tester/se/files"
+
+
+def _logged(caplog) -> list[str]:
+    """Every record as a handler writes it, its traceback included."""
+    formatter = logging.Formatter("%(levelname)s %(name)s %(message)s")
+    return [formatter.format(record) for record in caplog.records]
+
+
+def _grid_failing(sessioned, monkeypatch, failure):
+    def read_file(session_id, name):
+        raise failure
+
+    monkeypatch.setattr(sessioned.workspaces.actions.grid, "read_file", read_file)
+
+
+@pytest.mark.parametrize(
+    "uri", ["session://downloads/g-default.pdf", "session://tester/downloads/g-tester.pdf"]
+)
+async def test_a_grid_outage_is_a_miss_worth_a_retry_logged_once(
+    sessioned, monkeypatch, caplog, uri
+):
+    """ERR-13, ERR-18, ERR-19, ERR-32: a Grid that cannot serve a read now is
+    the miss that says to try again, and one WARNING line naming no userinfo
+    and no session; no record carries a traceback."""
+    import requests
+
+    response = requests.Response()
+    response.status_code, response.reason, response.url = 502, "Bad Gateway", GRID_FILES
+    _grid_failing(sessioned, monkeypatch, requests.HTTPError(
+        f"502 Server Error: Bad Gateway for url: {GRID_FILES}", response=response
+    ))
+    caplog.set_level(logging.DEBUG)
+    async with Client(sessioned.mcp.server) as c:
+        with pytest.raises(MCPError) as missed:
+            await c.read_resource(uri)
+    assert missed.value.error.code == -32602
+    assert missed.value.error.message == (
+        f"Resource not found: {uri!r}: 502 Server Error: Bad Gateway. "
+        "The Grid could not answer just now: try again."
+    )
+    logged = _logged(caplog)
+    assert not [line for line in logged if "hunter2" in line or "g-tester" in line]
+    assert not [r for r in caplog.records if r.exc_info]
+    warned = [r for r in caplog.records if r.levelno >= logging.WARNING]
+    assert len(warned) == 1 and warned[0].levelno == logging.WARNING
+    assert "tester" not in warned[0].getMessage()
+
+
+async def test_a_fault_in_a_hook_is_an_internal_error_logged_without_userinfo(
+    sessioned, monkeypatch, caplog
+):
+    """ERR-13, ERR-32: a fault of ours is -32603 with none of its text, its
+    traceback logged once through `faults.formatted`; kubed-mcp's own line
+    carries nothing of it."""
+    _grid_failing(sessioned, monkeypatch, RuntimeError(f"broke at {GRID_FILES}"))
+    caplog.set_level(logging.DEBUG)
+    async with Client(sessioned.mcp.server) as c:
+        with pytest.raises(MCPError) as failed:
+            await c.read_resource("session://tester/downloads/g-tester.pdf")
+    assert failed.value.error.code == -32603
+    assert failed.value.error.message == "Internal server error"
+    logged = _logged(caplog)
+    assert not [line for line in logged if "hunter2" in line]
+    ours = [line for line in logged if "broke at" in line]
+    assert len(ours) == 1 and "grid.example.com" in ours[0], logged
+    assert "session://tester" not in ours[0]
+
+
 async def test_a_moved_root_read_as_a_session_names_its_new_address(sessioned):
     """WS-45: `session://current` was the caller's context; it names where that went."""
     async with Client(sessioned.mcp.server) as c:
