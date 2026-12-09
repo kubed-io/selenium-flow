@@ -25,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **BREAKING:** `await_control` and `POST /browser/await-control` are gone; read `workspace://current/control?wait=` instead (#281).
+- **BREAKING:** `live.await_cap` is gone, and a config that sets it is refused (#281).
+- `control`, who holds the browser, is on `workspace://current` and `session://{name}/{part}`, and `GET /browser?wait=` waits for it (#281).
+- A refusal for control names the address to wait on, `workspace://current/control?wait=60s`, and no tool runs as an MCP task (#281).
 - **BREAKING:** the console and network narrow by path, as `workspace://console/error`, `workspace://network/failed` and `…/all/2`; an address with a query is not found (#280).
 - **BREAKING:** `flow://flows`, `workspace://files` and its two folders, and the downloads are folders: read `<folder>/_index.md`, or `_index.json` for each row's type, size and link (#280).
 - **BREAKING:** a read that finds nothing answers `-32602` `Resource not found: '<uri>': <reason>`, where it was `-32002` (#280).
