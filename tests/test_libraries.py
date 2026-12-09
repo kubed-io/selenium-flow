@@ -624,6 +624,34 @@ async def test_a_moved_root_read_as_a_session_names_its_new_address(sessioned):
     assert "`session://current` is now `workspace://current`" in missed.value.error.message
 
 
+async def test_show_takes_a_download_called_downloads_as_a_file(sessioned, monkeypatch):
+    """`downloads` names no session, so `session://downloads/downloads` is your
+    own download of that name, to `show` as to a read."""
+    monkeypatch.setattr(
+        sessioned.workspaces.actions.grid, "files",
+        lambda _sid: [{"name": "downloads", "size": 3, "creationTime": 1}],
+    )
+    async with Client(sessioned.mcp.server) as c:
+        (read,) = await c.read_resource("session://downloads/downloads")
+        shown = await c.call_tool(
+            "show", {"uri": "session://downloads/downloads"}, raise_on_error=False
+        )
+    assert base64.b64decode(read.blob) == b"PDF of g-default"
+    assert not shown.is_error, shown.content[0].text
+
+
+@pytest.mark.parametrize("uri", ["workspace://network/all", "session://tester/network/all"])
+async def test_network_all_is_a_miss_naming_the_listing(sessioned, uri):
+    """CAP-41: the network is narrowed by `failed` and `xhr`; the whole of it
+    is `network`, and `all` narrows only with pages (`network/all/2`)."""
+    async with Client(sessioned.mcp.server) as c:
+        with pytest.raises(MCPError) as missed:
+            await c.read_resource(uri)
+        (paged,) = await c.read_resource(uri + "/2")
+    assert "workspace://network lists them" in missed.value.error.message
+    assert json.loads(paged.text)["capture"] is True
+
+
 @pytest.mark.parametrize(
     ("uri", "component"),
     [("session://downloads", "folder"), ("session://tester/downloads", "folder")],

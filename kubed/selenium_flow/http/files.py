@@ -191,7 +191,8 @@ def downloads_of(name: str) -> str:
 
 
 # The address `downloads_of` makes, its name the listing's ``named``.
-NAMED_FOLDER = re.compile(rf"session://(?P<named>[^/?#]+)/{DOWNLOADS}")
+# `downloads` names no session: `session://downloads/downloads` is a file.
+NAMED_FOLDER = re.compile(rf"session://(?P<named>(?!{DOWNLOADS}/)[^/?#]+)/{DOWNLOADS}")
 
 
 def named_in(uri) -> str | None:

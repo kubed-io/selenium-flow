@@ -31,7 +31,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A read the Grid cannot serve just now is not found, with `try again`; any other failed read answers `Internal server error` (#280).
 - Behind a gateway prefix, every `workspace://`, `session://`, `flow://` and `secret://` address the server writes carries it (`sf+workspace://…`), and reads (#280).
 - Completing a file, download or flow name now matches the start of the name, case-sensitively, where it matched anywhere in it (#280).
-- `await_control` stays for now: #281 replaces it with a read of the session's control (#280).
 - The admin page lists a workspace's sessions alike: a chip each with its browser and last use, `main` on the first, End *name* and End all in the toolbar; the admin API's per-session routes require `?session=` (#249).
 - **BREAKING:** `open_session` on a live session you hold joins it and ends nothing (`joined: true`); results and `workspace://current` say `main` where they said `default`, and `label` is gone (#247).
 - When the main session is idle, `open_session` in another session makes that one main, and the old main's next result says so (`main_moved`) (#247).

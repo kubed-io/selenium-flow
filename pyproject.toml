@@ -29,8 +29,8 @@ maintainers = [{ name = "kubed-io" }]
 dependencies = [
   # The platform this server shares with mcp-kb (kubed.mcp, a namespace package
   # beside kubed.selenium_flow). Every FastMCP name comes through its facade, and
-  # it owns the FastMCP pin (>=4.2.7,<5). Pinned to quick-mcp's issue-176 commit
-  # with Epic 11 (resource libraries) until that release; the three pins then read
+  # it owns the FastMCP pin (>=4.2.7,<5). Pinned to quick-mcp main d2f5cd2,
+  # with Epic 11 (resource libraries), until that release; the three pins then read
   # >=X.Y.0,<X.(Y+1) (#280).
   "kubed-mcp[tasks] @ git+https://github.com/kubed-io/quick-mcp@252729946c6c5b2dd943455f9feb38d19046d142",
   "selenium>=4.48.0,<5",
