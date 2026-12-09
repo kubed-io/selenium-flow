@@ -1821,6 +1821,12 @@
       "mimeType": "application/json",
       "name": "Session Request",
       "uriTemplate": "session://{name}/network/{id}"
+    },
+    {
+      "description": "One key of a session's context, by name, as workspace://current/{part} reads yours: session://{name}/url or session://{name}/control. It is null when the session has nothing for that key; a name that is not a key is refused, and the refusal lists them. Reading it never opens a browser. A name with no session is not found.",
+      "mimeType": "application/json",
+      "name": "Session, one part",
+      "uriTemplate": "session://{name}/{part}"
     }
   ],
   "skills/get": {
