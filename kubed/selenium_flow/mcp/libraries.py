@@ -414,8 +414,9 @@ class SessionLibrary(Library):
     and a download reads as its bytes with its own type (Decided 3, 7). A name
     with no session is not found, and reading makes no record.
 
-    `{name}/{part}` is left free for #281 (WS-92): one key of a named session's
-    context, `control` with its `{?wait}` among them.
+    `{name}/{part}` is one key of a named session's context, as
+    `workspace://current/{part}` is of the caller's own (WS-92); declared
+    last, every literal path beats it.
     """
 
     scheme = "session"
@@ -604,4 +605,19 @@ class SessionLibrary(Library):
     async def request(self, caller, name: str, id: str) -> dict:
         return await self._captured(
             name, "request", at=f"session://{name}/{NETWORK}/{id}", id=id
+        )
+
+    @item(
+        "{name}/{part}",
+        name="Session, one part",
+        description=described.SESSION_PART_DESCRIPTION,
+        mime_type=JSON,
+    )
+    async def part(self, caller, name: str, part: str) -> dict:
+        at = f"session://{name}"
+        workspaces = self.workspaces
+        return await self._of(
+            name,
+            lambda named, _key: workspaces.describe_part(named, part, at=at),
+            at=f"{at}/{part}",
         )

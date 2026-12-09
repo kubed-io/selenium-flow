@@ -620,16 +620,19 @@ class Workspaces:
         key = self.reading(caller)
         return self.scrubber.resource(key, self._described(caller, key, at))
 
-    def describe_part(self, caller: Caller, part: str) -> dict:
+    def describe_part(
+        self, caller: Caller, part: str, at: str = "workspace://current"
+    ) -> dict:
         """One key of `describe`, as ``{workspace, <part>: value}``: null when
         this workspace's context leaves it out. A part that is no key of the
-        context is a ValueError naming them."""
+        context is a ValueError naming them and ``at``, the address the
+        whole is read at (``session://<name>`` for a named session's)."""
         if part not in CONTEXT_KEYS:
             raise ValueError(
-                f"no part {part!r} in workspace://current; the parts are "
+                f"no part {part!r} in {at}; the parts are "
                 + ", ".join(CONTEXT_KEYS)
             )
-        whole = self.describe(caller)
+        whole = self.describe(caller, at=at if at.startswith("session://") else "")
         return {"workspace": whole["workspace"], part: whole.get(part)}
 
     def _described(self, caller: Caller, key: str, at: str = "") -> dict:

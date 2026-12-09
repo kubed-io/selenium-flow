@@ -178,6 +178,12 @@ VIEWS: tuple[View, ...] = (
         "file",
         entry=True,
     ),
+    # One key of a named session's context, after every literal path under it.
+    View(
+        "session://{name}/{part}",
+        re.compile(r"session://[^/?]+/[^/?]+"),
+        "document",
+    ),
     View("session://{name}", re.compile(r"session://[^/?]+"), "context"),
     # There is no single-secret resource; the app looks closer by itself.
     _exactly("secret://secrets", "secrets"),

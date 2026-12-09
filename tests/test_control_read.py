@@ -22,7 +22,7 @@ from kubed.selenium_flow.live.tunnel import Tunnel
 from kubed.selenium_flow.server import SeleniumMCP
 
 from .conftest import TOKEN, calling_as
-from .fakes import FakePeer, held, seated, untabbed
+from .fakes import FakePeer, held, seated, untabbed, visits
 
 pytestmark = pytest.mark.unit
 
@@ -256,3 +256,85 @@ async def test_control_never_opens_a_browser(server, named):
         await read(client, CONTROL)
         await read(client, "workspace://current")
     assert server.browser.opened == 0
+
+
+# ---- Task 2: session://{name}/{part} (WS-92) ----------------------------------
+
+TESTER = "w1/tester"
+
+
+async def tester(server, url="https://b.test/"):
+    """The session `tester` of `w1` on ``url``, its browser `g2` live, a
+    person holding it; the caller's own session is `w1/default`."""
+    seated(
+        server.store, "w1", "tester", session_id="g2",
+        history=[*HISTORY, *visits(url, session="tester")],
+    )
+    server.browser.alive.add("g2")
+    return await asyncio.to_thread(held, server.tunnels, TESTER, "alex", "control", "g2")
+
+
+async def test_a_named_session_answers_one_part(server, named):
+    await tester(server)
+    async with asyncio.timeout(SOON), Client(server.mcp.server) as client:
+        assert await read(client, "session://tester/url") == {
+            "workspace": "w1", "url": "https://b.test/",
+        }
+        control = await read(client, "session://tester/control")
+        own = await read(client, CONTROL)
+    assert control["workspace"] == "w1"
+    assert control["control"]["holder"] == "person"
+    assert control["control"]["who"] == ["alex"]
+    # The caller's own session is nobody's.
+    assert own == {"workspace": "w1", "control": AGENT}
+
+
+async def test_a_named_part_that_is_no_key_is_a_miss_listing_them(server, named):
+    from mcp.shared.exceptions import MCPError
+
+    from kubed.selenium_flow.workspace.workspaces import CONTEXT_KEYS
+
+    await tester(server)
+    async with asyncio.timeout(SOON), Client(server.mcp.server) as client:
+        with pytest.raises(MCPError) as missed:
+            await read(client, "session://tester/nonsense")
+    said = str(missed.value)
+    assert "session://tester/nonsense" in said
+    # The reason names no session (WS-82): the address it quotes is masked.
+    assert "no part 'nonsense' in session://…" in said
+    assert all(key in said for key in CONTEXT_KEYS)
+
+
+async def test_a_name_with_no_session_is_a_miss(server, named):
+    from mcp.shared.exceptions import MCPError
+
+    async with asyncio.timeout(SOON), Client(server.mcp.server) as client:
+        with pytest.raises(MCPError, match="no such session"):
+            await read(client, "session://ghost/url")
+        with pytest.raises(MCPError, match="no such session"):
+            await read(client, "session://ghost/control")
+    # Reading makes no record (WS-73).
+    assert server.store.get("w1/ghost") is None
+
+
+async def test_a_moved_root_names_its_new_address(server, named):
+    from mcp.shared.exceptions import MCPError
+
+    async with asyncio.timeout(SOON), Client(server.mcp.server) as client:
+        with pytest.raises(MCPError, match="is now `workspace://current/url`"):
+            await read(client, "session://current/url")
+
+
+async def test_literal_paths_still_win(server, named, monkeypatch):
+    await tester(server)
+    monkeypatch.setattr(server.grid, "files", lambda _sid: [])
+    async with asyncio.timeout(SOON), Client(server.mcp.server) as client:
+        console = await read(client, "session://tester/console")
+        sites = await read(client, "session://tester/site-data")
+        downloads = (await client.read_resource("session://downloads/_index.md"))[0]
+        theirs = (await client.read_resource("session://tester/downloads/_index.md"))[0]
+    assert console["capture"] is False
+    assert sites["uri"] == "session://tester/site-data"
+    # Each folder's own index, listing its file template.
+    assert downloads.text.startswith("session://downloads/{name}: ")
+    assert theirs.text.startswith("session://tester/downloads/{file}: ")

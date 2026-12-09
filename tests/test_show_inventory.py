@@ -68,6 +68,7 @@ FORMS = {
     "session://{name}/site-data",
     "session://{name}/site-data/{site}",
     "session://{name}/downloads/{file}",
+    "session://{name}/{part}",
     NAMESPACE + "*",
 }
 

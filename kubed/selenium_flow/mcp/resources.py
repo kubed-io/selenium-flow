@@ -143,6 +143,14 @@ SESSION_DESCRIPTION = (
 
 NOT_FOUND = " A name with no session is not found."
 
+SESSION_PART_DESCRIPTION = (
+    "One key of a session's context, by name, as workspace://current/{part} "
+    "reads yours: session://{name}/url or session://{name}/control. It is "
+    "null when the session has nothing for that key; a name that is not a key "
+    "is refused, and the refusal lists them. Reading it never opens a "
+    "browser." + NOT_FOUND
+)
+
 SESSION_CONSOLE_DESCRIPTION = (
     "One session's console, by name, as workspace://console reads yours: "
     "session://{name}/console/error and /console/all/2 narrow it the same, "
