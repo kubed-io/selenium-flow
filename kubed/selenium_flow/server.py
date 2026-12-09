@@ -482,6 +482,10 @@ class SeleniumMCP:
         # their addresses read and are written prefixed. One step-schema cache serves `flow://schema`,
         # `save_flow` and the admin's YAML editor alike.
         schemas = flowapi.Schemas(self.mcp)
+        # Before anything names the workspace to act on it: a workspace whose
+        # config is refused answers nothing else. Before the first library,
+        # whose completion kubed-mcp answers in a middleware of its own.
+        self.mcp.add_middleware(clients.Refused(self.configs))
         flow_library = self.mcp.add_library(
             libraries.FlowLibrary(self.flows, schemas, self.workspaces)
         )
@@ -602,9 +606,6 @@ class SeleniumMCP:
         )
         self.mcp.add_middleware(apps.HideApps(app_tools, apps_enabled))
         self.mcp.instructions(instructions.for_delivery)
-        # Before anything names the workspace to act on it: a workspace whose
-        # config is refused answers nothing else.
-        self.mcp.add_middleware(clients.Refused(self.configs))
         # Outside `Notices`: a call that may become a task carries its
         # workspace in a header its worker reads.
         self.mcp.add_middleware(clients.Carry())

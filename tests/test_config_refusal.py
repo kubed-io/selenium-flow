@@ -12,6 +12,7 @@ import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
 from mcp.shared.exceptions import MCPError
+from mcp.types import ResourceTemplateReference
 from starlette.testclient import TestClient
 
 from kubed.selenium_flow import main
@@ -20,7 +21,7 @@ from kubed.selenium_flow.names import CONFIG_FILE
 from kubed.selenium_flow.server import SeleniumMCP
 
 from .conftest import NAMED, OTHER, TOKEN, calling_as
-from .fakes import configured, record_of
+from .fakes import configured, record_of, request
 
 pytestmark = pytest.mark.unit
 
@@ -154,6 +155,30 @@ async def test_every_resource_is_refused_the_context_included(broken):
             with pytest.raises(MCPError) as refused:
                 await client.read_resource(uri)
             assert REFUSED in str(refused.value), uri
+        # A folder's rows, listed or completed, are what it holds too (#280).
+        folders = [
+            str(r.uri) for r in await client.list_resources()
+            if r.mime_type == "inode/directory"
+        ]
+        assert "workspace://files" in folders
+        for folder in folders:
+            if folder.startswith("skill://"):
+                continue
+            with pytest.raises(MCPError) as refused:
+                await request(client, "resources/directory/read", uri=folder)
+            assert REFUSED in str(refused.value), folder
+        templates = [
+            t.uri_template for t in await client.list_resource_templates()
+            if not t.uri_template.startswith("skill://")
+        ]
+        assert "workspace://files/{name}" in templates
+        for template in templates:
+            with pytest.raises(MCPError) as refused:
+                await client.complete(
+                    ResourceTemplateReference(type="ref/resource", uri=template),
+                    {"name": "name", "value": ""},
+                )
+            assert REFUSED in str(refused.value), template
 
 
 async def test_a_refused_workspace_is_refused_once_through_read_resource(broken):
@@ -174,6 +199,9 @@ async def test_the_skill_is_read_while_refused(broken):
         assert "skill://selenium-flow/driving-a-browser/SKILL.md" in skills
         for uri in skills:
             assert (await client.read_resource(uri))[0], uri
+        folder = "skill://selenium-flow/driving-a-browser"
+        listed = await request(client, "resources/directory/read", uri=folder)
+        assert listed["resources"], folder
 
 
 async def test_a_prompt_is_refused_too(broken):
