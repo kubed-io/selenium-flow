@@ -240,11 +240,16 @@ async def test_a_read_the_caller_got_wrong_is_one_warning_line(
     calling_as(monkeypatch, "reader")
     from mcp.shared.exceptions import MCPError
 
+    def nope() -> str:
+        raise ValueError("no part 'nope': the parts are url, window")
+
+    # A resource of the server's own, as `test://boom` above: a library's miss
+    # is kubed-mcp's, logged at debug (flow://flows/nope, workspace://current/
+    # nope), and every scheme this server reads moves into one (#280).
+    server.mcp.resource("test://nope")(nope)
     async with Client(server.mcp.server) as client:
         with pytest.raises(MCPError):
-            # Still the server's own resource: a library's miss is kubed-mcp's,
-            # logged at debug (flow://flows/nope).
-            await client.read_resource("workspace://current/nope")
+            await client.read_resource("test://nope")
     reads = [(level, text) for level, text, _ in mcp_log if "Error reading resource" in text]
     assert reads, mcp_log
     level, text = reads[-1]

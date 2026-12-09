@@ -4,9 +4,10 @@ VS Code asks for completions when a person opens a resource template or picks a
 prompt. Flow and file names are suggested from what lists them, read for the
 caller who asked, so a suggestion is always one that caller could read.
 
-A library's template (`flow://flows/{name}`) is completed by kubed-mcp from its
-folder (RES-12), and never reaches this handler; the rows below are the
-templates still served as the server's own resources.
+A library's template (`flow://flows/{name}`, `workspace://files/{name}`) is
+completed by kubed-mcp from its folder (RES-12), and never reaches this
+handler; the rows below are the templates still served as the server's own
+resources.
 """
 
 from __future__ import annotations
@@ -25,16 +26,12 @@ log = logging.getLogger(__name__)
 
 # What each name is completed from: the listing resource, the key of its list,
 # and the key of a name inside one entry.
-FILE_NAMES = ("workspace://files", "files", "name")
-SCREENSHOT_NAMES = ("workspace://files/screenshots", "files", "name")
 DOWNLOAD_NAMES = ("session://downloads", "files", "name")
 # Flow names come from the catalogue itself: flow://flows is a folder.
 FLOW_NAMES = "flows"
 
 # Which (reference, argument) pairs ask for which names.
 TEMPLATES = {
-    ("workspace://files/{name}", "name"): FILE_NAMES,
-    ("workspace://files/screenshots/{name}", "name"): SCREENSHOT_NAMES,
     ("session://downloads/{name}", "name"): DOWNLOAD_NAMES,
 }
 PROMPTS = {("repair_flow", "flow"): FLOW_NAMES}

@@ -66,7 +66,6 @@ FILES, SCREENSHOTS, DOWNLOADS, RECORDINGS = (
 )
 RESERVED = RESERVED_IN_FILES
 ROOT_URI = "workspace://files"
-FILE_URI = "workspace://files/{name}"
 FOLDER_URI = {
     SCREENSHOTS: f"{ROOT_URI}/{SCREENSHOTS}",
     RECORDINGS: f"{ROOT_URI}/{RECORDINGS}",
@@ -702,6 +701,11 @@ ITEM_DESCRIPTION = {
         f"browser itself, so this answers only while it is open. {KEEP_TOOL}(uri) "
         "copies it somewhere that outlives the browser."
     ),
+    RECORDINGS: (
+        f"One recording from {FOLDER_URI[RECORDINGS]}, described: its url plays "
+        "it. Not the video's bytes — a model cannot watch one, and a resource "
+        "would carry it as base64."
+    ),
 }
 
 
@@ -851,27 +855,13 @@ class FileSources:
 
 
 def register(mcp, sources: FileSources) -> set[str]:
-    """Register the file resources and ``keep_file``.
+    """Register the downloads' resources and ``keep_file``. Files and its
+    folders are `workspace://`, a library (`mcp.libraries`).
 
     Returns no tool names: ``keep_file`` is a capability with no resource behind
     it, so it is visible to every client, and `show` draws the listings.
     """
     actions, workspaces, store = sources.actions, sources.workspaces, sources.store
-
-    @mcp.resource(
-        ROOT_URI,
-        name="Workspace Files",
-        description=DESCRIPTION,
-        mime_type="application/json",
-    )
-    def files_resource() -> dict:
-        return sources.listing(clients.caller(), FILES)
-
-    def _folder_resource(which: str):
-        def read() -> dict:
-            return sources.listing(clients.caller(), which)
-
-        return read
 
     @mcp.resource(
         "session://{name}/downloads",
@@ -901,44 +891,23 @@ def register(mcp, sources: FileSources) -> set[str]:
             [sources.read(clients.caller(), DOWNLOADS, file, named=name)]
         )
 
-    for which in (SCREENSHOTS, RECORDINGS, DOWNLOADS):
-        mcp.resource(
-            FOLDER_URI[which],
-            name=FOLDER_NAME[which],
-            description=FOLDER_DESCRIPTION[which],
-            mime_type="application/json",
-        )(_folder_resource(which))
-
-    def _item_resource(which: str):
-        def read(name: str) -> ResourceResult:
-            return ResourceResult([sources.read(clients.caller(), which, name)])
-
-        return read
-
-    item_name = {
-        FILES: "Workspace File", SCREENSHOTS: "Screenshot", DOWNLOADS: "Download",
-    }
-    item_uri = {FILES: FILE_URI, **ITEM_URI}
-    for which in (FILES, SCREENSHOTS, DOWNLOADS):
-        mcp.resource(
-            item_uri[which],
-            name=item_name[which],
-            description=ITEM_DESCRIPTION[which],
-            mime_type="application/octet-stream",
-        )(_item_resource(which))
-
     @mcp.resource(
-        ITEM_URI[RECORDINGS],
-        name="Recording",
-        description=(
-            f"One recording from {FOLDER_URI[RECORDINGS]}, described: its url plays "
-            "it. Not the video's bytes — a model cannot watch one, and a resource "
-            "would carry it as base64."
-        ),
+        FOLDER_URI[DOWNLOADS],
+        name=FOLDER_NAME[DOWNLOADS],
+        description=FOLDER_DESCRIPTION[DOWNLOADS],
         mime_type="application/json",
     )
-    def recording_resource(name: str) -> dict:
-        return sources.read(clients.caller(), RECORDINGS, name)
+    def downloads_resource() -> dict:
+        return sources.listing(clients.caller(), DOWNLOADS)
+
+    @mcp.resource(
+        ITEM_URI[DOWNLOADS],
+        name="Download",
+        description=ITEM_DESCRIPTION[DOWNLOADS],
+        mime_type="application/octet-stream",
+    )
+    def download_resource(name: str) -> ResourceResult:
+        return ResourceResult([sources.read(clients.caller(), DOWNLOADS, name)])
 
     @mcp.tool(
         name=KEEP_TOOL,

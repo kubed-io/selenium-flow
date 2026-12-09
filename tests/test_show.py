@@ -8,8 +8,9 @@ import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
+from kubed.selenium_flow.http import files
 from kubed.selenium_flow.http.files import NO_DOWNLOADS
-from kubed.selenium_flow.mcp import apps, show
+from kubed.selenium_flow.mcp import apps, clients, show
 from kubed.selenium_flow.server import SeleniumMCP
 from kubed.selenium_flow.workspace.store import Session
 
@@ -26,6 +27,23 @@ def flow_server(data_server, named_caller):
     """A server with a flow library and a caller who has named their workspace."""
     data_server.flows.save(named_caller, "login", {"steps": GOOD, "description": "Log in"})
     return data_server
+
+
+# Files and its two folders are a library's folders (#280): a bare read is a
+# miss naming the index, so what `show` draws is compared with the data the
+# folder is made from.
+KEPT = {
+    files.ROOT_URI: files.FILES,
+    files.FOLDER_URI[files.SCREENSHOTS]: files.SCREENSHOTS,
+    files.FOLDER_URI[files.RECORDINGS]: files.RECORDINGS,
+}
+
+
+async def listed(server, c, uri: str) -> dict:
+    """What ``uri`` lists: a kept folder's data, or the resource's JSON."""
+    if uri in KEPT:
+        return server.file_sources.listing(clients.caller(), KEPT[uri])
+    return json.loads((await c.read_resource(uri))[0].text)
 
 
 @pytest.fixture
@@ -143,7 +161,7 @@ async def test_show_returns_the_resources_own_json(flow_server, uri, component, 
     monkeypatch.setattr(flow_server.actions.grid, "files", lambda session_id: [])
     async with Client(flow_server.mcp.server) as c:
         shown = (await c.call_tool("show", {"uri": uri})).structured_content
-        read = json.loads((await c.read_resource(uri))[0].text)
+        read = await listed(flow_server, c, uri)
     assert shown == {"component": component, "uri": uri, "data": read}
 
 
@@ -151,7 +169,7 @@ async def test_a_kept_file_shows_as_the_resource_lists_it(flow_server, named_cal
     flow_server.flows.write_file(named_caller, "report.pdf", b"%PDF-1.4")
     async with Client(flow_server.mcp.server) as c:
         shown = (await c.call_tool("show", {"uri": "workspace://files"})).structured_content
-        read = json.loads((await c.read_resource("workspace://files"))[0].text)
+        read = await listed(flow_server, c, "workspace://files")
 
     def unsigned(data):
         # The signed url carries an expiry that can cross a second between calls.
@@ -188,7 +206,7 @@ async def test_the_payload_goes_once_and_the_model_gets_one_line(flow_server, ur
     model reads resources to think; the text is a line saying what was shown."""
     async with Client(flow_server.mcp.server) as c:
         result = await c.call_tool("show", {"uri": uri})
-        read = json.loads((await c.read_resource(uri))[0].text)
+        read = await listed(flow_server, c, uri)
     assert [block.text for block in result.content] == [summary]
     assert result.structured_content["data"].keys() == read.keys()
     assert result.structured_content["uri"] == uri
@@ -397,8 +415,8 @@ async def test_one_file_is_drawn_from_its_listing_entry(
     monkeypatch.setattr(flow_server.workspaces, "resolved", never)
     async with Client(flow_server.mcp.server) as c:
         shown = (await c.call_tool("show", {"uri": uri})).structured_content
-        listed = json.loads((await c.read_resource(listing))[0].text)
-    entry = next(f for f in listed["files"] if f["name"] == name)
+        folder = await listed(flow_server, c, listing)
+    entry = next(f for f in folder["files"] if f["name"] == name)
 
     def unsigned(e):
         return {k: v for k, v in e.items() if k != "url"}

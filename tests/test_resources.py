@@ -277,7 +277,11 @@ async def test_vs_code_with_the_plugin_installed(reader, mode):  # Review Focus 
 
 async def test_a_gateway_prefix_leaves_the_local_line_alone(reader):  # Review Focus 4
     async with over_http(reader, {"Sf-Via": "local", "Sf-Resource-Prefix": "sf+"}) as c:
-        assert c.instructions == instructions.instructions(True, via="local")
+        # A library's addresses are written in the prefix (DLV-11, #280); the
+        # local line is not touched.
+        assert c.instructions == instructions.instructions(True, via="local").replace(
+            "workspace://", "sf+workspace://"
+        )
 
 
 async def test_listing_skills_under_local_keeps_the_local_line(reader):  # Review Focus 5
@@ -357,7 +361,13 @@ async def test_any_other_binary_is_described_not_dumped(reader):
 
 def test_where_linked_names_the_listing_that_holds_the_link():
     said = "Read {} for this file's link, which any HTTP client can download."
-    assert where_linked("workspace://files/report.pdf") == said.format("workspace://files")
+    # A library folder is read as its index (Decided 11).
+    assert where_linked("workspace://files/report.pdf") == said.format(
+        "workspace://files/_index.md"
+    )
+    assert where_linked("workspace://files/screenshots/s.png") == said.format(
+        "workspace://files/screenshots/_index.md"
+    )
     assert where_linked("session://downloads/report.pdf") == said.format("session://downloads")
     assert where_linked("session://tester/downloads/g.pdf") == said.format("session://tester/downloads")
     assert where_linked("flow://flows/login") is None
@@ -511,10 +521,7 @@ class Reads(Middleware):
 
 @pytest.mark.parametrize(
     "uri",
-    [
-        "workspace://console?level=error",
-        "session://tester/network?filter=failed",
-    ],
+    ["session://tester/network?filter=failed"],
 )
 async def test_an_own_address_with_a_query_is_refused(reader, uri):
     """Decided 4: an old hint with a query is never answered unfiltered, by

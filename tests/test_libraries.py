@@ -7,7 +7,10 @@ over HTTP, so these go through `over_http`.
 
 from __future__ import annotations
 
+import base64
 import json
+import re
+from urllib.parse import quote
 
 import pytest
 from fastmcp import Client
@@ -195,7 +198,11 @@ async def test_with_secrets_off_the_listing_says_why(server, monkeypatch):
     assert "secrets.dirs" in message
 
 
-@pytest.mark.parametrize("uri", ["flow://flows?x=1", "flow://flows/probe?x=1", "secret://secrets?x=1"])
+@pytest.mark.parametrize(
+    "uri",
+    ["flow://flows?x=1", "flow://flows/probe?x=1", "secret://secrets?x=1",
+     "workspace://console?level=error", "workspace://files/_index.md?x=1"],
+)
 async def test_a_library_address_with_a_query_is_kubed_mcps_miss(plain, uri):
     """Decided 19: once a scheme is a library, its query miss is kubed-mcp's."""
     async with plain as c:
@@ -204,3 +211,174 @@ async def test_a_library_address_with_a_query_is_kubed_mcps_miss(plain, uri):
     assert missed.value.error.message == (
         f"Resource not found: {uri!r}: a library address takes no query"
     )
+
+
+# ---- workspace:// ------------------------------------------------------------
+
+LINK = re.compile(r"Link: \S+|\"(url|link|io\.kubed\.selenium-flow/link)\": \"[^\"]*\"")
+
+
+def unlinked(text: str) -> str:
+    """``text`` without its signed links, which carry the second they were
+    signed in, and without the prefix, on a library address or a skill's
+    (`skill://sf/…`): what a plain read says."""
+    return LINK.sub("", text).replace("sf+", "").replace("skill://sf/", "skill://")
+
+
+@pytest.fixture
+def workspace(data_server):
+    """The named workspace as the token reads it over HTTP: its own session
+    captured, having seen a failure, with a saved site; and a kept file."""
+    from kubed.selenium_flow.principal import ADMIN_SUBJECT
+    from kubed.selenium_flow.workspace import sessions
+
+    from .capture_events import done, log, nav_started, req
+    from .fakes import TOKEN_SESSION, seated
+    from .test_capture_resources import SilentGrid
+
+    data_server.workspaces.actions.grid = SilentGrid()
+    key = sessions.key_of(NAMED, TOKEN_SESSION)
+    seated(
+        data_server.workspaces.store, NAMED, TOKEN_SESSION, holder=ADMIN_SUBJECT,
+        session_id="s1", settings={"capture": True},
+        site_data={"origins": {"https://a.test": {
+            "cookies": [], "local": {"k": "v"}, "session": {},
+        }}},
+    )
+    capture = data_server.capture
+    capture.attached(key, "s1", "chrome", "top-1", again=False)
+    for method, params in (
+        nav_started("https://a.test/"),
+        log("boom", level="error"),
+        req("r1", "https://a.test/api", initiator="fetch"),
+        done("r1", 500),
+    ):
+        capture.ingest(key, "s1", method, params)
+    data_server.flows.write_file(NAMED, "a.txt", b"abc")
+    return data_server
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["current", "current/url", "site-data", "console/error", "network/failed",
+     "files/_index.md"],
+)
+async def test_the_workspace_reads_behind_the_prefix(workspace, path):
+    async with over_http(workspace, PREFIX, {"workspace": NAMED}) as c:
+        behind = await text_of(c, f"sf+workspace://{path}")
+    async with over_http(workspace, None, {"workspace": NAMED}) as c:
+        bare = await text_of(c, f"workspace://{path}")
+    assert unlinked(behind) == unlinked(bare)
+
+
+async def test_the_files_index_links_each_file(workspace):
+    async with over_http(workspace, PREFIX, {"workspace": NAMED}) as c:
+        lines = (await text_of(c, "sf+workspace://files/_index.md")).splitlines()
+    (kept,) = [n for n, line in enumerate(lines) if "files/a.txt" in line]
+    # No public base URL here, so the link is the server's own path.
+    assert lines[kept].startswith(
+        "sf+workspace://files/a.txt: text/plain, 3 bytes. Link: /kept/desktop/a.txt?"
+    )
+    folders = [
+        n for n, line in enumerate(lines)
+        if line.startswith((
+            "sf+workspace://files/screenshots:", "sf+workspace://files/recordings:",
+        ))
+    ]
+    assert len(folders) == 2 and min(folders) > kept
+
+
+async def test_a_screenshot_reads_as_an_image(workspace):
+    workspace.flows.create_file(NAMED, "s.png", b"\x89PNG", "screenshots")
+    async with over_http(workspace, None, {"workspace": NAMED}) as c:
+        (content,) = await c.read_resource("workspace://files/screenshots/s.png")
+    assert content.mime_type == "image/png"
+    assert base64.b64decode(content.blob) == b"\x89PNG"
+
+
+async def test_a_quoted_file_name_reads_and_completes(workspace):
+    workspace.flows.write_file(NAMED, "a b.txt", b"spaced")
+    async with over_http(workspace, None, {"workspace": NAMED}) as c:
+        (content,) = await c.read_resource("workspace://files/a%20b.txt")
+        offered = await c.complete(
+            ResourceTemplateReference(type="ref/resource", uri="workspace://files/{name}"),
+            {"name": "name", "value": "a"},
+        )
+        # A client expands the template as RFC 6570 says, quoting the value.
+        (again,) = await c.read_resource(
+            "workspace://files/" + quote(offered.values[0], safe="")
+        )
+    assert content.mime_type == "text/plain"
+    assert base64.b64decode(content.blob) == b"spaced"
+    assert "a b.txt" in offered.values
+    assert again.blob == content.blob
+
+
+async def test_the_workspace_text_carries_the_prefix(workspace):
+    async with over_http(workspace, PREFIX, {"workspace": NAMED}) as c:
+        rows = json.loads(await text_of(c, "sf+workspace://files/_index.json"))
+        sites = json.loads(await text_of(c, "sf+workspace://site-data"))
+    assert rows and all(row["uri"].startswith("sf+workspace://files/") for row in rows)
+    assert sites["uri"] == "sf+workspace://site-data"
+    assert [site["uri"] for site in sites["sites"]] == ["sf+workspace://site-data/a.test"]
+
+
+async def test_a_file_row_carries_its_detail_in_meta(workspace):
+    async with over_http(workspace, None, {"workspace": NAMED}) as c:
+        rows = json.loads(await text_of(c, "workspace://files/_index.json"))
+    (row,) = [row for row in rows if row["name"] == "a.txt"]
+    assert row["_meta"]["io.kubed.selenium-flow/content_type"] == "text/plain"
+    assert row["_meta"]["io.kubed.selenium-flow/size"] == 3
+    assert row["_meta"]["io.kubed.selenium-flow/link"].startswith("/kept/desktop/a.txt?")
+
+
+@pytest.mark.parametrize(
+    "folder", ["workspace://files", "workspace://files/screenshots",
+               "workspace://files/recordings"],
+)
+async def test_the_bare_files_folder_names_its_index(workspace, folder):
+    async with over_http(workspace, None, {"workspace": NAMED}) as c:
+        with pytest.raises(MCPError) as missed:
+            await c.read_resource(folder)
+    assert f"{folder}/_index.md" in missed.value.error.message
+
+
+async def test_with_files_off_the_folder_says_why(server, monkeypatch):
+    calling_as(monkeypatch, NAMED)
+    async with Client(server.mcp.server) as c:
+        with pytest.raises(MCPError, match="DATA_DIR"):
+            await c.read_resource("workspace://files/_index.md")
+        with pytest.raises(MCPError, match="DATA_DIR"):
+            await c.read_resource("workspace://files/a.txt")
+
+
+async def test_a_bad_level_is_a_miss_naming_the_values(workspace):
+    async with over_http(workspace, None, {"workspace": NAMED}) as c:
+        with pytest.raises(MCPError) as missed:
+            await c.read_resource("workspace://console/loud")
+    message = missed.value.error.message
+    assert message.startswith("Resource not found: 'workspace://console/loud': ")
+    assert "all, error, warn" in message
+
+
+@pytest.mark.parametrize(
+    ("uri", "component"),
+    [("workspace://files", "files"), ("workspace://files/screenshots", "folder"),
+     ("workspace://files/recordings", "folder")],
+)
+async def test_show_draws_the_files_folders(workspace, monkeypatch, uri, component):
+    calling_as(monkeypatch, NAMED)
+    async with Client(workspace.mcp.server) as c:
+        result = await c.call_tool("show", {"uri": uri})
+    drawn = result.structured_content
+    assert (drawn["component"], drawn["uri"]) == (component, uri)
+    assert "files" in drawn["data"]
+
+
+async def test_show_draws_a_kept_file_from_its_folder(workspace, monkeypatch):
+    calling_as(monkeypatch, NAMED)
+    async with Client(workspace.mcp.server) as c:
+        result = await c.call_tool("show", {"uri": "workspace://files/a.txt"})
+    drawn = result.structured_content
+    assert drawn["component"] == "file"
+    assert drawn["data"]["name"] == "a.txt" and drawn["data"]["size"] == 3

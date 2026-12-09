@@ -302,12 +302,13 @@ def newest(data, key: str):
     return data if len(kept) == len(rows) else {**data, key: kept}
 
 
-async def _entry(uri: str) -> dict:
+async def _entry(uri: str, read=_content) -> dict:
     """One file, as its folder's listing describes it: never its bytes. The
     listing never opens a browser, and a download's costs the Grid call the
-    Downloads view already makes."""
+    Downloads view already makes. ``read`` reads the listing: a library
+    folder's comes from its data, since it reads only as its index."""
     listing_uri, _, leaf = uri.rpartition("/")
-    listing = await _content(listing_uri)
+    listing = await read(listing_uri)
     name = unquote(leaf)
     files = listing.get("files", []) if isinstance(listing, dict) else []
     found = next(
@@ -343,6 +344,12 @@ def register(
     """
     folders = dict(folders or {})
 
+    async def read(uri: str):
+        """What ``uri`` holds: a folder's data, or the resource's content."""
+        if uri in folders:
+            return await _drawn(workspaces, folders[uri])
+        return await _content(uri)
+
     @mcp.tool(
         name=TOOL,
         description=DESCRIPTION,
@@ -354,9 +361,9 @@ def register(
         view = row_for(uri)
         component = view.component
         if uri in folders:
-            data = await _drawn(workspaces, folders[uri])
+            data = await read(uri)
         else:
-            data = await (_entry(uri) if view.entry else _content(uri))
+            data = await (_entry(uri, read) if view.entry else _content(uri))
         if component in ROWS:
             data = newest(data, ROWS[component])
         payload = {"component": component, "uri": uri, "data": data}

@@ -6,6 +6,7 @@ Only wiring. The behaviour is in ``core/actions.py``, the two surfaces in
 
 from __future__ import annotations
 
+import functools
 import logging
 import os
 from collections.abc import Mapping, Sequence
@@ -476,13 +477,27 @@ class SeleniumMCP:
         # one) and the agents, all from the plugin folder.
         self.plugin = self.mcp.add_plugin(skill.plugin_path())
 
-        # Everything to read is a resource. flow:// and secret:// are kubed-mcp
-        # libraries, so behind a gateway prefix their addresses read and are
-        # written prefixed. One step-schema cache serves `flow://schema`,
+        # Everything to read is a resource. flow://, secret:// and workspace://
+        # are kubed-mcp libraries, so behind a gateway prefix their addresses
+        # read and are written prefixed. One step-schema cache serves `flow://schema`,
         # `save_flow` and the admin's YAML editor alike.
         schemas = flowapi.Schemas(self.mcp)
         flow_library = self.mcp.add_library(libraries.FlowLibrary(self.flows, schemas))
         self.mcp.add_library(libraries.SecretLibrary(self.secrets))
+        # One way to list and read files, for every surface that serves one:
+        # the `workspace://` library's Files, `show`, keep_file and the routes.
+        self.file_sources = files.FileSources(
+            self.actions,
+            self.workspaces,
+            self.flows,
+            auth_token,
+            base,
+            mount=self.prefix,
+            ttl=settings.link_ttl,
+        )
+        self.mcp.add_library(
+            libraries.WorkspaceLibrary(self.workspaces, self.file_sources)
+        )
         resources.register(self.mcp, self.workspaces)
         # A client that cannot read resources gets kubed-mcp's list_resources
         # and read_resource (DLV-6), over the same URIs; a binary file read
@@ -497,23 +512,24 @@ class SeleniumMCP:
             )
         apps_enabled = settings.mcp.apps and apps.available()
         app_config = apps.config_for(base) if apps_enabled else None
-        # One way to list and read files, for every surface that serves one.
-        self.file_sources = files.FileSources(
-            self.actions,
-            self.workspaces,
-            self.flows,
-            auth_token,
-            base,
-            mount=self.prefix,
-            ttl=settings.link_ttl,
-        )
         app_tools = files.register(self.mcp, self.file_sources)
         # A folder reads only as its index, so `show` draws one from its data.
+        kept = {
+            files.ROOT_URI: files.FILES,
+            files.FOLDER_URI[files.SCREENSHOTS]: files.SCREENSHOTS,
+            files.FOLDER_URI[files.RECORDINGS]: files.RECORDINGS,
+        }
         app_tools |= show.register(
             self.mcp,
             app_config,
             self.workspaces,
-            folders={flowapi.LIST_URI: flow_library.listing},
+            folders={
+                flowapi.LIST_URI: flow_library.listing,
+                **{
+                    uri: functools.partial(self.file_sources.listing, which=which)
+                    for uri, which in kept.items()
+                },
+            },
         )
         # These three are called from inside an action, which cannot see the
         # caller, so they ask `clients.caller`. Wired here, where the store,
