@@ -81,7 +81,13 @@ async def names(mcp):
 async def test_a_file_becomes_a_card_and_a_detail(tmp_path):
     mcp = plugin(tmp_path, {"explorer.md": agent(FRONT)})
     assert (await listed(mcp))["agents"] == [
-        {"name": "explorer", "description": "Explores a site.", "capabilities": ["browse"]}
+        {
+            "name": "explorer",
+            "description": "Explores a site.",
+            "capabilities": ["browse"],
+            # kubed-mcp names the agent's file on its card (quick-mcp #198).
+            "_meta": {"io.kubed/agent": {"uri": "agent://t/explorer.md"}},
+        }
     ]
     assert await detail(mcp) == {
         **FRESH,
@@ -93,6 +99,7 @@ async def test_a_file_becomes_a_card_and_a_detail(tmp_path):
             META_KEY: {
                 "frontmatter": yaml.safe_load(FRONT),
                 "skills": {"selenium-flow": SKILL_URI},
+                "uri": "agent://t/explorer.md",
             }
         },
     }
