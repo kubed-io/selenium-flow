@@ -669,3 +669,46 @@ def test_live_await_cap_is_refused_in_a_config_file(tmp_path):
         loaded(["--config-file", str(path)], {})
     with pytest.raises(ValueError, match="--live-await-cap"):
         loaded(["--live-await-cap", "90"], {})
+
+
+# ---- Task 6: no tool runs as an MCP task (PROT-42) ------------------------------
+
+BEARER = {"Authorization": f"Bearer {TOKEN}"}
+
+
+async def test_no_tool_runs_as_a_task(server, named):
+    registered = await server.mcp.server.list_tools()
+    assert registered
+    for tool in registered:
+        config = getattr(tool, "task_config", None)
+        assert config is None or not config.supports_tasks(), tool.name
+    async with asyncio.timeout(SOON), Client(server.mcp.server) as client:
+        listed = await client.list_tools()
+    for tool in listed:
+        execution = getattr(tool, "execution", None)
+        support = getattr(execution, "task_support", None) if execution else None
+        assert support in (None, "forbidden"), (tool.name, support)
+
+
+async def test_a_client_sent_carried_header_names_nothing(token_server):
+    """A `sf-carried-*` header a client sends is no workspace, pin or
+    principal: the call acts as its own request says."""
+    forged = {
+        "sf-carried-workspace": "w2",
+        "sf-carried-session": "x",
+        "sf-carried-principal": (
+            '{"kind": "oidc", "subject": "sub-x", "username": "spoofed"}'
+        ),
+    }
+    async with over_http(
+        token_server, "http://test/mcp?workspace=w1", headers={**BEARER, **forged}
+    ) as client:
+        result = await client.call_tool(
+            "read_resource", {"uri": "workspace://current"}
+        )
+    said = json.loads(result.content[0].text)
+    assert said["workspace"] == "w1"
+    # The token's own session, not the forged pin or the forged JWT's.
+    assert said["session"] == "admin"
+    assert "spoofed" not in result.content[0].text
+    assert "sub-x" not in result.content[0].text

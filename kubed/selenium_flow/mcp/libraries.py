@@ -6,10 +6,10 @@ nothing here prefixes or unprefixes text. The server builds each with what it
 reads and adds it with `mcp.add_library`.
 
 Each hook takes kubed-mcp's `caller` and ignores it: `clients.caller()` carries
-the principal, the stdio library and a task's carried workspace, which kubed-mcp's
-`Caller` does not, and the tests steer it with `calling_as`. A hook says why it
-has nothing with `NotFound(reason)`, which the miss carries; anything else it
-raises is answered as an internal error, none of its text sent.
+the principal and the stdio library, which kubed-mcp's `Caller` does not, and
+the tests steer it with `calling_as`. A hook says why it has nothing with
+`NotFound(reason)`, which the miss carries; anything else it raises is answered
+as an internal error, none of its text sent.
 """
 
 from __future__ import annotations

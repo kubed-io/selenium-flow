@@ -17,9 +17,6 @@ A refusal, and a failed call that gains a notice, answer an ``is_error``
 result rather than raising: kubed-mcp's gateway writer, outside this, writes
 a returned result's text with the request's prefix and passes a raised error
 unwritten, so the address it names would not read behind a prefix.
-
-Passed through untouched: a task's stub (`CreateTaskResult`), which has no
-text to add to, so an unsaid hand-back waits for the next result.
 """
 
 from __future__ import annotations
@@ -167,7 +164,7 @@ class Notices(Middleware):
                 raise
             return _failed(f"{exc}\n\n{notice['hint']}")
         if not isinstance(result, ToolResult):
-            return result  # a task's stub: nothing to say it on
+            return result  # not a result: nothing to say it on
         notice = await self._notice(context)
         if notice is None:
             return result

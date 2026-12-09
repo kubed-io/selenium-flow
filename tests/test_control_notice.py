@@ -5,16 +5,11 @@ import base64
 import json
 import re
 import threading
-from datetime import timedelta
 
 import anyio.from_thread
 import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
-from fastmcp.server.middleware import Middleware
-from fastmcp.utilities.tasks import TaskConfig
-from fastmcp_tasks import call_tool_task
-from fastmcp_tasks.models import CreateTaskResult
 from starlette.testclient import TestClient
 
 from kubed.selenium_flow.faults import BidiUnavailable
@@ -90,12 +85,6 @@ def on_loop(fn):
     except RuntimeError:
         return anyio.from_thread.run_sync(fn)
     return fn()
-
-
-def handed_back(server):
-    tunnel = held(server.tunnels, W1, "drk", "control")
-    tunnel.mode = "watch"
-    tunnel.on_mode()
 
 
 PNG = base64.b64encode(b"\x89PNG\r\n\x1a\n").decode()
@@ -246,42 +235,6 @@ async def test_a_screenshot_image_gains_structured_content_with_only_control(ser
     assert result.content[0].type == "image"
     assert result.structured_content == {"control": notice}
     assert result.content[-1].text == notice["hint"]
-
-
-class Seen(Middleware):
-    def __init__(self, into):
-        self.into = into
-
-    async def on_call_tool(self, context, call_next):
-        result = await call_next(context)
-        self.into.append(result)
-        return result
-
-
-async def test_a_create_task_result_passes_untouched(server):
-    """R1: a call that becomes a task returns its stub, untouched, and a pending
-    hand-back is not spent on it: the stub cannot say it."""
-    outer, inner = [], []
-    # The server registers the tasks component itself (`waiting.tasks_component()`).
-    server.mcp.server.middleware.insert(0, Seen(outer))  # outside `Notices`
-    server.mcp.add_middleware(Seen(inner))  # inside it
-
-    @server.mcp.tool(task=TaskConfig(mode="optional", poll_interval=timedelta(seconds=1)))
-    async def tasked() -> dict:
-        return {"done": True}
-
-    await asyncio.to_thread(handed_back, server)
-    async with Client(server.mcp.server) as c:
-        task = await call_tool_task(c, "tasked")
-        result = await task.result()
-        pending = server.controls.unsaid(W1)
-    [stub] = inner
-    assert isinstance(stub, CreateTaskResult)
-    assert outer == [stub] and outer[0] is stub
-    # The wire adds the server's own `meta`; everything the stub says arrives.
-    assert task.create_result.model_dump(exclude={"meta"}) == stub.model_dump(exclude={"meta"})
-    assert result.structured_content == {"done": True}
-    assert pending is not None and pending.state == "released"
 
 
 # ---- #281: the refusal names the wait; the notice says the hand-back ----------

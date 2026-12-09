@@ -10,15 +10,11 @@ from dataclasses import replace
 
 import pytest
 from fastmcp import Client
-from fastmcp.exceptions import ToolError
-from fastmcp_tasks import call_tool_task
 from starlette.testclient import TestClient
 
 from kubed.selenium_flow import faults, secrets
 from kubed.selenium_flow.core.capabilities import CAPABILITIES
 from kubed.selenium_flow.flows.document import step_schemas
-from kubed.selenium_flow.mcp import clients as clients_module
-from kubed.selenium_flow.mcp import waiting
 from kubed.selenium_flow.principal import NO_SUBJECT, Principal
 from kubed.selenium_flow.workspace import locks
 from kubed.selenium_flow.workspace.store import (
@@ -40,7 +36,6 @@ from .fakes import (
     seated,
     shared_of,
 )
-from .test_control_read import over_http
 from .test_golden import AUTH, twin  # noqa: F401 - a fixture, used below
 from .test_locks import in_thread
 from .test_recording_open import Recorder
@@ -257,56 +252,6 @@ def test_a_subject_that_cannot_name_a_session_is_refused():
     with pytest.raises(ValueError, match="session"):
         workspaces.session_of(as_(Principal("oidc", subject="idp|42")))
     assert shared_of(store, "shop").sessions == ["default"]
-
-
-def test_a_tasks_worker_reaches_the_pinned_session(monkeypatch):
-    """Off the request object only the carried pin is read, as only the carried
-    workspace is: never an Sf-Session the snapshot kept."""
-    import kubed.mcp.request as dependencies
-
-    def no_request():
-        raise RuntimeError("no active HTTP request")
-
-    def snapshot(headers):
-        return lambda include_all=False: dict(headers)
-
-    monkeypatch.setattr(dependencies, "get_http_request", no_request)
-    monkeypatch.setattr(dependencies, "get_http_headers", snapshot({
-        "host": "test",
-        "Sf-Session": "spoofed",
-        clients_module.CARRIED: "shop",
-        clients_module.CARRIED_SESSION: "tester",
-    }))
-    assert clients_module.caller().pinned == "tester"
-    monkeypatch.setattr(dependencies, "get_http_headers", snapshot({
-        "host": "test", "Sf-Session": "spoofed", clients_module.CARRIED: "shop",
-    }))
-    assert clients_module.caller().pinned == ""
-
-
-async def test_the_pin_from_the_query_reaches_a_tasks_worker(open_server):
-    """Carried at submission as the workspace is, overwriting one the client
-    sent; a bad pin is refused there, as the tool would refuse it."""
-
-    @open_server.mcp.tool(task=waiting.TASK)
-    async def pinned_to() -> dict:
-        return {"session": clients_module.caller().pinned}
-
-    async with over_http(
-        open_server,
-        "http://test/mcp?workspace=w1&session=tester",
-        headers={clients_module.CARRIED_SESSION: "spoofed"},
-    ) as client:
-        tasked = await (await call_tool_task(client, "pinned_to")).result()
-    assert tasked.structured_content == {"session": "tester"}
-
-    async with over_http(
-        open_server,
-        "http://test/mcp?workspace=w1&session=tester",
-        headers={"Sf-Session": "other"},
-    ) as client:
-        with pytest.raises(ToolError, match="did not run as a task"):
-            await call_tool_task(client, "pinned_to")
 
 
 # ---- a call acts in its session (WS-51, WS-52, WS-59, WS-74, WS-84, SURF-46) -

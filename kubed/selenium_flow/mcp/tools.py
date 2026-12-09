@@ -226,7 +226,7 @@ def register(
     """
     declared: set[str] = set()
 
-    def publish(fn, name: str, description: str | None, task=None):
+    def publish(fn, name: str, description: str | None):
         row = capability(name)
         declared.add(row.name)
         app = AppConfig(visibility=list(row.visibility)) if row.visibility else None
@@ -235,7 +235,6 @@ def register(
             description=description,
             annotations=row.annotations,
             app=app,
-            task=task,
         )(fn)
 
     def act(row: Capability, arguments: dict):
@@ -291,10 +290,9 @@ def register(
 
         return wrap
 
-    def own(name: str, *, description: str | None = None, task=None):
-        """Publish a declaration whose body is its own; ``task`` for one that
-        may run as an MCP task (`waiting.TASK`)."""
-        return lambda fn: publish(fn, name, description, task)
+    def own(name: str, *, description: str | None = None):
+        """Publish a declaration whose body is its own."""
+        return lambda fn: publish(fn, name, description)
 
     @own("open_session")
     @_forwarding(
