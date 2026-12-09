@@ -37,7 +37,8 @@
             "building-flows": "skill://selenium-flow/building-flows/SKILL.md",
             "driving-a-browser": "skill://selenium-flow/driving-a-browser/SKILL.md",
             "signing-in": "skill://selenium-flow/signing-in/SKILL.md"
-          }
+          },
+          "uri": "agent://selenium-flow/explorer.md"
         }
       },
       "agent": "explorer",
@@ -55,6 +56,11 @@
   "agents/list": {
     "agents": [
       {
+        "_meta": {
+          "io.kubed/agent": {
+            "uri": "agent://selenium-flow/explorer.md"
+          }
+        },
         "capabilities": [],
         "description": "Explores a website in your selenium-flow workspace and reports back briefly: what it found, the flows it used, the flows it saved for next time. It works in a session of its own, `explorer` unless you hand it a session name, so you keep using your own browser meanwhile. It starts with no sign-ins of its own. Hand it the question, the starting URL, and the values any flow will need. It changes nothing on the site unless you name the exact step it may take, e.g. \"you may submit the search form\" or \"you may sign in as X\".",
         "name": "explorer"
@@ -96,6 +102,31 @@
   },
   "prompts/get": {
     "build_flow": {
+      "_meta": {
+        "io.kubed/prompt": {
+          "argument-hint": "<task> <url> [name]",
+          "arguments": [
+            {
+              "description": "What the flow should do, in a sentence — \"sign in and open the orders page for an account\".",
+              "name": "task",
+              "required": true
+            },
+            {
+              "description": "Where it starts.",
+              "name": "url",
+              "required": true
+            },
+            {
+              "description": "What to save it as. Leave empty and a name will be proposed from the task.",
+              "name": "name",
+              "required": false
+            }
+          ],
+          "name": "build_flow",
+          "uri": "prompt://selenium-flow/build_flow.md",
+          "uriTemplate": "prompt://selenium-flow/build_flow.md{?arguments}"
+        }
+      },
       "description": "Walk a browser task by hand with selenium-flow, then save it as a flow that can be replayed in one call.",
       "messages": [
         {
@@ -109,6 +140,31 @@
       "resultType": "complete"
     },
     "repair_flow": {
+      "_meta": {
+        "io.kubed/prompt": {
+          "argument-hint": "<flow> [step] [symptom]",
+          "arguments": [
+            {
+              "description": "The flow's name, as flow://flows/_index.md lists it.",
+              "name": "flow",
+              "required": true
+            },
+            {
+              "description": "Which step failed, if you know. Leave empty to find out by running it.",
+              "name": "step",
+              "required": false
+            },
+            {
+              "description": "What went wrong, in a few words. Leave empty to start from the failure itself.",
+              "name": "symptom",
+              "required": false
+            }
+          ],
+          "name": "repair_flow",
+          "uri": "prompt://selenium-flow/repair_flow.md",
+          "uriTemplate": "prompt://selenium-flow/repair_flow.md{?arguments}"
+        }
+      },
       "description": "Fix a saved selenium-flow flow that has stopped working, by looking at the page it fails on.",
       "messages": [
         {
@@ -129,6 +185,29 @@
         "_meta": {
           "fastmcp": {
             "tags": []
+          },
+          "io.kubed/prompt": {
+            "argument-hint": "<task> <url> [name]",
+            "arguments": [
+              {
+                "description": "What the flow should do, in a sentence — \"sign in and open the orders page for an account\".",
+                "name": "task",
+                "required": true
+              },
+              {
+                "description": "Where it starts.",
+                "name": "url",
+                "required": true
+              },
+              {
+                "description": "What to save it as. Leave empty and a name will be proposed from the task.",
+                "name": "name",
+                "required": false
+              }
+            ],
+            "name": "build_flow",
+            "uri": "prompt://selenium-flow/build_flow.md",
+            "uriTemplate": "prompt://selenium-flow/build_flow.md{?arguments}"
           }
         },
         "arguments": [
@@ -155,6 +234,29 @@
         "_meta": {
           "fastmcp": {
             "tags": []
+          },
+          "io.kubed/prompt": {
+            "argument-hint": "<flow> [step] [symptom]",
+            "arguments": [
+              {
+                "description": "The flow's name, as flow://flows/_index.md lists it.",
+                "name": "flow",
+                "required": true
+              },
+              {
+                "description": "Which step failed, if you know. Leave empty to find out by running it.",
+                "name": "step",
+                "required": false
+              },
+              {
+                "description": "What went wrong, in a few words. Leave empty to start from the failure itself.",
+                "name": "symptom",
+                "required": false
+              }
+            ],
+            "name": "repair_flow",
+            "uri": "prompt://selenium-flow/repair_flow.md",
+            "uriTemplate": "prompt://selenium-flow/repair_flow.md{?arguments}"
           }
         },
         "arguments": [
@@ -222,7 +324,8 @@
                 "building-flows": "skill://selenium-flow/building-flows/SKILL.md",
                 "driving-a-browser": "skill://selenium-flow/driving-a-browser/SKILL.md",
                 "signing-in": "skill://selenium-flow/signing-in/SKILL.md"
-              }
+              },
+              "uri": "agent://selenium-flow/explorer.md"
             }
           },
           "description": "Explores a website in your selenium-flow workspace and reports back briefly: what it found, the flows it used, the flows it saved for next time. It works in a session of its own, `explorer` unless you hand it a session name, so you keep using your own browser meanwhile. It starts with no sign-ins of its own. Hand it the question, the starting URL, and the values any flow will need. It changes nothing on the site unless you name the exact step it may take, e.g. \"you may submit the search form\" or \"you may sign in as X\".",
@@ -256,7 +359,9 @@
                   "required": false
                 }
               ],
-              "name": "build_flow"
+              "name": "build_flow",
+              "uri": "prompt://selenium-flow/build_flow.md",
+              "uriTemplate": "prompt://selenium-flow/build_flow.md{?arguments}"
             }
           },
           "description": "Walk a browser task by hand with selenium-flow, then save it as a flow that can be replayed in one call.",
@@ -285,7 +390,9 @@
                   "required": false
                 }
               ],
-              "name": "repair_flow"
+              "name": "repair_flow",
+              "uri": "prompt://selenium-flow/repair_flow.md",
+              "uriTemplate": "prompt://selenium-flow/repair_flow.md{?arguments}"
             }
           },
           "description": "Fix a saved selenium-flow flow that has stopped working, by looking at the page it fails on.",
@@ -786,7 +893,8 @@
                   "building-flows": "skill://selenium-flow/building-flows/SKILL.md",
                   "driving-a-browser": "skill://selenium-flow/driving-a-browser/SKILL.md",
                   "signing-in": "skill://selenium-flow/signing-in/SKILL.md"
-                }
+                },
+                "uri": "agent://selenium-flow/explorer.md"
               }
             },
             "description": "Explores a website in your selenium-flow workspace and reports back briefly: what it found, the flows it used, the flows it saved for next time. It works in a session of its own, `explorer` unless you hand it a session name, so you keep using your own browser meanwhile. It starts with no sign-ins of its own. Hand it the question, the starting URL, and the values any flow will need. It changes nothing on the site unless you name the exact step it may take, e.g. \"you may submit the search form\" or \"you may sign in as X\".",
@@ -834,7 +942,9 @@
                     "required": false
                   }
                 ],
-                "name": "build_flow"
+                "name": "build_flow",
+                "uri": "prompt://selenium-flow/build_flow.md",
+                "uriTemplate": "prompt://selenium-flow/build_flow.md{?arguments}"
               }
             },
             "description": "Walk a browser task by hand with selenium-flow, then save it as a flow that can be replayed in one call.",
@@ -863,7 +973,9 @@
                     "required": false
                   }
                 ],
-                "name": "repair_flow"
+                "name": "repair_flow",
+                "uri": "prompt://selenium-flow/repair_flow.md",
+                "uriTemplate": "prompt://selenium-flow/repair_flow.md{?arguments}"
               }
             },
             "description": "Fix a saved selenium-flow flow that has stopped working, by looking at the page it fails on.",
