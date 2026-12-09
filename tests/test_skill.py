@@ -569,9 +569,13 @@ async def test_every_tool_and_resource_has_a_row(built_ui, server):
     assert not missing, f"{ENTRY_SKILL}/SKILL.md's tool table has no row for {missing}"
 
     table = (SKILLS_DIR / ENTRY_SKILL / "references/RESOURCES.md").read_text()
-    reads = {str(r.uri) for r in await server.mcp.server.list_resources()} | {
-        t.uri_template for t in await server.mcp.server.list_resource_templates()
-    }
+    # As a client lists them: a folder is typed there, and its row is its
+    # index, since the folder itself is not found (SKL-18).
+    async with Client(server.mcp.server) as client:
+        listed = [(str(r.uri), r.mime_type) for r in await client.list_resources()] + [
+            (t.uri_template, t.mime_type) for t in await client.list_resource_templates()
+        ]
+    reads = {f"{u}/_index.md" if kind == "inode/directory" else u for u, kind in listed}
     reads = {u for u in reads if not u.startswith(("ui://", "skill://"))}
     missing = sorted(u for u in reads if not re.search(rf"^\| `{re.escape(u)}` \|", table, re.MULTILINE))
     assert not missing, f"RESOURCES.md's table has no row for {missing}"
