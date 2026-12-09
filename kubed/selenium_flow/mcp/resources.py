@@ -57,6 +57,16 @@ PART_DESCRIPTION = (
 )
 
 
+CONTROL_DESCRIPTION = (
+    "Who holds your session's browser now, as {workspace, control}: "
+    "{holder: agent}, or {holder: person, state, who, since} while a person "
+    "has asked for control (requested) or has it (held). With ?wait=60s "
+    "(or 1500ms, 2m, bare seconds) it answers when that changes, or at the "
+    "wait's end, cut to 30 s; with nobody in control it answers at once. "
+    "Reading it never opens a browser."
+)
+
+
 # A file in Files, one of its folders, or a session's downloads: a library
 # folder, read as its index (Decided 11), the one that holds the file.
 IN_FOLDER = re.compile(
@@ -142,6 +152,12 @@ SESSION_DESCRIPTION = (
 )
 
 NOT_FOUND = " A name with no session is not found."
+
+SESSION_CONTROL_DESCRIPTION = (
+    "Who holds one session's browser now, by name, as "
+    "workspace://current/control says it of yours, and waits the same with "
+    "?wait=." + NOT_FOUND
+)
 
 SESSION_PART_DESCRIPTION = (
     "One key of a session's context, by name, as workspace://current/{part} "

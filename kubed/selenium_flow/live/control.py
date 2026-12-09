@@ -13,6 +13,10 @@ the gate: a dict from Grid id to a frozen `Gate`, replaced whole and never
 mutated, so a worker thread's `refusal` is one dict read. The grant's turn is a
 mark in the lock's queue that the loop polls; no thread waits on the lock for it.
 
+`holder` is what the context's ``control`` says, read from any thread like the
+gate, and `changed` what a ``?wait=`` read of it waits on: the next change of
+that value, the grant and the release included.
+
 `await_control` is the agent's side: it waits for the episode to end and answers
 with what the person did, read through `Workspaces.handed_back`.
 
@@ -25,7 +29,7 @@ import asyncio
 import contextlib
 import functools
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Coroutine, Iterable
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -99,6 +103,16 @@ def _iso(at: float) -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at))
 
 
+def _holding(gate: Gate) -> dict:
+    """The ``control`` value a gate says: the person, asking or holding."""
+    return {
+        "holder": "person",
+        "state": gate.state,
+        "who": names(gate.who),
+        "since": _iso(gate.since),
+    }
+
+
 @dataclass(frozen=True)
 class Gate:
     """What a worker thread reads: replaced whole, never mutated."""
@@ -129,6 +143,15 @@ class Episode:
     # The tunnels asking or holding now, and the grant's poll while requested.
     tunnels: list = field(default_factory=list, repr=False)
     pending: asyncio.Task | None = field(default=None, repr=False)
+
+
+@dataclass(eq=False)
+class Change:
+    """The next change of one session's ``control`` value, and how many reads
+    wait for it; set and dropped at the change, dropped by its last waiter."""
+
+    event: asyncio.Event = field(default_factory=asyncio.Event)
+    waiting: int = 0
 
 
 @dataclass(frozen=True)
@@ -171,6 +194,7 @@ class Controls:
         self._episodes: dict[str, Episode] = {}  # workspace -> requested or held
         self._unsaid: dict[str, Episode] = {}  # workspace -> its last hand-back
         self._gates: dict[str, Gate] = {}  # Grid id -> read from any thread
+        self._changes: dict[str, Change] = {}  # workspace -> its next change
         # From `stop` to the next `start`: a waiter let go answers at once,
         # never reading a page behind a call's turn on the lock.
         self.stopped = False
@@ -316,13 +340,25 @@ class Controls:
             self._gates.pop(episode.grid_id, None)
         self._unsaid[episode.workspace] = episode
         episode.done.set()
+        self._changed(episode.workspace)
 
     def _shut(self, episode: Episode) -> None:
         """Replace the episode's gate whole with what it is now."""
         state = "held" if episode.state == "held" else "requested"
         since = episode.granted if state == "held" else episode.since
         who = tuple(dict.fromkeys(t.who for t in episode.tunnels))
-        self._gates[episode.grid_id] = Gate(episode.workspace, who, since, state)
+        gate = Gate(episode.workspace, who, since, state)
+        before = self._gates.get(episode.grid_id)
+        self._gates[episode.grid_id] = gate
+        if before is None or _holding(before) != _holding(gate):
+            self._changed(episode.workspace)
+
+    def _changed(self, workspace: str) -> None:
+        """The workspace's ``control`` value changed: every read waiting on it
+        answers."""
+        change = self._changes.pop(workspace, None)
+        if change is not None:
+            change.event.set()
 
     # ---- what the callers hear ----------------------------------------------------
 
@@ -343,12 +379,32 @@ class Controls:
         gate = None if episode is None else self._gates.get(episode.grid_id)
         if gate is None or gate.workspace != key:
             return {"holder": "agent"}
-        return {
-            "holder": "person",
-            "state": gate.state,
-            "who": names(gate.who),
-            "since": _iso(gate.since),
-        }
+        return _holding(gate)
+
+    def changed(self, key: str) -> Coroutine[None, None, None] | None:
+        """What a ``?wait=`` read of the session ``key``'s control waits on:
+        None while nobody holds or asks for it, so the read answers at once;
+        else a coroutine that returns at the next change of the value, the
+        grant and the release included. On the loop.
+
+        The coroutine is the reader's, and cancelling it changes nothing of
+        the person's: it waits on an event of its own, dropped by its last
+        waiter, never on the episode."""
+        if key not in self._episodes:
+            return None
+        return self._next_change(key)
+
+    async def _next_change(self, key: str) -> None:
+        change = self._changes.get(key)
+        if change is None:
+            change = self._changes[key] = Change()
+        change.waiting += 1
+        try:
+            await change.event.wait()
+        finally:
+            change.waiting -= 1
+            if not change.waiting and self._changes.get(key) is change:
+                del self._changes[key]
 
     def controlling(self, workspace: str, who: str) -> bool:
         """Whether ``who`` holds Control of the workspace now: never while requested."""

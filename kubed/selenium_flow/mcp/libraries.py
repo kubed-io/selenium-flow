@@ -189,6 +189,23 @@ async def _nameless(read, *args, **kwargs):
         raise NotFound(nameless(str(exc))) from None
 
 
+async def _control_changes(workspaces, key):
+    """`Controls.changed` for the session ``key()`` names, resolved in a worker
+    thread since it reads the store; the wait itself holds none, and no turn.
+
+    Misses nothing itself (Decided 4): a session it cannot resolve, no workspace
+    named, no such session, another subject's, is None, and the read answers
+    at once with its own miss or value."""
+    controls = workspaces.control
+    if controls is None:
+        return None
+    try:
+        resolved = await anyio.to_thread.run_sync(key)
+    except Exception:  # noqa: BLE001 - the read says what is wrong, at once
+        return None
+    return controls.changed(resolved)
+
+
 def _path(uri: str) -> str:
     """A node's path: ``uri`` without its scheme."""
     return uri.split("://", 1)[1]
@@ -235,6 +252,27 @@ class WorkspaceLibrary(Library):
     )
     async def current(self, caller) -> dict:
         return await _answered(self.workspaces.describe, clients.caller())
+
+    # A literal path beats `current/{part}`, and only it takes `?wait=`: a
+    # `?wait=` on any other part stays kubed-mcp's miss.
+    @item(
+        f"{CURRENT}/control",
+        name="Current Workspace, control",
+        description=described.CONTROL_DESCRIPTION,
+        mime_type=JSON,
+        waits="control_changes",
+    )
+    async def control(self, caller) -> dict:
+        return await _answered(
+            self.workspaces.describe_part, clients.caller(), "control"
+        )
+
+    async def control_changes(self, caller):
+        """What a ``?wait=`` read of control waits on (`Controls.changed`)."""
+        caller = clients.caller()
+        return await _control_changes(
+            self.workspaces, lambda: self.workspaces.reading(caller)
+        )
 
     @item(
         f"{CURRENT}/{{part}}",
@@ -608,12 +646,32 @@ class SessionLibrary(Library):
         )
 
     @item(
+        "{name}/control",
+        name="Session Control",
+        description=described.SESSION_CONTROL_DESCRIPTION,
+        mime_type=JSON,
+        waits="named_control_changes",
+    )
+    async def control(self, caller, name: str) -> dict:
+        return await self._part(name, "control")
+
+    async def named_control_changes(self, caller, name: str):
+        """What a ``?wait=`` read of a named session's control waits on."""
+        caller, files = clients.caller(), self.files
+        return await _control_changes(
+            self.workspaces, lambda: files.named(caller, name)[1]
+        )
+
+    @item(
         "{name}/{part}",
         name="Session, one part",
         description=described.SESSION_PART_DESCRIPTION,
         mime_type=JSON,
     )
     async def part(self, caller, name: str, part: str) -> dict:
+        return await self._part(name, part)
+
+    async def _part(self, name: str, part: str) -> dict:
         at = f"session://{name}"
         workspaces = self.workspaces
         return await self._of(

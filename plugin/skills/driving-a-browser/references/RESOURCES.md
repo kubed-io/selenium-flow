@@ -14,6 +14,8 @@ own address is not found. A URI takes no query: narrow the console and the netwo
 |---|---|
 | `workspace://current` | your own session: page, browser, window, `live`, `in_frame`, `tabs`, and `sessions` |
 | `workspace://current/{part}` | one key of that, for instance `url` or `grid_timeout`; null when there is none |
+| `workspace://current/control` | who holds your browser now: `{holder: agent}`, or a person asking or holding |
+| `workspace://current/control{?wait}` | the same, answered when it changes, as `?wait=60s`; at once with nobody in control |
 | `workspace://files/_index.md` | Files, each file with a link, and the two folders below |
 | `workspace://files/{name}` | one file in Files |
 | `workspace://files/screenshots/_index.md` | screenshots not kept yet |
@@ -45,6 +47,7 @@ own address is not found. A URI takes no query: narrow the console and the netwo
 | `session://{name}/site-data/{site}` | one site of it; httpOnly values masked |
 | `session://{name}/downloads/_index.md` | that session's downloads, to `keep_file` or `upload_file` |
 | `session://{name}/downloads/{file}` | one of those |
+| `session://{name}/control{?wait}` | who holds that session's browser, waited on the same |
 | `session://{name}/{part}` | one key of that session's context, as `workspace://current/{part}` is of yours |
 | `secret://secrets` | the secrets you may type, never their values |
 | `flow://flows/_index.md` | the flows you can run |

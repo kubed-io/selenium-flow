@@ -20,6 +20,7 @@ from importlib.metadata import PackageNotFoundError, version
 from kubed.mcp import QuickMCP
 
 from ..core.capabilities import CAPABILITIES, capability
+from ..mcp.libraries import WorkspaceLibrary
 from ..names import DISTRIBUTION
 from .schemas import (
     _FILE_OPERATIONS,
@@ -252,7 +253,7 @@ async def build_spec(
     paths.setdefault(browser_root, {})["get"] = {
         "operationId": "currentWorkspace",
         "x-mcp-resource": status.RESOURCE_URI,
-        "parameters": list(WORKSPACE_PARAMETERS),
+        "parameters": [*WORKSPACE_PARAMETERS, WAIT_PARAMETER],
         "summary": "What this workspace is, and whether it holds a browser.",
         "description": status.DESCRIPTION,
         "tags": ["browser"],
@@ -531,6 +532,20 @@ GONE_BROWSER = (
     "No such browser session. It ended, the Grid reaped it, "
     "or the id was never real. Open a new one and retry."
 )
+# `GET /browser?wait=`, as `workspace://current/control?wait=` reads (LIVE-44).
+WAIT_PARAMETER = {
+    "name": "wait",
+    "in": "query",
+    "required": False,
+    "schema": {"type": "string"},
+    "description": (
+        "How long to wait for control to change before answering, as 30s, "
+        "1500ms, 2m or bare seconds, cut to "
+        f"{WorkspaceLibrary.wait_cap:g} s; with nobody in control, 0 or a "
+        "value that does not parse, it answers at once."
+    ),
+}
+
 CONTROLLED = (
     "A person holds this workspace's browser in the live view. Call POST "
     "/browser/await-control, then retry."

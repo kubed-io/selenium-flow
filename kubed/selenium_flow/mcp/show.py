@@ -56,6 +56,8 @@ def _exactly(form: str, component: str) -> View:
 # it. Every URI the server serves has a row (tests/test_show_inventory.py).
 VIEWS: tuple[View, ...] = (
     _exactly("workspace://current", "context"),
+    # Control is a part like any other, drawn before the row that would take it.
+    _exactly("workspace://current/control", "document"),
     View(
         "workspace://current/{part}",
         re.compile(r"workspace://current/[^/]+"),
@@ -179,6 +181,11 @@ VIEWS: tuple[View, ...] = (
         entry=True,
     ),
     # One key of a named session's context, after every literal path under it.
+    View(
+        "session://{name}/control",
+        re.compile(r"session://[^/?]+/control"),
+        "document",
+    ),
     View(
         "session://{name}/{part}",
         re.compile(r"session://[^/?]+/[^/?]+"),

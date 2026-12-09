@@ -16,6 +16,8 @@ sessions a call acts in is the body's ``session``, as on the tool, or the pin.
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import inspect
 import logging
 from dataclasses import replace
@@ -32,8 +34,10 @@ from .config import LiveSettings
 from .core.actions import Actions
 from .core.capabilities import CAPABILITIES, ENDPOINTS, Capability
 from .http import answer as answer_module
+from .http import wait as wait_module
 from .live import control as control_module
 from .mcp import resources
+from .mcp.libraries import WorkspaceLibrary
 from .principal import ADMIN
 from .spec import build_spec
 from .workspace import settings
@@ -157,20 +161,26 @@ def register(
 
     @mcp.custom_route(browser_root, methods=["GET"], name="browser_status")
     async def browser_status(request: Request) -> JSONResponse:
-        """What this workspace is and whether it holds a browser. Opens nothing."""
-        # Named by `request` here, where MCP says `query` or `header`. With a
-        # token only its holder gets here, the admin; an open server has none.
+        """What this workspace is and whether it holds a browser. Opens nothing.
+
+        ``?wait=`` waits, as `workspace://current/control?wait=` does, for its
+        ``control`` to change, up to `WorkspaceLibrary.wait_cap`; on the loop,
+        holding no worker thread and no turn while it waits."""
+        wait = wait_module.seconds(request.query_params.get("wait"))
+
+        async def status(caller, _body):
+            # Named by `request` here, where MCP says `query` or `header`. With
+            # a token only its holder gets here, the admin; an open server has
+            # none.
+            caller = replace(
+                caller, named_by="request", principal=ADMIN if token else None
+            )
+            if wait is not None:
+                await _control_changed(workspaces, caller, wait)
+            return await run_in_threadpool(workspaces.describe, caller)
+
         return await answer_module.answer(
-            request,
-            token,
-            "status",
-            lambda caller, _body: workspaces.describe(
-                replace(
-                    caller, named_by="request", principal=ADMIN if token else None
-                )
-            ),
-            log,
-            configs=workspaces.configs,
+            request, token, "status", status, log, configs=workspaces.configs
         )
 
     # The literal route first, so the listing is never taken for the template.
@@ -232,6 +242,25 @@ def register(
             mcp, token, browser_root, row.http_method, name, what, call,
             workspaces.configs,
         )
+
+
+async def _control_changed(workspaces: Workspaces, caller, wait: float) -> None:
+    """Return when the caller's session's ``control`` changes, ``wait``
+    seconds pass, cut to the cap, or at once when nobody holds or asks for
+    it. A session it cannot resolve waits for nothing: `describe` says why."""
+    controls = workspaces.control
+    if controls is None:
+        return
+    try:
+        key = await run_in_threadpool(workspaces.reading, caller)
+    except Exception:  # noqa: BLE001 - the answer says what is wrong, at once
+        return
+    pending = controls.changed(key)
+    if pending is None:
+        return
+    with contextlib.suppress(TimeoutError):
+        async with asyncio.timeout(min(wait, WorkspaceLibrary.wait_cap)):
+            await pending
 
 
 def _bind(mcp, token, route, http_method, name, what, call, configs) -> None:

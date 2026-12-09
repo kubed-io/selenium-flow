@@ -11,8 +11,10 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import threading
 from contextlib import asynccontextmanager
 
+import anyio
 import httpx2
 import pytest
 from fastmcp import Client
@@ -20,6 +22,7 @@ from fastmcp.client.transports import StreamableHttpTransport
 
 from kubed.selenium_flow.live.tunnel import Tunnel
 from kubed.selenium_flow.server import SeleniumMCP
+from kubed.selenium_flow.workspace import locks
 
 from .conftest import TOKEN, calling_as
 from .fakes import FakePeer, held, seated, untabbed, visits
@@ -338,3 +341,301 @@ async def test_literal_paths_still_win(server, named, monkeypatch):
     # Each folder's own index, listing its file template.
     assert downloads.text.startswith("session://downloads/{name}: ")
     assert theirs.text.startswith("session://tester/downloads/{file}: ")
+
+
+# ---- Task 3: the wait read (LIVE-44, Decided 3, 4, 8) --------------------------
+
+SOONER = 1  # an answer at a change, or at a cut cap, comes this fast
+
+
+def capped(monkeypatch, seconds: float):
+    """Both libraries' ``wait_cap`` at ``seconds``, as kubed-mcp reads it: off
+    the class, through its per-class cache, which forgets the old one."""
+    from kubed.mcp import resources as kubed_resources
+
+    from kubed.selenium_flow.mcp.libraries import SessionLibrary, WorkspaceLibrary
+
+    for library in (WorkspaceLibrary, SessionLibrary):
+        monkeypatch.setattr(library, "wait_cap", seconds)
+        monkeypatch.delitem(kubed_resources._cache, library, raising=False)
+
+
+async def waiting_on(server, key=W1):
+    """Once a read is waiting for the session ``key``'s control to change."""
+    for _ in range(SOON * 100):
+        change = server.controls._changes.get(key)
+        if change is not None and change.waiting:
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError(f"no read began to wait on {key}")
+
+
+async def timed(awaitable):
+    """What ``awaitable`` answers, and how long it took."""
+    start = asyncio.get_running_loop().time()
+    answer = await awaitable
+    return answer, asyncio.get_running_loop().time() - start
+
+
+async def test_a_wait_answers_at_the_hand_back(server, named):
+    tunnel = await hold(server)
+    async with asyncio.timeout(SOON), Client(server.mcp.server) as client:
+        call = asyncio.create_task(timed(read(client, f"{CONTROL}?wait=5s")))
+        await waiting_on(server)
+        await asyncio.sleep(0.2)
+        assert not call.done()
+        hand_back(tunnel)
+        answer, took = await call
+    assert answer == {"workspace": "w1", "control": AGENT}
+    assert took < SOONER
+
+
+async def test_a_wait_answers_when_requested_turns_to_held(server, named, monkeypatch):
+    """Any change of the value ends a wait, the grant included (the
+    controller's ruling on the issue's "when that changes")."""
+    async with asyncio.timeout(SOON), Client(server.mcp.server) as client:
+        asked = Asked(server, monkeypatch)
+        call = asyncio.create_task(read(client, f"{CONTROL}?wait=5s"))
+        await waiting_on(server)
+        assert not call.done()
+        await asked.grant()
+        control = (await call)["control"]
+    assert control["holder"] == "person" and control["state"] == "held"
+
+
+async def test_a_wait_answers_at_a_withdrawn_request(server, named, monkeypatch):
+    async with asyncio.timeout(SOON), Client(server.mcp.server) as client:
+        asked = Asked(server, monkeypatch)
+        call = asyncio.create_task(read(client, f"{CONTROL}?wait=5s"))
+        await waiting_on(server)
+        hand_back(asked.tunnel)
+        assert (await call)["control"] == AGENT
+
+
+async def test_a_wait_answers_when_the_browser_ends(server, named):
+    await hold(server)
+    async with asyncio.timeout(SOON), Client(server.mcp.server) as client:
+        call = asyncio.create_task(read(client, f"{CONTROL}?wait=5s"))
+        await waiting_on(server)
+        server.browser.alive.clear()
+        server.controls.ended(GRID)  # `session.ended`
+        assert (await call)["control"] == AGENT
+    assert server.browser.opened == 0
+
+
+async def test_with_nobody_in_control_a_wait_answers_at_once(server, named):
+    async with asyncio.timeout(SOON), Client(server.mcp.server) as client:
+        answer, took = await timed(read(client, f"{CONTROL}?wait=60s"))
+        tester_answer, tester_took = await timed(
+            read(client, "session://default/control?wait=60s")
+        )
+    assert answer == {"workspace": "w1", "control": AGENT}
+    assert tester_answer == answer
+    assert took < SOONER and tester_took < SOONER
+    assert not server.controls._changes
+    async with web(server) as client:
+        response, took = await timed(
+            client.get("/browser?wait=60s", headers={"Sf-Workspace": "w1"})
+        )
+    assert response.json()["control"] == AGENT and took < SOONER
+
+
+async def test_a_wait_is_cut_to_the_cap(server, named, monkeypatch):
+    capped(monkeypatch, 0.2)
+    await hold(server)
+    async with asyncio.timeout(SOON), Client(server.mcp.server) as client:
+        answer, took = await timed(read(client, f"{CONTROL}?wait=60s"))
+    assert answer["control"]["state"] == "held"
+    assert 0.2 <= took < SOONER
+    # Nothing is left waiting once the cap ends the read.
+    assert not server.controls._changes
+
+
+async def test_a_named_session_waits_on_its_own_episode(server, named):
+    own = await hold(server)
+    theirs = await tester(server)
+    async with asyncio.timeout(SOON), Client(server.mcp.server) as client:
+        call = asyncio.create_task(read(client, "session://tester/control?wait=2s"))
+        await waiting_on(server, TESTER)
+        hand_back(own)
+        await asyncio.sleep(0.2)
+        assert not call.done()
+        hand_back(theirs)
+        assert (await call) == {"workspace": "w1", "control": AGENT}
+
+
+async def test_a_wait_never_says_the_hand_back(server, named):
+    tunnel = await hold(server)
+    async with asyncio.timeout(SOON), Client(server.mcp.server) as client:
+        call = asyncio.create_task(read(client, f"{CONTROL}?wait=5s"))
+        await waiting_on(server)
+        hand_back(tunnel)
+        await call
+        # The summary is the next tool result's to say (Task 4), not the read's.
+        assert not server.controls.quiet()
+        assert server.controls.notice(W1)["state"] == "handed_back"
+
+
+OURS = {"_next_change", "_settled", "unshared", "until", "read"}
+
+
+def ours() -> list[asyncio.Task]:
+    """The tasks still running a wait's coroutines: kubed-mcp's or ours."""
+    return [
+        task for task in asyncio.all_tasks()
+        if getattr(task.get_coro(), "__name__", "") in OURS
+    ]
+
+
+async def test_a_cancelled_wait_changes_nothing(server, named):
+    tunnel = await hold(server)
+    episode = server.controls._episodes[W1]
+    gate = server.controls._gates[GRID]
+    async with asyncio.timeout(SOON), Client(server.mcp.server) as client:
+        # The server's own tasks start with its first request.
+        await read(client, CONTROL)
+        await asyncio.sleep(0.2)
+        before = len(asyncio.all_tasks())
+        call = asyncio.create_task(read(client, f"{CONTROL}?wait=10s"))
+        await waiting_on(server)
+        assert ours()
+        await asyncio.sleep(0.1)
+        call.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await call
+        for _ in range(SOON * 100):
+            if not server.controls._changes and not ours():
+                break
+            await asyncio.sleep(0.01)
+        # No waiter and no task is left behind ...
+        assert not server.controls._changes and not ours()
+        assert len(asyncio.all_tasks()) <= before
+        # ... and the episode is the person's, as it was.
+        assert server.controls._episodes[W1] is episode
+        assert server.controls._gates[GRID] is gate
+        assert not episode.done.is_set()
+        hand_back(tunnel)
+        assert server.controls.notice(W1)["state"] == "handed_back"
+
+
+async def test_a_wait_holds_no_thread_and_no_turn(server, named, monkeypatch):
+    """While a call holds the session's turn and the worker pool has one
+    thread, a waiting read leaves that thread to the others and answers at
+    the hand-back."""
+    tunnel = await hold(server)
+    limiter = anyio.to_thread.current_default_thread_limiter()
+    monkeypatch.setattr(limiter, "total_tokens", 1)
+    holding, release = threading.Event(), threading.Event()
+
+    def call():
+        with locks.driving(GRID):
+            holding.set()
+            release.wait(SOON)
+
+    turn = threading.Thread(target=call, daemon=True)
+    turn.start()
+    try:
+        assert holding.wait(SOON), "the call never took its turn"
+        async with asyncio.timeout(SOON), Client(server.mcp.server) as client:
+            waiting = asyncio.create_task(read(client, f"{CONTROL}?wait=5s"))
+            await waiting_on(server)
+            # The one thread is free: another read runs while this one waits.
+            url, took = await timed(read(client, "workspace://current/url"))
+            assert url["workspace"] == "w1" and took < 0.5
+            assert limiter.borrowed_tokens == 0
+            hand_back(tunnel)
+            answer, took = await timed(waiting)
+        assert answer["control"] == AGENT and took < 0.5
+    finally:
+        release.set()
+        turn.join(SOON)
+
+
+@pytest.mark.parametrize("value", ["abc", "-1", "1h", "99999999999", "", "0"])
+async def test_any_wait_value_is_an_answer(server, named, monkeypatch, value):
+    """A value kubed-mcp cannot read is no wait, never an error (DLV-5)."""
+    capped(monkeypatch, 0.2)
+    await hold(server)
+    async with asyncio.timeout(SOON), Client(server.mcp.server) as client:
+        answer, took = await timed(read(client, f"{CONTROL}?wait={value}"))
+    assert answer["control"]["state"] == "held" and took < SOONER
+    await hold(server)  # the client's exit stopped the server, and released it
+    async with web(server) as client:
+        response, took = await timed(
+            client.get(f"/browser?wait={value}", headers={"Sf-Workspace": "w1"})
+        )
+    assert response.status_code == 200, response.text
+    assert response.json()["control"]["state"] == "held" and took < SOONER
+
+
+async def test_wait_on_another_part_is_a_miss(server, named):
+    from mcp.shared.exceptions import MCPError
+
+    await tester(server)
+    async with asyncio.timeout(SOON), Client(server.mcp.server) as client:
+        for uri in (
+            "workspace://current/url?wait=5s",
+            "workspace://current?wait=5s",
+            "session://tester/url?wait=5s",
+        ):
+            with pytest.raises(MCPError, match="a library address takes no query"):
+                await read(client, uri)
+
+
+async def test_the_waiting_items_are_listed_as_templates(server):
+    async with Client(server.mcp.server) as client:
+        templates = {t.uri_template for t in await client.list_resource_templates()}
+    assert {
+        "workspace://current/control{?wait}",
+        "session://{name}/control{?wait}",
+    } <= templates
+
+
+async def test_get_browser_waits_like_the_resource(server):
+    tunnel = await hold(server)
+    async with web(server) as client:
+        call = asyncio.create_task(
+            client.get("/browser?wait=5s", headers={"Sf-Workspace": "w1"})
+        )
+        await waiting_on(server)
+        await asyncio.sleep(0.2)
+        assert not call.done()
+        hand_back(tunnel)
+        response = await call
+    assert response.status_code == 200, response.text
+    whole = response.json()
+    assert whole["control"] == AGENT
+    assert whole["workspace"] == "w1" and "live" in whole
+
+
+async def test_get_browser_waits_up_to_the_cap(server, monkeypatch):
+    capped(monkeypatch, 0.2)
+    await hold(server)
+    async with web(server) as client:
+        response, took = await timed(
+            client.get("/browser?wait=60s", headers={"Sf-Workspace": "w1"})
+        )
+    assert response.json()["control"]["state"] == "held"
+    assert 0.2 <= took < SOONER
+    assert not server.controls._changes
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["0", "1", "30", "30s", "1500ms", "2m", "0ms", "0m", "0123", "9999999999",
+     "99999999999", "", "abc", "-1", "1h", "1.5", "1.5s", " 1", "1 ", "1S",
+     chr(0x661), "1sm", "ms", "m"],
+)
+def test_the_wait_grammar_is_kubed_mcps(value):
+    from kubed.mcp._wait import duration as theirs
+
+    from kubed.selenium_flow.http import wait
+
+    assert wait.duration(value) == theirs(value)
+    assert wait.seconds(value) == (theirs(value) or None)
+
+
+def test_no_wait_is_no_wait():
+    from kubed.selenium_flow.http import wait
+
+    assert wait.seconds(None) is None
