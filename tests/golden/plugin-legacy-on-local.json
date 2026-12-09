@@ -125,7 +125,7 @@
               "argument-hint": "<flow> [step] [symptom]",
               "arguments": [
                 {
-                  "description": "The flow's name, as flow://flows lists it.",
+                  "description": "The flow's name, as flow://flows/_index.md lists it.",
                   "name": "flow",
                   "required": true
                 },
@@ -208,25 +208,25 @@
       "uri": "workspace://network/xhr"
     },
     {
-      "description": "The files in Files: prints, and anything kept with keep_file. Also names two folders — workspace://files/screenshots and workspace://files/recordings — each with its own listing. Your session's downloads are session://downloads, a named session's session://{name}/downloads.\n\nEvery entry carries its own uri, to keep with keep_file(uri), and a URL that opens in a browser for a while, so an image can be shown to someone rather than described to them.",
+      "description": "The files in Files: prints, and anything kept with keep_file. Also names two folders, each with its own listing: workspace://files/screenshots/_index.md and workspace://files/recordings/_index.md. session://downloads/_index.md lists your session's downloads, and session://{name}/downloads/_index.md a named session's.\n\nEvery entry carries its own uri, to keep with keep_file(uri), and a URL that opens in a browser for a while, so an image can be shown to someone rather than described to them.",
       "mimeType": "inode/directory",
       "name": "Workspace Files",
       "uri": "workspace://files"
     },
     {
-      "description": "This workspace's saved screenshots, not yet kept. keep_file(uri) moves one into workspace://files, where it stays until a person deletes it. Prints land in Files directly, not here.",
+      "description": "This workspace's saved screenshots, not yet kept. keep_file(uri) moves one into Files, where it stays until a person deletes it. Prints land in Files directly, not here.",
       "mimeType": "inode/directory",
       "name": "Screenshots",
       "uri": "workspace://files/screenshots"
     },
     {
-      "description": "This workspace's recordings: one video per browser opened with open_session(record=true), filed shortly after that browser ends. keep_file(uri) moves one into workspace://files. Each entry's url plays it; reading one by its uri answers that entry, not the video.",
+      "description": "This workspace's recordings: one video per browser opened with open_session(record=true), filed shortly after that browser ends. keep_file(uri) moves one into Files. Each entry's url plays it; reading one by its uri answers that entry, not the video.",
       "mimeType": "inode/directory",
       "name": "Recordings",
       "uri": "workspace://files/recordings"
     },
     {
-      "description": "Your own session's downloads; session://{name}/downloads lists another's. They belong to the browser and disappear when it ends or the Grid reaps it; keep_file(uri) copies one into workspace://files before that happens. With no session open, reading it says so.",
+      "description": "Your own session's downloads; session://{name}/downloads/_index.md lists another's. They belong to the browser and disappear when it ends or the Grid reaps it; keep_file(uri) copies one into Files before that happens. With no session open, reading it says so.",
       "mimeType": "inode/directory",
       "name": "Downloads",
       "uri": "session://downloads"
@@ -337,7 +337,7 @@
                 "argument-hint": "<flow> [step] [symptom]",
                 "arguments": [
                   {
-                    "description": "The flow's name, as flow://flows lists it.",
+                    "description": "The flow's name, as flow://flows/_index.md lists it.",
                     "name": "flow",
                     "required": true
                   },
@@ -384,7 +384,7 @@
   },
   "resources/templates/list": [
     {
-      "description": "One saved flow, with its steps. The name comes from the flow://flows listing.",
+      "description": "One saved flow, with its steps. The name comes from flow://flows/_index.md.",
       "mimeType": "application/json",
       "name": "Saved Flow",
       "uriTemplate": "flow://flows/{name}"
@@ -426,25 +426,25 @@
       "uriTemplate": "workspace://network/{id}"
     },
     {
-      "description": "One file from Files, as bytes, carrying its own media type. The name comes from the workspace://files listing. A video (a kept recording) answers its entry instead, as JSON: its url plays it.",
+      "description": "One file from Files, as bytes, carrying its own media type. The name comes from workspace://files/_index.md. A video (a kept recording) answers its entry instead, as JSON: its url plays it.",
       "mimeType": "application/octet-stream",
       "name": "Workspace File",
       "uriTemplate": "workspace://files/{name}"
     },
     {
-      "description": "One screenshot, as bytes, from workspace://files/screenshots. It answers after the browser that took it has gone, because a screenshot is already ours (§F1.10).",
+      "description": "One screenshot, as bytes, as workspace://files/screenshots/_index.md lists it. It answers after the browser that took it has gone, because a screenshot is already ours (§F1.10).",
       "mimeType": "application/octet-stream",
       "name": "Screenshot",
       "uriTemplate": "workspace://files/screenshots/{name}"
     },
     {
-      "description": "One recording from workspace://files/recordings, described: its url plays it. Not the video's bytes — a model cannot watch one, and a resource would carry it as base64.",
+      "description": "One recording, as workspace://files/recordings/_index.md lists it, described: its url plays it. Not the video's bytes — a model cannot watch one, and a resource would carry it as base64.",
       "mimeType": "application/json",
       "name": "Recording",
       "uriTemplate": "workspace://files/recordings/{name}"
     },
     {
-      "description": "One download, as bytes, from session://downloads — read from the browser itself, so this answers only while it is open. keep_file(uri) copies it somewhere that outlives the browser.",
+      "description": "One download, as bytes, as session://downloads/_index.md lists it — read from the browser itself, so this answers only while it is open. keep_file(uri) copies it somewhere that outlives the browser.",
       "mimeType": "application/octet-stream",
       "name": "Download",
       "uriTemplate": "session://downloads/{name}"
@@ -456,7 +456,7 @@
       "uriTemplate": "session://{name}"
     },
     {
-      "description": "The downloads of one session's browser, by name, as session://downloads lists yours. A name with no session is not found.",
+      "description": "The downloads of one session's browser, by name, as session://downloads/_index.md lists yours. A name with no session is not found.",
       "mimeType": "inode/directory",
       "name": "Session Downloads",
       "uriTemplate": "session://{name}/downloads"
