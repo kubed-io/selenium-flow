@@ -12,7 +12,7 @@ from fastmcp import Client
 from fastmcp.exceptions import ToolError
 from starlette.testclient import TestClient
 
-from kubed.selenium_flow.faults import BidiUnavailable
+from kubed.selenium_flow.faults import BidiUnavailable, ScrubFailed
 from kubed.selenium_flow.http import files as files_module
 from kubed.selenium_flow.live.control import NOTICE_HELD, NOTICE_REQUESTED
 from kubed.selenium_flow.live.tunnel import Tunnel
@@ -398,6 +398,23 @@ async def test_a_withdrawn_request_and_an_ended_browser_are_said_without_look(
     assert live.browser.opened == 0
 
 
+async def test_end_browser_after_a_hand_back_says_the_agent_ended_it(live, monkeypatch):
+    """Final review N6: the browser ended by this call, after the person
+    handed back, is never said as ended while they had control."""
+    hand_back(await hold(live))
+    monkeypatch.setattr(live.grid, "quit", lambda sid: live.browser.alive.discard(sid))
+    async with asyncio.timeout(5), Client(live.mcp.server) as c:
+        result = await c.call_tool("end_browser", {})
+    control = result.structured_content["control"]
+    assert control["ended"] is True
+    assert "while alex had control" not in control["hint"]
+    assert re.fullmatch(
+        r"alex handed back at \d\d:\d\d UTC after \d+s; visited lists the 2 pages "
+        r"they reached, oldest first\. This call ended the browser\.",
+        control["hint"],
+    ), control["hint"]
+
+
 async def test_a_failed_call_says_the_hint_and_spends_it(live):
     hand_back(await hold(live))
     async with asyncio.timeout(5), Client(live.mcp.server) as c:
@@ -411,6 +428,12 @@ async def test_a_failed_call_says_the_hint_and_spends_it(live):
     error, _, hint = said.partition("\n\n")
     assert error.startswith("Error calling tool 'keep_file': ")
     assert hint.startswith("alex handed back at ") and hint.endswith(LOOK)
+    # Final review M3: it carries no `visited`, so its hint names none.
+    assert re.fullmatch(
+        r"alex handed back at \d\d:\d\d UTC after \d+s; they reached 2 pages\. "
+        + re.escape(LOOK),
+        hint,
+    ), hint
     assert not failed.structured_content or "control" not in failed.structured_content
     assert "control" not in after.structured_content
 
@@ -442,6 +465,94 @@ async def test_a_cancelled_call_leaves_the_hand_back_unsaid(live, monkeypatch):
         monkeypatch.setattr(live.workspaces, "handed_back", summary)
         again = await c.call_tool("keep_file", {"uri": URI})
     assert again.structured_content["control"]["state"] == "handed_back"
+
+
+# A summary read that fails: `handed_back`'s scrub failing closed, or the store
+# read under `_live`. Its text carries a value no log line may say.
+LEAK = "redis://store.invalid:6379 hunter22-zz"
+
+
+class StoreDown(ConnectionError):
+    pass
+
+
+def scrub_fails(server, monkeypatch):
+    def failed(*_args, **_kwargs):
+        raise ScrubFailed() from ValueError(LEAK)
+
+    monkeypatch.setattr(server.workspaces, "handed_back", failed)
+
+
+def store_fails(server, monkeypatch):
+    def down(_name):
+        raise StoreDown(LEAK)
+
+    monkeypatch.setattr(server.workspaces, "_live", down)
+
+
+SUMMARY_FAILS = {"scrub": (scrub_fails, "ScrubFailed"), "store": (store_fails, "StoreDown")}
+SUCCEEDS = {
+    "keep_file": ("keep_file", {"uri": URI}),
+    "navigate": ("navigate", {"url": "https://example.test/next"}),
+}
+
+
+@pytest.mark.parametrize("fails", sorted(SUMMARY_FAILS))
+@pytest.mark.parametrize("call", sorted(SUCCEEDS))
+async def test_a_summary_that_cannot_be_read_never_fails_the_call(
+    live, monkeypatch, caplog, call, fails
+):
+    """Final review I1: the call succeeded, so it answers its own result, and
+    the hand-back is said on the next one."""
+    monkeypatch.setattr(
+        live.actions, "navigate",
+        lambda sid, **kw: {"url": kw["url"], "title": "Next"},
+    )
+    hand_back(await hold(live))
+    summary = live.workspaces.handed_back
+    live_of = live.workspaces._live
+    breaks, named = SUMMARY_FAILS[fails]
+    breaks(live, monkeypatch)
+    tool, arguments = SUCCEEDS[call]
+    caplog.set_level("DEBUG")
+    async with asyncio.timeout(5), Client(live.mcp.server) as c:
+        result = await c.call_tool(tool, arguments)
+        monkeypatch.setattr(live.workspaces, "handed_back", summary)
+        monkeypatch.setattr(live.workspaces, "_live", live_of)
+        kept_again(live)
+        after = await c.call_tool("keep_file", {"uri": URI})
+    assert not result.is_error
+    assert "control" not in (result.structured_content or {})
+    assert all("handed back" not in t for t in texts(result))
+    assert after.structured_content["control"]["state"] == "handed_back"
+    assert after.structured_content["control"]["hint"].startswith("alex handed back at ")
+    said = [r.getMessage() for r in caplog.records if "hand-back" in r.getMessage()]
+    assert len(said) == 1 and named in said[0], said
+    assert all("store.invalid" not in r.getMessage() for r in caplog.records)
+    assert all("hunter22" not in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.parametrize("fails", sorted(SUMMARY_FAILS))
+async def test_a_failed_call_whose_summary_cannot_be_read_keeps_its_own_error(
+    live, monkeypatch, fails
+):
+    hand_back(await hold(live))
+    summary = live.workspaces.handed_back
+    live_of = live.workspaces._live
+    SUMMARY_FAILS[fails][0](live, monkeypatch)
+    async with asyncio.timeout(5), Client(live.mcp.server) as c:
+        failed = await c.call_tool(
+            "keep_file", {"uri": "workspace://files/recordings/nope.mp4"},
+            raise_on_error=False,
+        )
+        monkeypatch.setattr(live.workspaces, "handed_back", summary)
+        monkeypatch.setattr(live.workspaces, "_live", live_of)
+        after = await c.call_tool("keep_file", {"uri": URI})
+    [said] = texts(failed)
+    assert failed.is_error and "nope.mp4" in said
+    assert said.startswith("Error calling tool 'keep_file': ")
+    assert "\n\n" not in said and "handed back" not in said
+    assert after.structured_content["control"]["state"] == "handed_back"
 
 
 async def test_the_summary_is_scrubbed(live, monkeypatch):

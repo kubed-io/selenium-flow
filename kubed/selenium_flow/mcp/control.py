@@ -8,7 +8,8 @@ names no workspace hears nothing.
 
 - While a person asks or holds: `Controls.notice`, naming the address to read.
 - Once they hand back: the first result says what they did (`back_notice`,
-  read by `Workspaces.handed_back`), once.
+  read by `Workspaces.handed_back`), once. A summary that cannot be read
+  leaves the call's own answer as it is, and the next result says it.
 - A refusal (`faults.Controlled`) is the notice itself: it gains where to wait,
   `Read <address>?wait=60s for the hand-back.` So does a flow step's
   (`refused_step`), which `run_flow` answers in its report.
@@ -23,6 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import logging
 
 import anyio
 import anyio.lowlevel
@@ -31,8 +33,11 @@ from kubed.mcp import Middleware, TextContent, ToolError, ToolResult
 from .. import faults
 from ..faults import Controlled
 from ..live.control import REFUSAL_WAIT, WAIT_FOR, Controls, back_notice, handed
+from ..workspace import sessions
 from ..workspace.sessions import control_address
 from . import clients
+
+log = logging.getLogger(__name__)
 
 
 def wait_for(refused: Controlled, own: str | None) -> str:
@@ -116,7 +121,7 @@ class Notices(Middleware):
             )
         return _failed(f"{exc} {wait_for(refused, own)}")
 
-    async def _notice(self, context) -> dict | None:
+    async def _notice(self, context, *, failed: bool = False) -> dict | None:
         # Read at the call's end, so a call in flight when a person asked
         # carries it.
         if self.controls.quiet():
@@ -132,8 +137,12 @@ class Notices(Middleware):
         episode = self.controls.unsaid(key)
         if episode is None:
             return None
+        told = {
+            "failed": failed,
+            "ended_here": context.message.name == "end_browser",
+        }
         if self.workspaces is None:
-            return back_notice(episode, {"ended": episode.ended})
+            return back_notice(episode, {"ended": episode.ended}, **told)
         try:
             summary = await anyio.to_thread.run_sync(
                 functools.partial(
@@ -151,7 +160,16 @@ class Notices(Middleware):
             # Nobody was told: the next result says it.
             self.controls.put_back(key, episode)
             raise
-        return back_notice(episode, summary)
+        except Exception as exc:  # noqa: BLE001 - the call's own answer stands
+            # A scrub failing closed, or the store: never this call's error.
+            # By type, as `handed_back`'s own lines: the text may quote a value.
+            log.warning(
+                "the hand-back for %s could not be read; the next result says it: %s",
+                sessions.logged(key), type(exc).__name__,
+            )
+            self.controls.put_back(key, episode)
+            return None
+        return back_notice(episode, summary, **told)
 
     async def on_call_tool(self, context, call_next):
         try:
@@ -159,7 +177,7 @@ class Notices(Middleware):
         except ToolError as exc:
             if isinstance(exc.__cause__, Controlled):
                 return await self._refused(context, exc)
-            notice = await self._notice(context)
+            notice = await self._notice(context, failed=True)
             if notice is None:
                 raise
             return _failed(f"{exc}\n\n{notice['hint']}")

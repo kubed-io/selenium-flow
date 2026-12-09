@@ -60,6 +60,8 @@ LOOK = "Look at the page before carrying on."
 
 # The clauses of a hand-back's sentence (`back_notice`).
 ENDED = "the browser ended while {who} had control: call open_session."
+# After the hand-back's sentence when the call that says it was `end_browser`.
+ENDED_HERE = "This call ended the browser."
 BACK = "{who} handed back at {at} UTC after {held}; {pages}"
 WITHDRAWN = (
     "{who} withdrew the request for control at {at} UTC before it was granted: "
@@ -68,6 +70,8 @@ WITHDRAWN = (
 REACHED = "visited lists the {n} they reached, oldest first."
 REACHED_SOME = "visited lists the last {n} of the {total} pages they reached."
 REACHED_NONE = "they reached no other page."
+# A failed call carries the sentence and no ``visited``: it counts them.
+REACHED_COUNT = "they reached {n}."
 UNFOLLOWED = "the pages they reached could not be followed."
 
 ANSWERS = frozenset(name for name, says in UNDER_CONTROL.items() if says == "answers")
@@ -468,14 +472,23 @@ SUMMARY_KEYS = (
 )
 
 
-def back_notice(episode: Episode, summary: dict) -> dict:
+def back_notice(
+    episode: Episode,
+    summary: dict,
+    *,
+    failed: bool = False,
+    ended_here: bool = False,
+) -> dict:
     """The notice of the first MCP result after a hand-back: who and when
     (`handed`'s), whether the browser ended, what ``summary``
     (`Workspaces.handed_back`'s) read, and the sentence, which ends `LOOK`
-    when the person held the browser and it is still there."""
+    when the person held the browser and it is still there. A ``failed``
+    call carries the sentence alone, so it counts the pages rather than
+    naming ``visited``. ``ended_here``: the call was `end_browser`, so a
+    browser gone since the hand-back is the agent's doing, not theirs."""
     told = handed(episode)["control"]
     ended = bool(summary.get("ended"))
-    hint = _message(episode, summary)
+    hint = _message(episode, summary, failed, ended_here and not episode.ended)
     if episode.granted is not None and not ended:
         hint = f"{hint} {LOOK}"
     return {
@@ -487,27 +500,36 @@ def back_notice(episode: Episode, summary: dict) -> dict:
     }
 
 
-def _reached(episode: Episode, summary: dict) -> str:
+def _pages(n: int) -> str:
+    return "1 page" if n == 1 else f"{n} pages"
+
+
+def _reached(episode: Episode, summary: dict, failed: bool) -> str:
     if not episode.followed:
         return UNFOLLOWED
     count = len(summary.get("visited") or ())
     if not count:
         return REACHED_NONE
+    if failed:
+        return REACHED_COUNT.format(n=_pages(count + episode.dropped))
     if episode.dropped:
         return REACHED_SOME.format(n=count, total=count + episode.dropped)
-    return REACHED.format(n="1 page" if count == 1 else f"{count} pages")
+    return REACHED.format(n=_pages(count))
 
 
-def _message(episode: Episode, summary: dict) -> str:
+def _message(episode: Episode, summary: dict, failed: bool, ended_here: bool) -> str:
     who = said(episode.who)
-    if summary.get("ended"):
+    ended = bool(summary.get("ended"))
+    if ended and not ended_here:
         return ENDED.format(who=who)
     until = episode.until if episode.until is not None else episode.since
     if episode.granted is None:
-        return WITHDRAWN.format(who=who, at=_hhmm(until))
-    return BACK.format(
-        who=who,
-        at=_hhmm(until),
-        held=duration(max(until - episode.granted, 0)),
-        pages=_reached(episode, summary),
-    )
+        sentence = WITHDRAWN.format(who=who, at=_hhmm(until))
+    else:
+        sentence = BACK.format(
+            who=who,
+            at=_hhmm(until),
+            held=duration(max(until - episode.granted, 0)),
+            pages=_reached(episode, summary, failed),
+        )
+    return f"{sentence} {ENDED_HERE}" if ended else sentence
