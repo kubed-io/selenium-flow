@@ -786,18 +786,29 @@ class FileSources:
                 "workspace://current lists them"
             ) from None
 
-    def _folder(self, caller, which: str, named: str | None = None) -> dict:
-        """One section's own listing (`folder`), read where it is addressed."""
+    def _folder(
+        self, caller, which: str, named: str | None = None, scrubbed: bool = False
+    ) -> dict:
+        """One section's own listing (`folder`), read where it is addressed.
+        ``scrubbed`` checks it for secrets as a read of its folder is
+        (`scrubbed.owner`): a download's with its session's, the rest with the
+        workspace's."""
         if named:
             caller, key = self.named(caller, named)
             at = downloads_of(named)
         else:
             key, at = self.session(caller, which), ""
-        return folder(
-            self.actions, self.workspaces, self.store, self.token, caller.name,
-            which, base=self.base, mount=self.mount, ttl=self.ttl, session=key,
-            at=at,
-        )
+
+        def listed() -> dict:
+            return folder(
+                self.actions, self.workspaces, self.store, self.token, caller.name,
+                which, base=self.base, mount=self.mount, ttl=self.ttl, session=key,
+                at=at,
+            )
+
+        if not scrubbed:
+            return listed()
+        return self.workspaces.scrubbed(key or caller.name, listed)
 
     def listing(self, caller, which: str, named: str | None = None) -> dict:
         """``workspace://files`` (`root`, with its two folders) or one
@@ -814,11 +825,14 @@ class FileSources:
         size and link said and carried in ``_meta``. A file named as kubed-mcp
         names its own (``_index.md``) is left out; its link stays in the
         admin page. A section that cannot be listed is `resources.NotFound`
-        with the reason: Files off, or no session behind the downloads."""
+        with the reason: Files off, or no session behind the downloads.
+
+        Scrubbed here, at the source: a site names a download, and the rows
+        reach a directory read and a completion too, which are not reads."""
         if which != DOWNLOADS and self.store is None:
             raise LibraryNotFound(OFF)
         try:
-            listed = self._folder(caller, which, named)
+            listed = self._folder(caller, which, named, scrubbed=True)
         except (ValueError, NotFound, Held) as exc:  # no session, or unnamed
             raise LibraryNotFound(str(exc)) from None
         rows = []

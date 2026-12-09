@@ -65,9 +65,10 @@ class FlowLibrary(Library):
 
     scheme = "flow"
 
-    def __init__(self, store, schemas: flowapi.Schemas):
+    def __init__(self, store, schemas: flowapi.Schemas, workspaces):
         self.store = store
         self.schemas = schemas
+        self.workspaces = workspaces
 
     def listing(self, caller) -> dict:
         """The catalogue as the caller reads it: what `show` draws for the folder."""
@@ -77,11 +78,19 @@ class FlowLibrary(Library):
     async def flows(self, caller) -> list[Entry] | None:
         if self.store is None:
             raise NotFound(flowapi.OFF)
-        library = clients.caller().library
+        caller = clients.caller()
+        store, workspaces = self.store, self.workspaces
+
+        def listed() -> dict:
+            # Scrubbed here, as a read of the folder is (`scrubbed.owner`): a
+            # hand edit may say anything, and the rows reach a directory read
+            # and a completion too, which are not reads.
+            return workspaces.scrubbed(
+                caller.named, lambda: flowapi.catalogue(store, caller.library)
+            )
+
         # In a worker thread: the data directory may be NFS.
-        listing = await anyio.to_thread.run_sync(
-            flowapi.catalogue, self.store, library
-        )
+        listing = await anyio.to_thread.run_sync(listed)
         return [flow_entry(summary) for summary in listing["flows"]]
 
     @item(

@@ -482,7 +482,9 @@ class SeleniumMCP:
         # their addresses read and are written prefixed. One step-schema cache serves `flow://schema`,
         # `save_flow` and the admin's YAML editor alike.
         schemas = flowapi.Schemas(self.mcp)
-        flow_library = self.mcp.add_library(libraries.FlowLibrary(self.flows, schemas))
+        flow_library = self.mcp.add_library(
+            libraries.FlowLibrary(self.flows, schemas, self.workspaces)
+        )
         self.mcp.add_library(libraries.SecretLibrary(self.secrets))
         # One way to list and read files, for every surface that serves one:
         # the libraries' Files and downloads, `show`, keep_file and the routes.

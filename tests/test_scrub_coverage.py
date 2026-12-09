@@ -24,6 +24,7 @@ from urllib.parse import quote
 
 import pytest
 from fastmcp import Client
+from mcp.types import ResourceTemplateReference
 from starlette.testclient import TestClient
 
 from kubed.selenium_flow import redaction
@@ -38,7 +39,7 @@ from kubed.selenium_flow.workspace import sessions
 
 from .capture_events import done, log, nav_started, req
 from .conftest import NAMED, NAMED_KEY, RESOURCE_TOOLS, TOKEN, http, over_http
-from .fakes import TOKEN_SESSION, FakeGrid, record_of, seated, untabbed
+from .fakes import TOKEN_SESSION, FakeGrid, record_of, request, seated, untabbed
 from .test_redaction import golden
 
 pytestmark = pytest.mark.unit
@@ -220,6 +221,10 @@ def seed(server):
         own = replace(own, session_id=f"{own.session_id}-token")
     seated(store, NAMED, TOKEN_SESSION, record=own, holder=ADMIN_SUBJECT)
     server.flows.write_file(NAMED, "notes.txt", ALL.encode(), files_module.FILES)
+    # A flow edited by hand, its description the page's words: a row says it.
+    server.flows.save(NAMED, "described", {
+        "description": ALL, "steps": [{"tool": "navigate", "args": {"url": f"{A}/"}}],
+    })
     # A plain image: pixels pass unscrubbed (ruling 16), so it holds no value.
     server.flows.write_file(
         NAMED, "shot.png", b"\x89PNG\r\n\x1a\n" + bytes(8), files_module.SCREENSHOTS
@@ -296,6 +301,49 @@ def _filled(template: str, ids: dict) -> str:
     if template in known:
         return known[template]
     return re.sub(r"\{[^}]+\}", "sample", re.sub(r"\{\?[^}]+\}", "", template))
+
+
+DIRECTORY = "inode/directory"
+VARIABLE = re.compile(r"\{([^}?]+)\}")
+
+
+def _context(template: str, variable: str) -> dict:
+    """The other variables of ``template``, filled as `_filled` fills them,
+    for a completion of ``variable``."""
+    return {other: "sample" for other in VARIABLE.findall(template) if other != variable}
+
+
+async def _folders_and_completions(c, answers, listed, ids) -> None:
+    """Every folder as `resources/directory/read` lists it, and every template
+    variable as `completion/complete` offers it: neither is a `resources/read`,
+    so neither passes the read's scrub (#280)."""
+    templates = await c.list_resource_templates()
+    folders = [str(r.uri) for r in listed if r.mime_type == DIRECTORY] + [
+        _filled(t.uri_template, ids) for t in templates if t.mime_type == DIRECTORY
+    ]
+    for folder in folders:
+        if folder.startswith(EXEMPT):
+            continue
+        try:
+            rows = await request(c, "resources/directory/read", uri=folder)
+            answers.append((f"directory {folder}", json.dumps(rows, ensure_ascii=False)))
+        except Exception as exc:  # noqa: BLE001 - a refusal is an answer too
+            answers.append((f"directory {folder} (error)", str(exc)))
+    for template in templates:
+        uri = template.uri_template
+        if uri.startswith(EXEMPT):
+            continue
+        for variable in VARIABLE.findall(uri):
+            where = f"complete {uri} {variable}"
+            try:
+                offered = await c.complete(
+                    ResourceTemplateReference(type="ref/resource", uri=uri),
+                    {"name": variable, "value": ""},
+                    _context(uri, variable),
+                )
+                answers.append((where, json.dumps(offered.values, ensure_ascii=False)))
+            except Exception as exc:  # noqa: BLE001 - a refusal is an answer too
+                answers.append((f"{where} (error)", str(exc)))
 
 
 def _named(monkeypatch):
@@ -467,6 +515,7 @@ async def every_answer(server, leaky, monkeypatch) -> Answers:
             except Exception as exc:  # noqa: BLE001 - a refusal is an answer too
                 answers.append((f"resource {uri} (error)", str(exc)))
             await answers.call(c, "show", {"uri": uri}, f"show {uri}")
+        await _folders_and_completions(c, answers, listed_now, ids)
 
     # The same, through kubed-mcp's tools, over HTTP with resources off, as a
     # client that cannot read resources gets them.
@@ -590,6 +639,8 @@ async def test_the_value_reached_every_surface_it_was_checked_on(server, leaky, 
         "mcp write(secret) ok", "resource workspace://site-data/a.test",
         "resource workspace://files/notes.txt", "resource session://downloads/dl.txt",
         "resource session://downloads/_index.json",
+        "directory session://downloads", "directory workspace://files",
+        "directory flow://flows",
         "read_resource workspace://files/notes.txt",
         "show workspace://site-data/a.test",
         "http GET /site-data/a.test", "http GET /flows/" + FLOW,
