@@ -37,7 +37,7 @@ from kubed.selenium_flow.principal import ADMIN_SUBJECT
 from kubed.selenium_flow.server import SeleniumMCP
 from kubed.selenium_flow.workspace import sessions
 
-from .capture_events import done, log, nav_started, req
+from .capture_events import done, fail, log, nav_started, req
 from .conftest import NAMED, NAMED_KEY, RESOURCE_TOOLS, TOKEN, http, over_http
 from .fakes import TOKEN_SESSION, FakeGrid, record_of, request, seated, untabbed
 from .test_redaction import golden
@@ -56,6 +56,9 @@ PNG = base64.b64encode(b"\x89PNG\r\n\x1a\n" + ALL.encode()).decode()
 FLOW = "steps"
 # A download the site named after the value: its name is the page's words.
 DOWNLOAD = f"report-{VALUE}.txt"
+# A session by name beside the caller's own, with a browser and data of its own.
+SESSION = "tester"
+SESSION_ID = "g-tester"
 # A flow whose first step's argument holds the value, so its summary does too.
 FLOW_DOCUMENT = {
     "steps": [
@@ -220,6 +223,10 @@ def seed(server):
     if sessions.key_of(NAMED, TOKEN_SESSION) != NAMED_KEY:
         own = replace(own, session_id=f"{own.session_id}-token")
     seated(store, NAMED, TOKEN_SESSION, record=own, holder=ADMIN_SUBJECT)
+    # A session by name, capturing too, so `session://<name>/…` reads its data.
+    named = seated(store, NAMED, SESSION, session_id=SESSION_ID)
+    store.update(named, capturing)
+    server.actions.grid.alive.add(SESSION_ID)
     server.flows.write_file(NAMED, "notes.txt", ALL.encode(), files_module.FILES)
     # A flow edited by hand, its description the page's words: a row says it.
     server.flows.save(NAMED, "described", {
@@ -233,6 +240,7 @@ def seed(server):
     held = {NAMED_KEY: record.session_id}
     if (token_key := sessions.key_of(NAMED, TOKEN_SESSION)) != NAMED_KEY:
         held[token_key] = f"{record.session_id}-token"
+    held[sessions.key_of(NAMED, SESSION)] = SESSION_ID
     for key, sid in held.items():
         capture.attached(key, sid, "chrome", "top-1", again=False)
     basic = base64.b64encode(f"user:{VALUE}".encode()).decode()
@@ -244,6 +252,11 @@ def seed(server):
             headers=[("authorization", f"Basic {basic}"), ("x-echo", ALL)],
         ),
         done("r1", 200, headers=[("x-echo", ALL), ("content-type", "application/json")]),
+        # A fetch that failed and an XHR, so `network/failed` and `/xhr` hold rows.
+        req("r2", f"{A}/fails?q={ALL}", initiator="fetch", headers=[("x-echo", ALL)]),
+        fail("r2", error=f"net::ERR_FAILED {ALL}"),
+        req("r3", f"{A}/xhr?q={ALL}", initiator="xmlhttprequest", headers=[("x-echo", ALL)]),
+        done("r3", 200, headers=[("x-echo", ALL)]),
     ):
         for key, sid in held.items():
             capture.ingest(key, sid, method, params)
@@ -297,9 +310,15 @@ def _filled(template: str, ids: dict) -> str:
         "session://downloads/{name}": "session://downloads/dl.txt",
         "flow://flows/{name}": f"flow://flows/{FLOW}",
         "workspace://network/{id}": f"workspace://network/{ids.get('request', 'x')}",
+        "session://{name}/downloads/{file}": f"session://{SESSION}/downloads/dl.txt",
+        "session://{name}/site-data/{site}": f"session://{SESSION}/site-data/a.test",
+        "session://{name}/network/{id}": (
+            f"session://{SESSION}/network/{ids.get('named request', 'x')}"
+        ),
     }
     if template in known:
         return known[template]
+    template = template.replace("session://{name}", f"session://{SESSION}")
     return re.sub(r"\{[^}]+\}", "sample", re.sub(r"\{\?[^}]+\}", "", template))
 
 
@@ -310,20 +329,27 @@ VARIABLE = re.compile(r"\{([^}?]+)\}")
 def _context(template: str, variable: str) -> dict:
     """The other variables of ``template``, filled as `_filled` fills them,
     for a completion of ``variable``."""
-    return {other: "sample" for other in VARIABLE.findall(template) if other != variable}
+    named = template.startswith("session://{name}")
+    return {
+        other: SESSION if named and other == "name" else "sample"
+        for other in VARIABLE.findall(template)
+        if other != variable
+    }
 
 
-async def _folders_and_completions(c, answers, listed, ids) -> None:
-    """Every folder as `resources/directory/read` lists it, and every template
-    variable as `completion/complete` offers it: neither is a `resources/read`,
-    so neither passes the read's scrub (#280)."""
-    templates = await c.list_resource_templates()
+def _folders(listed, templates, ids) -> list[str]:
+    """Every folder a client is shown, a template's filled, outside `EXEMPT`."""
     folders = [str(r.uri) for r in listed if r.mime_type == DIRECTORY] + [
         _filled(t.uri_template, ids) for t in templates if t.mime_type == DIRECTORY
     ]
+    return [folder for folder in folders if not folder.startswith(EXEMPT)]
+
+
+async def _folders_and_completions(c, answers, folders, templates) -> None:
+    """Every folder as `resources/directory/read` lists it, and every template
+    variable as `completion/complete` offers it: neither is a `resources/read`,
+    so neither passes the read's scrub (#280)."""
     for folder in folders:
-        if folder.startswith(EXEMPT):
-            continue
         try:
             rows = await request(c, "resources/directory/read", uri=folder)
             answers.append((f"directory {folder}", json.dumps(rows, ensure_ascii=False)))
@@ -472,8 +498,10 @@ async def every_answer(server, leaky, monkeypatch) -> Answers:
     async with Client(server.mcp.server) as c:
         await answers.call(c, "open_session", ARGS["open_session"], "mcp open_session ok")
         seed(server)
-        network = json.loads((await c.read_resource("workspace://network"))[0].text)
-        ids["request"] = network["requests"][0]["id"]
+        for key, uri in (("request", "workspace://network"),
+                         ("named request", f"session://{SESSION}/network")):
+            network = json.loads((await c.read_resource(uri))[0].text)
+            ids[key] = network["requests"][0]["id"]
         saved = await answers.call(
             c, "save_flow", {"name": FLOW, **FLOW_DOCUMENT}, "mcp save_flow ok"
         )
@@ -500,10 +528,12 @@ async def every_answer(server, leaky, monkeypatch) -> Answers:
         # Every resource and template, as a client reads it and through `show`,
         # and every library folder's index, which is how a folder reads (#280).
         listed_now = await c.list_resources()
+        templates = await c.list_resource_templates()
         concrete = {str(r.uri) for r in listed_now}
+        folders = _folders(listed_now, templates, ids)
         indexes = [
-            f"{r.uri}/_index.json" for r in listed_now
-            if r.mime_type == "inode/directory" and not str(r.uri).startswith(EXEMPT)
+            f"{folder}/{index}" for folder in folders
+            for index in ("_index.json", "_index.md")
         ]
         uris = [
             _filled(uri, ids) for uri in await _uris(c) if not uri.startswith(EXEMPT)
@@ -515,7 +545,7 @@ async def every_answer(server, leaky, monkeypatch) -> Answers:
             except Exception as exc:  # noqa: BLE001 - a refusal is an answer too
                 answers.append((f"resource {uri} (error)", str(exc)))
             await answers.call(c, "show", {"uri": uri}, f"show {uri}")
-        await _folders_and_completions(c, answers, listed_now, ids)
+        await _folders_and_completions(c, answers, folders, templates)
 
     # The same, through kubed-mcp's tools, over HTTP with resources off, as a
     # client that cannot read resources gets them.
@@ -640,7 +670,17 @@ async def test_the_value_reached_every_surface_it_was_checked_on(server, leaky, 
         "resource workspace://files/notes.txt", "resource session://downloads/dl.txt",
         "resource session://downloads/_index.json",
         "directory session://downloads", "directory workspace://files",
-        "directory flow://flows",
+        "directory flow://flows", "resource session://downloads/_index.md",
+        "resource workspace://files/_index.md", "resource flow://flows/_index.md",
+        "resource workspace://network/failed", "resource workspace://network/xhr",
+        f"resource session://{SESSION}/network/failed",
+        f"resource session://{SESSION}/network/xhr",
+        f"resource session://{SESSION}/console",
+        f"resource session://{SESSION}/site-data/a.test",
+        f"resource session://{SESSION}/downloads/_index.json",
+        f"resource session://{SESSION}/downloads/_index.md",
+        f"resource session://{SESSION}/downloads/dl.txt",
+        f"directory session://{SESSION}/downloads",
         "read_resource workspace://files/notes.txt",
         "show workspace://site-data/a.test",
         "http GET /site-data/a.test", "http GET /flows/" + FLOW,
