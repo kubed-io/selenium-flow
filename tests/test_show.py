@@ -67,9 +67,12 @@ def secrets_server(tmp_path, named_caller):
         ("skill://selenium-flow/reading-pages/SKILL.md", "document"),
         ("skill://selenium-flow/reading-pages/references/OUTLINE.md", "document"),
         ("workspace://console", "console"),
-        ("workspace://console?level=error&pages=2", "console"),
+        ("workspace://console/error", "console"),
+        ("workspace://console/error/2", "console"),
         ("workspace://network", "network"),
-        ("workspace://network?filter=failed", "network"),
+        ("workspace://network/failed", "network"),
+        ("workspace://network/xhr", "network"),
+        ("workspace://network/all/2", "network"),
         ("workspace://network/3.7", "request"),
     ],
 )
@@ -541,8 +544,14 @@ async def test_a_chatty_network_is_drawn_from_its_newest_requests(flow_server, n
     assert data["requests"][0]["id"] == "1.600"
 
 
-async def test_its_errors_drill_down_is_drawn_too(flow_server, named_caller):
+async def test_show_draws_a_narrowed_console(flow_server, named_caller):
+    """Its errors drill-down is drawn too, by path; a query is no view."""
     chatty(flow_server, named_caller)
     async with Client(flow_server.mcp.server) as c:
-        shown = (await c.call_tool("show", {"uri": "workspace://console?level=error"})).structured_content
+        shown = (await c.call_tool("show", {"uri": "workspace://console/error"})).structured_content
+        queried = await c.call_tool(
+            "show", {"uri": "workspace://console?level=error"}, raise_on_error=False
+        )
+    assert shown["component"] == "console"
     assert shown["data"]["count"] == 500
+    assert queried.is_error

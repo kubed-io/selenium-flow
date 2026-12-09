@@ -137,12 +137,21 @@ def register(mcp: QuickMCP, workspaces: Workspaces) -> None:
         return workspaces.captured(_key(clients.caller()), "console")
 
     @mcp.resource(
-        f"{CONSOLE_URI}{{?level,pages}}",
+        f"{CONSOLE_URI}/{{level}}",
         name="Console, narrowed",
         description=CONSOLE_DESCRIPTION,
         mime_type="application/json",
     )
-    def console_query_resource(level: str = "all", pages: str = "1") -> dict:
+    def console_level_resource(level: str) -> dict:
+        return workspaces.captured(_key(clients.caller()), "console", level=level)
+
+    @mcp.resource(
+        f"{CONSOLE_URI}/{{level}}/{{pages}}",
+        name="Console, narrowed, pages back",
+        description=CONSOLE_DESCRIPTION,
+        mime_type="application/json",
+    )
+    def console_pages_resource(level: str, pages: str) -> dict:
         return workspaces.captured(
             _key(clients.caller()), "console", level=level, pages=pages
         )
@@ -156,13 +165,32 @@ def register(mcp: QuickMCP, workspaces: Workspaces) -> None:
     def network_resource() -> dict:
         return workspaces.captured(_key(clients.caller()), "network")
 
+    # The fixed forms before `network/{id}`, which would read `failed` as an id.
     @mcp.resource(
-        f"{NETWORK_URI}{{?filter,pages}}",
-        name="Network, narrowed",
+        f"{NETWORK_URI}/failed",
+        name="Network, failed requests",
         description=NETWORK_DESCRIPTION,
         mime_type="application/json",
     )
-    def network_query_resource(filter: str = "all", pages: str = "1") -> dict:
+    def network_failed_resource() -> dict:
+        return workspaces.captured(_key(clients.caller()), "network", filter="failed")
+
+    @mcp.resource(
+        f"{NETWORK_URI}/xhr",
+        name="Network, XHR and fetch",
+        description=NETWORK_DESCRIPTION,
+        mime_type="application/json",
+    )
+    def network_xhr_resource() -> dict:
+        return workspaces.captured(_key(clients.caller()), "network", filter="xhr")
+
+    @mcp.resource(
+        f"{NETWORK_URI}/{{filter}}/{{pages}}",
+        name="Network, narrowed, pages back",
+        description=NETWORK_DESCRIPTION,
+        mime_type="application/json",
+    )
+    def network_pages_resource(filter: str, pages: str) -> dict:
         return workspaces.captured(
             _key(clients.caller()), "network", filter=filter, pages=pages
         )
@@ -202,21 +230,6 @@ def register(mcp: QuickMCP, workspaces: Workspaces) -> None:
     def session_resource(name: str) -> dict:
         return workspaces.describe(_named(name), at=f"session://{name}")
 
-    # The narrowed template first: FastMCP tries them in order and matches the
-    # plain one with its query dropped.
-    @mcp.resource(
-        f"{SESSION_URI}/console{{?level,pages}}",
-        name="Session Console, narrowed",
-        description=SESSION_CONSOLE_DESCRIPTION,
-        mime_type="application/json",
-    )
-    def session_console_query_resource(
-        name: str, level: str = "all", pages: str = "1"
-    ) -> dict:
-        return workspaces.captured(
-            _key(_named(name)), "console", named=True, level=level, pages=pages
-        )
-
     @mcp.resource(
         f"{SESSION_URI}/console",
         name="Session Console",
@@ -226,19 +239,26 @@ def register(mcp: QuickMCP, workspaces: Workspaces) -> None:
     def session_console_resource(name: str) -> dict:
         return workspaces.captured(_key(_named(name)), "console", named=True)
 
-    # The narrowed template first: FastMCP tries them in order and matches the
-    # plain one with its query dropped.
     @mcp.resource(
-        f"{SESSION_URI}/network{{?filter,pages}}",
-        name="Session Network, narrowed",
-        description=SESSION_NETWORK_DESCRIPTION,
+        f"{SESSION_URI}/console/{{level}}",
+        name="Session Console, narrowed",
+        description=SESSION_CONSOLE_DESCRIPTION,
         mime_type="application/json",
     )
-    def session_network_query_resource(
-        name: str, filter: str = "all", pages: str = "1"
-    ) -> dict:
+    def session_console_level_resource(name: str, level: str) -> dict:
         return workspaces.captured(
-            _key(_named(name)), "network", named=True, filter=filter, pages=pages
+            _key(_named(name)), "console", named=True, level=level
+        )
+
+    @mcp.resource(
+        f"{SESSION_URI}/console/{{level}}/{{pages}}",
+        name="Session Console, narrowed, pages back",
+        description=SESSION_CONSOLE_DESCRIPTION,
+        mime_type="application/json",
+    )
+    def session_console_pages_resource(name: str, level: str, pages: str) -> dict:
+        return workspaces.captured(
+            _key(_named(name)), "console", named=True, level=level, pages=pages
         )
 
     @mcp.resource(
@@ -249,6 +269,41 @@ def register(mcp: QuickMCP, workspaces: Workspaces) -> None:
     )
     def session_network_resource(name: str) -> dict:
         return workspaces.captured(_key(_named(name)), "network", named=True)
+
+    # The fixed forms before `network/{id}`: FastMCP tries templates in order,
+    # and `{id}` would read `failed` as an id.
+    @mcp.resource(
+        f"{SESSION_URI}/network/failed",
+        name="Session Network, failed requests",
+        description=SESSION_NETWORK_DESCRIPTION,
+        mime_type="application/json",
+    )
+    def session_network_failed_resource(name: str) -> dict:
+        return workspaces.captured(
+            _key(_named(name)), "network", named=True, filter="failed"
+        )
+
+    @mcp.resource(
+        f"{SESSION_URI}/network/xhr",
+        name="Session Network, XHR and fetch",
+        description=SESSION_NETWORK_DESCRIPTION,
+        mime_type="application/json",
+    )
+    def session_network_xhr_resource(name: str) -> dict:
+        return workspaces.captured(
+            _key(_named(name)), "network", named=True, filter="xhr"
+        )
+
+    @mcp.resource(
+        f"{SESSION_URI}/network/{{filter}}/{{pages}}",
+        name="Session Network, narrowed, pages back",
+        description=SESSION_NETWORK_DESCRIPTION,
+        mime_type="application/json",
+    )
+    def session_network_pages_resource(name: str, filter: str, pages: str) -> dict:
+        return workspaces.captured(
+            _key(_named(name)), "network", named=True, filter=filter, pages=pages
+        )
 
     @mcp.resource(
         f"{SESSION_URI}/network/{{id}}",
@@ -291,8 +346,9 @@ def register(mcp: QuickMCP, workspaces: Workspaces) -> None:
 CONSOLE_DESCRIPTION = (
     "What the page logged since the last navigation, newest first: errors, "
     "warnings, info, and uncaught exceptions with where they were thrown. "
-    "?level=error or ?level=warn narrows it; ?pages=2 (up to 5) reaches back "
-    "over earlier pages. debug entries are counted, not kept. dropped, when "
+    "workspace://console/error or /warn narrows it; a second segment, as in "
+    "workspace://console/all/2 (up to 5), reaches back over earlier pages. "
+    "debug entries are counted, not kept. dropped, when "
     "present, counts events lost in a flood, so some may be missing. Present "
     "only for a workspace opened with open_session(capture=true); otherwise it "
     "says so. Reading this never opens a browser. " + CAPTURE_KEPT + " This is "
@@ -301,8 +357,9 @@ CONSOLE_DESCRIPTION = (
 
 NETWORK_DESCRIPTION = (
     "Requests the page made since the last navigation, newest first, each with "
-    "an id: method, URL, status, type, size and time. ?filter=failed or "
-    "?filter=xhr narrows it; ?pages=2 (up to 5) reaches back. Successful "
+    "an id: method, URL, status, type, size and time. "
+    "workspace://network/failed or /xhr narrows it; a second segment, as in "
+    "workspace://network/all/2 (up to 5), reaches back. Successful "
     "stylesheets, images, fonts, scripts and media are counted, not kept; "
     "dropped, when present, counts events lost in a flood; unmasked, "
     "credentials too long to mask, which an echo may show. "
@@ -351,13 +408,15 @@ NOT_FOUND = " A name with no session is not found."
 
 SESSION_CONSOLE_DESCRIPTION = (
     "One session's console, by name, as workspace://console reads yours: "
-    "?level= and ?pages= narrow it the same, and it needs "
+    "session://{name}/console/error and /console/all/2 narrow it the same, "
+    "and it needs "
     "open_session(session=name, capture=true)." + NOT_FOUND
 )
 
 SESSION_NETWORK_DESCRIPTION = (
     "One session's requests, by name, as workspace://network lists yours, "
-    "?filter= and ?pages= included. session://{name}/network/{id} shows one "
+    "narrowed the same: session://{name}/network/failed, /xhr and "
+    "/network/all/2. session://{name}/network/{id} shows one "
     "with its headers; network_body(id, session=name) fetches its response "
     "body while the browser lives." + NOT_FOUND
 )

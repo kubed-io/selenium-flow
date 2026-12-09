@@ -82,30 +82,73 @@ VIEWS: tuple[View, ...] = (
     _exactly("flow://flows", "flows"),
     View("flow://flows/{name}", re.compile(r"flow://flows/[^/]+"), "flow"),
     _exactly("flow://schema", "document"),
-    # The request row sits before the listing's, which takes a query string.
-    View("workspace://console", re.compile(r"workspace://console(\?.*)?"), "console"),
+    # The console and network narrow by path (CAP-44); the fixed network forms
+    # sit before the request row, which would take `failed` for an id.
+    _exactly("workspace://console", "console"),
+    View(
+        "workspace://console/{level}",
+        re.compile(r"workspace://console/[^/?]+"),
+        "console",
+    ),
+    View(
+        "workspace://console/{level}/{pages}",
+        re.compile(r"workspace://console/[^/?]+/[^/?]+"),
+        "console",
+    ),
+    _exactly("workspace://network", "network"),
+    _exactly("workspace://network/failed", "network"),
+    _exactly("workspace://network/xhr", "network"),
+    View(
+        "workspace://network/{filter}/{pages}",
+        re.compile(r"workspace://network/[^/?]+/[^/?]+"),
+        "network",
+    ),
     View(
         "workspace://network/{id}",
         re.compile(r"workspace://network/[^/?]+"),
         "request",
     ),
-    View("workspace://network", re.compile(r"workspace://network(\?.*)?"), "network"),
     # A named session, its capture, site data and downloads, as the caller's
     # own are drawn.
     View(
         "session://{name}/console",
-        re.compile(r"session://[^/?]+/console(\?.*)?"),
+        re.compile(r"session://[^/?]+/console"),
         "console",
+    ),
+    View(
+        "session://{name}/console/{level}",
+        re.compile(r"session://[^/?]+/console/[^/?]+"),
+        "console",
+    ),
+    View(
+        "session://{name}/console/{level}/{pages}",
+        re.compile(r"session://[^/?]+/console/[^/?]+/[^/?]+"),
+        "console",
+    ),
+    View(
+        "session://{name}/network",
+        re.compile(r"session://[^/?]+/network"),
+        "network",
+    ),
+    View(
+        "session://{name}/network/failed",
+        re.compile(r"session://[^/?]+/network/failed"),
+        "network",
+    ),
+    View(
+        "session://{name}/network/xhr",
+        re.compile(r"session://[^/?]+/network/xhr"),
+        "network",
+    ),
+    View(
+        "session://{name}/network/{filter}/{pages}",
+        re.compile(r"session://[^/?]+/network/[^/?]+/[^/?]+"),
+        "network",
     ),
     View(
         "session://{name}/network/{id}",
         re.compile(r"session://[^/?]+/network/[^/?]+"),
         "request",
-    ),
-    View(
-        "session://{name}/network",
-        re.compile(r"session://[^/?]+/network(\?.*)?"),
-        "network",
     ),
     View(
         "session://{name}/site-data",

@@ -1,12 +1,13 @@
 <script lang="ts">
-  import { hostPath, sessionOf, isFailed, statusText } from '../capture'
+  import { hostPath, rootOf, isFailed, statusText } from '../capture'
   import type { CaptureOff, NetworkData, RequestRow } from '../types'
 
   let { data, uri, onshow }: { data: NetworkData | CaptureOff; uri?: string; onshow?: (uri: string) => void } = $props()
   const UNAVAILABLE = "Open isn't available in this client"
 
-  /* A row opens at its listing's base, so a named session stays named. */
-  const base = $derived(sessionOf(uri) ? uri!.replace(/[?#].*$/, '') : 'workspace://network')
+  /* A row opens under its session's network, so a named session stays named
+     and a narrowed listing (network/failed) is not taken for a request. */
+  const base = $derived(rootOf(uri) + 'network')
   const requests = $derived('requests' in data ? data.requests : [])
   /* The listing's own tally: show sends only the newest rows. */
   const tally = $derived('tally' in data ? data.tally : undefined)

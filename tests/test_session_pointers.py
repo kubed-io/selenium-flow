@@ -101,7 +101,7 @@ def failing(capture):
 def test_a_named_sessions_hint_points_at_that_session(two):
     workspaces, capture = two
     page = workspaces.act(unnamed(), erring(capture), session="tester", tool="interact")
-    assert page["page"]["see"] == "session://tester/console?level=error"
+    assert page["page"]["see"] == "session://tester/console/error"
 
 
 def test_an_unnamed_or_pinned_call_points_at_workspace(two):
@@ -113,15 +113,15 @@ def test_an_unnamed_or_pinned_call_points_at_workspace(two):
         (pinned("tester"), "tester"),
     ):
         result = workspaces.act(caller, erring(capture), session=session, tool="interact")
-        assert result["page"]["see"] == "workspace://console?level=error", (caller, session)
+        assert result["page"]["see"] == "workspace://console/error", (caller, session)
 
 
 def test_a_joins_navigate_points_at_the_session_it_named(two):  # WS-85
     workspaces, capture = two
     workspaces.actions.navigate = lambda sid, url: erring(capture)(sid)
     for session, see in (
-        ("tester", "session://tester/console?level=error"),
-        (None, "workspace://console?level=error"),
+        ("tester", "session://tester/console/error"),
+        (None, "workspace://console/error"),
     ):
         told = workspaces.open_browser(
             unnamed(), session=session, url="https://example.com/b"
@@ -137,7 +137,7 @@ def test_a_named_sessions_error_note_never_names_it(two):
     said = faults.message(raised.value)
     assert said.endswith(
         "This call caused 1 page error(s) and 0 failed request(s): read "
-        f"session://{{name}}/console?level=error, {NAMELESS}."
+        f"session://{{name}}/console/error, {NAMELESS}."
     )
     assert "tester" not in said
 
@@ -148,7 +148,7 @@ def test_a_pinned_calls_error_note_is_as_it_was(two):
         workspaces.act(pinned("tester"), failing(capture), tool="interact")
     assert faults.message(raised.value).endswith(
         "This call caused 1 page error(s) and 0 failed request(s): read "
-        "workspace://console?level=error."
+        "workspace://console/error."
     )
 
 
@@ -183,9 +183,9 @@ def test_a_bound_writes_hint_points_at_the_session_it_typed_in(two):
     workspaces.actions.write = typed
     kwargs = {"secret": {"name": "demo", "key": "password"}, "selector": {"css": "#p"}}
     shown = perform_write(Anywhere(), workspaces.actions, workspaces, SUB, dict(kwargs), own=OWN)
-    assert shown["page"]["see"] == "session://tester/console?level=error"
+    assert shown["page"]["see"] == "session://tester/console/error"
     shown = perform_write(Anywhere(), workspaces.actions, workspaces, SUB, dict(kwargs))
-    assert shown["page"]["see"] == "workspace://console?level=error"
+    assert shown["page"]["see"] == "workspace://console/error"
 
 
 def test_own_is_the_session_reading_would_reach(two):
@@ -203,7 +203,7 @@ def test_a_caller_with_no_own_session_is_pointed_at_the_one_it_named(two):
     caller = replace(unnamed(), principal=Principal("oidc", subject="current"))
     assert workspaces.own(caller, "tester", SUB) == ""
     result = workspaces.act(caller, erring(capture), session="tester", tool="interact")
-    assert result["page"]["see"] == "session://tester/console?level=error"
+    assert result["page"]["see"] == "session://tester/console/error"
 
 
 def test_a_store_failing_on_the_callers_own_reopens_nothing(two, monkeypatch):
@@ -264,9 +264,9 @@ def flow(tmp_path):
 
 
 def test_a_runs_hint_points_at_the_session_it_ran_in(flow):
-    assert flow(key=SUB, own=OWN)["page"]["see"] == "session://tester/console?level=error"
-    assert flow(key=SUB, own=SUB)["page"]["see"] == "workspace://console?level=error"
-    assert flow()["page"]["see"] == "workspace://console?level=error"
+    assert flow(key=SUB, own=OWN)["page"]["see"] == "session://tester/console/error"
+    assert flow(key=SUB, own=SUB)["page"]["see"] == "workspace://console/error"
+    assert flow()["page"]["see"] == "workspace://console/error"
 
 
 def test_a_failed_steps_error_never_names_the_session(flow, caplog):
@@ -275,7 +275,7 @@ def test_a_failed_steps_error_never_names_the_session(flow, caplog):
         report = flow(key=SUB, own=OWN)
     [step] = report["steps"]
     assert step["error"].endswith(
-        f"read session://{{name}}/console?level=error, {NAMELESS}."
+        f"read session://{{name}}/console/error, {NAMELESS}."
     )
     assert "tester" not in step["error"]
     assert not [r for r in caplog.records if "tester" in r.getMessage()]
@@ -576,8 +576,8 @@ async def test_show_draws_what_a_named_session_points_at(server, built_ui):
 
 B_SITE = "https://b.example.test/"
 SIDS = {"g-default": NAMED_KEY, "g-tester": TESTER}
-SEE = "session://tester/console?level=error"
-OWN_SEE = "workspace://console?level=error"
+SEE = "session://tester/console/error"
+OWN_SEE = "workspace://console/error"
 
 
 @pytest.fixture
@@ -785,7 +785,7 @@ async def test_no_log_line_names_a_sub_session(server, caplog, monkeypatch):
         for uri in (
             f"session://{GONE}",
             f"session://{GONE}/console",
-            f"session://{GONE}/console?level=bogus",
+            f"session://{GONE}/console/bogus",
             f"session://{GONE}/downloads/a.pdf",
             f"session://{SUBJECT}/network/9.9",
             f"session://{SUBJECT}/site-data/nowhere.test",
@@ -794,7 +794,7 @@ async def test_no_log_line_names_a_sub_session(server, caplog, monkeypatch):
                 await c.read_resource(uri)
         # A file the fake Grid serves whatever its name: refused or not, nothing
         # may name the session.
-        for tail in ("console?level=bogus", "console?pages=9", "network?filter=bogus"):
+        for tail in ("console/bogus", "console/all/9", "network/bogus/1"):
             with pytest.raises(MCPError):
                 await c.read_resource(f"session://{SUBJECT}/{tail}")
         with contextlib.suppress(MCPError):
@@ -843,7 +843,7 @@ def test_the_mask_names_no_session_but_keeps_the_callers_own():
     for written in (
         "session://<session>/downloads/<name>",
         "session://<name>/network",
-        "session://{name}/console?level=error",
+        "session://{name}/console/error",
         "session://{session}/downloads",
     ):
         assert nameless(f"use {written}.") == f"use {written}.", written
@@ -903,7 +903,7 @@ async def test_a_failed_runs_note_never_names_a_downloads_like_session(
         {"tool": "navigate", "args": {"url": FAIL}},
     ]})
     caplog.set_level(logging.DEBUG)
-    note = f"read session://{{name}}/console?level=error, {NAMELESS}."
+    note = f"read session://{{name}}/console/error, {NAMELESS}."
     async with Client(wired.mcp.server) as c:
         for name in (DL, "Downloads"):
             run = await c.call_tool("run_flow", {"name": "broken", "session": name})
@@ -973,7 +973,7 @@ async def test_a_named_sessions_capture_off_says_how_for_that_session(server):
     store.update(TESTER, lambda r: replace(r, settings={"capture": False}))
     store.update(NAMED_KEY, lambda r: replace(r, settings={"capture": False}))
     for uri in ("session://tester/console", "session://tester/network",
-                "session://tester/network?filter=failed", "session://default/console"):
+                "session://tester/network/failed", "session://default/console"):
         off = await read(server, uri)
         assert off == {"capture": False, "how": "open_session(session=…, capture=true)"}, uri
     own = await read(server, "workspace://console")

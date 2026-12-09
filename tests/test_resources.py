@@ -14,6 +14,7 @@ import logging
 import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
+from kubed.mcp import Middleware
 from mcp.types import Implementation, ResourceTemplateReference
 
 from kubed.selenium_flow.core.guidance import ENTRY
@@ -495,6 +496,45 @@ async def test_read_resource_refuses_an_old_uri_naming_the_new_one(reader):
 
     with pytest.raises(ToolError, match="`session://current` is now `workspace://current`"):
         await read(reader, "session://current")
+
+
+class Reads(Middleware):
+    """The innermost middleware: every read that got past the others."""
+
+    def __init__(self):
+        self.uris = []
+
+    async def on_read_resource(self, context, call_next):
+        self.uris.append(str(context.message.uri))
+        return await call_next(context)
+
+
+@pytest.mark.parametrize(
+    "uri",
+    [
+        "workspace://console?level=error",
+        "session://tester/network?filter=failed",
+        "flow://flows?x=1",
+    ],
+)
+async def test_an_own_address_with_a_query_is_refused(reader, uri):
+    """Decided 4: an old hint with a query is never answered unfiltered, by
+    either way of reading (Review Focus 3)."""
+    from mcp.shared.exceptions import MCPError
+
+    from kubed.selenium_flow.mcp.failures import QUERY_REFUSED
+
+    reads = Reads()
+    reader.mcp.add_middleware(reads)
+    async with Client(reader.mcp.server) as c:
+        with pytest.raises(MCPError) as missed:
+            await c.read_resource(uri)
+        with pytest.raises(ToolError) as refused:
+            await c.call_tool("read_resource", {"uri": uri})
+    assert QUERY_REFUSED in missed.value.error.message
+    assert repr(uri) in missed.value.error.message
+    assert QUERY_REFUSED in str(refused.value)
+    assert reads.uris == []
 
 
 # ---- workspace://current/{part} ----------------------------------------------

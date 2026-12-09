@@ -149,7 +149,7 @@ async def test_capture_is_kept_per_session(server):
     assert texts(await read(server, "session://default/console")) == ["from the default"]
     network = await read(server, "session://tester/network")
     assert network["requests"] == []
-    narrowed = await read(server, "session://tester/console?level=error")
+    narrowed = await read(server, "session://tester/console/error")
     assert texts(narrowed) == ["from tester"]
     assert (await read(server, "session://tester"))["captured"]["errors"] == 1
     assert (await read(server, "workspace://current"))["captured"]["errors"] == 1
@@ -211,20 +211,20 @@ def _caller(session=None):
 
 
 
-async def test_a_named_sessions_console_and_network_honour_their_query(server):
+async def test_a_named_sessions_console_and_network_honour_their_path(server):
     """The same narrowing and refusals as workspace://console and /network."""
     heard(server, TESTER, "s2", "from tester")
     for tail, says in (
-        ("console?level=bogus", "level is one of"),
-        ("console?pages=9", "1 to 5"),
-        ("network?filter=bogus", "filter is one of"),
-        ("network?pages=0", "1 to 5"),
+        ("console/bogus", "level is one of"),
+        ("console/all/9", "1 to 5"),
+        ("network/bogus/1", "filter is one of"),
+        ("network/all/0", "1 to 5"),
     ):
         with pytest.raises(MCPError, match=says):
             await read(server, "session://tester/" + tail)
-    errors = await read(server, "session://tester/console?level=error")
+    errors = await read(server, "session://tester/console/error")
     assert [e["text"] for e in errors["entries"]] == ["from tester"]
-    assert (await read(server, "session://tester/console?level=warn"))["entries"] == []
+    assert (await read(server, "session://tester/console/warn"))["entries"] == []
     assert "entries" in await read(server, "session://tester/console")
-    assert "requests" in await read(server, "session://tester/network?filter=failed")
+    assert "requests" in await read(server, "session://tester/network/failed")
     assert "requests" in await read(server, "session://tester/network")

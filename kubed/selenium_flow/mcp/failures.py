@@ -44,6 +44,31 @@ READ_TOOL = "read_resource"
 # found"); `mcp_types` names only the JSON-RPC ones.
 RESOURCE_NOT_FOUND = -32002
 
+# This server's own schemes, and why one of their addresses with a query is a
+# miss: the console and network narrow by path, and an old hint's query would
+# otherwise be dropped and answered unfiltered (CAP-44). Worded as kubed-mcp's
+# miss for a library address (RES-25), which replaces it once these schemes
+# are libraries.
+OWN_SCHEMES = ("workspace", "session", "flow", "secret")
+QUERY_REFUSED = (
+    "an address of this server takes no query: the console and network narrow "
+    "by path, as workspace://console/error"
+)
+
+
+def query_refused(uri: str) -> MCPError | None:
+    """The miss for ``uri`` when it is one of this server's addresses with a
+    query, else None."""
+    scheme, sep, rest = uri.partition("://")
+    if not sep or scheme not in OWN_SCHEMES or "?" not in rest:
+        return None
+    uri = without_userinfo(uri)
+    return MCPError(
+        code=INVALID_PARAMS,
+        message=f"Resource not found: {uri!r}: {QUERY_REFUSED}",
+        data={"uri": uri},
+    )
+
 
 def _pydantic_lines(exc: Exception) -> list[str]:
     cause = exc.__cause__
@@ -107,6 +132,9 @@ class Explained(Middleware):
         MCP's resource not found (-32002). A `ResourceError` would go out as an
         internal error (-32603).
         """
+        refused = query_refused(str(getattr(context.message, "uri", "")))
+        if refused is not None:
+            raise refused
         try:
             return await call_next(context)
         except NotFoundError as exc:

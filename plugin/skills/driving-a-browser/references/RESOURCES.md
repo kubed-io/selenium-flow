@@ -21,15 +21,21 @@ and `ToolSearch`. A client that cannot read resources gets the tools
 | `workspace://site-data` | your own session's sites with saved site data, never a value |
 | `workspace://site-data/{site}` | one site of your own session's saved data; httpOnly values masked |
 | `workspace://console` | what your own session's page logged; needs `open_session(capture=true)` |
-| `workspace://console{?level,pages}` | the same, narrowed: `?level=error`, `?pages=2` |
+| `workspace://console/{level}` | the same, narrowed: `all`, `error` or `warn` |
+| `workspace://console/{level}/{pages}` | the same over the last 1 to 5 pages: `workspace://console/error/2` |
 | `workspace://network` | the requests your own session's page made, each with an id; needs capture too |
-| `workspace://network{?filter,pages}` | the same, narrowed: `?filter=failed`, `?filter=xhr` |
+| `workspace://network/failed` | the same, only the requests that failed |
+| `workspace://network/xhr` | the same, only XHR and fetch |
+| `workspace://network/{filter}/{pages}` | the same over the last 1 to 5 pages: `all`, `failed` or `xhr`, as `workspace://network/all/2` |
 | `workspace://network/{id}` | one of your own session's requests in full |
 | `session://{name}` | a session by name, as `workspace://current` is your own; a name with no session is not found |
 | `session://{name}/console` | that session's console, as `workspace://console` is yours |
-| `session://{name}/console{?level,pages}` | the same, narrowed |
+| `session://{name}/console/{level}` | the same, narrowed |
+| `session://{name}/console/{level}/{pages}` | the same, pages back |
 | `session://{name}/network` | that session's requests; `network_body(id, session=name)` for a body |
-| `session://{name}/network{?filter,pages}` | the same, narrowed |
+| `session://{name}/network/failed` | the same, only the requests that failed |
+| `session://{name}/network/xhr` | the same, only XHR and fetch |
+| `session://{name}/network/{filter}/{pages}` | the same, narrowed and pages back |
 | `session://{name}/network/{id}` | one of that session's requests in full |
 | `session://{name}/site-data` | that session's saved site data, never a value |
 | `session://{name}/site-data/{site}` | one site of it; httpOnly values masked |

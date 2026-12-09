@@ -31,16 +31,16 @@ errors, or requests failed, because of that call. A failed call carries the same
 as a sentence on its error. It is often the real diagnosis: the click landed and
 the page threw.
 
-1. Read what `see` names: `workspace://console?level=error` or
-   `workspace://network?filter=failed`. For a call in a named session it
-   already names it: `session://<name>/console?level=error`.
+1. Read what `see` names: `workspace://console/error` or
+   `workspace://network/failed`. For a call in a named session it
+   already names it: `session://<name>/console/error`.
 2. For a request, read `workspace://network/{id}` (`session://<name>/network/{id}`),
    then `network_body(id)` for the response, with the same `session`.
 
 Warnings and failed images are never hinted, but they are in the buffers. On
 Chrome a `fetch` whose body the page never reads reports its failure late or
 never, so when a call looks wrong and says nothing, check
-`workspace://network?filter=failed`, and `workspace://network` for a request
+`workspace://network/failed`, and `workspace://network` for a request
 with no status yet; in a named session, `session://<name>/network`.
 
 All of this needs `open_session(capture=true)`. A new browser opened without it

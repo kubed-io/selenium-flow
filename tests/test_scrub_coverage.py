@@ -589,7 +589,10 @@ async def test_the_value_reached_every_surface_it_was_checked_on(server, leaky, 
         "http GET /browser/downloads", "http GET /files",
     ):
         assert MARKED in answers[where], where
-    request = next(w for w in answers if w.startswith("resource workspace://network/"))
+    # The one request by its id: `network/failed` and `/xhr` share the prefix.
+    request = next(
+        w for w in answers if re.fullmatch(r"resource workspace://network/\d+\.\d+", w)
+    )
     assert MARKED in answers[request], request
 
 

@@ -56,7 +56,7 @@ test('capture paused and the two chips', async () => {
   await fireEvent.click(screen.getByRole('button', { name: /Network/ }))
   // With errors, Console opens on them: a chatty page's whole console is
   // more than show draws, and the errors are why anyone clicks (spotless 8).
-  expect(onshow.mock.calls).toEqual([['workspace://console?level=error'], ['workspace://network']])
+  expect(onshow.mock.calls).toEqual([['workspace://console/error'], ['workspace://network']])
 })
 
 test('without errors the Console chip opens the whole console', async () => {
@@ -118,7 +118,7 @@ test('a view opened at a named session opens that session\'s console, network an
   render(ContextView, { props: { uri: 'session://work', data: { ...base, live: true, capture: true, capturing: true,
     captured: { console: 4, network: 9, errors: 2, failed_requests: 1 }, site_data: { sites: 2, uri: 'session://work/site-data' } }, onshow } })
   for (const name of [/Console/, /Network/, /Site data/, /Downloads/]) await fireEvent.click(screen.getByRole('button', { name }))
-  expect(onshow.mock.calls).toEqual([['session://work/console?level=error'], ['session://work/network'],
+  expect(onshow.mock.calls).toEqual([['session://work/console/error'], ['session://work/network'],
     ['session://work/site-data'], ['session://work/downloads']])
 })
 

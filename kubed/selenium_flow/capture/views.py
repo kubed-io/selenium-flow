@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from . import FILTERS, LEVELS, MAX_PAGES, NETWORK_URI
+from . import CONSOLE_URI, FILTERS, LEVELS, MAX_PAGES, NETWORK_URI
 
 if TYPE_CHECKING:
     from .store import Buffer
@@ -17,17 +17,21 @@ if TYPE_CHECKING:
 # What only a request's own detail carries.
 HEADERS = ("request_headers", "response_headers", "headers_dropped")
 
-PAGES = f"pages is 1 to {MAX_PAGES}: how many of the last navigations to show"
+# Each refusal names the path form a resource is narrowed by (CAP-44).
+PAGES = (
+    f"pages is 1 to {MAX_PAGES}: how many of the last navigations to show, "
+    f"as in {CONSOLE_URI}/all/2"
+)
 
 
 def check_level(level) -> str:
     """``all``, ``error`` or ``warn``, read loosely; omitted is ``all``."""
-    return _choice(level, LEVELS, "level")
+    return _choice(level, LEVELS, "level", f"{CONSOLE_URI}/error")
 
 
 def check_filter(value) -> str:
     """``all``, ``failed`` or ``xhr``, read loosely; omitted is ``all``."""
-    return _choice(value, FILTERS, "filter")
+    return _choice(value, FILTERS, "filter", f"{NETWORK_URI}/failed")
 
 
 def check_pages(value) -> int:
@@ -46,12 +50,12 @@ def check_pages(value) -> int:
     return pages
 
 
-def _choice(value, allowed: tuple[str, ...], name: str) -> str:
+def _choice(value, allowed: tuple[str, ...], name: str, example: str) -> str:
     chosen = "" if value is None else str(value).strip().lower()
     if not chosen:
         return allowed[0]
     if chosen not in allowed:
-        raise ValueError(f"{name} is one of {', '.join(allowed)}")
+        raise ValueError(f"{name} is one of {', '.join(allowed)}, as in {example}")
     return chosen
 
 
