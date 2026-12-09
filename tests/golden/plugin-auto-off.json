@@ -78,6 +78,9 @@
     },
     "capabilities": {
       "extensions": {
+        "io.kubed/resources": {
+          "directoryRead": true
+        },
         "io.kubed/rules": {},
         "io.modelcontextprotocol/agents": {
           "listChanged": false
@@ -722,39 +725,6 @@
           "tags": []
         }
       },
-      "description": "The flows this workspace can run: saved sequences of tool calls that run server-side in one call.\n\nEach entry has a name, a description, its tags, the parameters it takes and how many steps it has — never the steps themselves, which flow://flows/{name} returns.\n\nFlows saved in this workspace come first; anything in the shared 'global' library is also listed, and a flow of your own with the same name wins.",
-      "mimeType": "application/json",
-      "name": "Saved Flows",
-      "uri": "flow://flows"
-    },
-    {
-      "_meta": {
-        "fastmcp": {
-          "tags": []
-        }
-      },
-      "description": "The shape of a flow document: every tool that may be a step and the parameters it takes. Read this before writing a flow.",
-      "mimeType": "application/json",
-      "name": "Flow Document Schema",
-      "uri": "flow://schema"
-    },
-    {
-      "_meta": {
-        "fastmcp": {
-          "tags": []
-        }
-      },
-      "description": "The secrets you can bind to a field, by name.\n\nYou never see a value — not here, not anywhere. Each entry gives the secret's name, the keys inside it, what it is for, and the sites it may be used on.\n\nTo use one, do NOT ask for it: name it where the value would go. Pass write a secret instead of text — secret={'name': ..., 'key': ...} — or in a saved flow put the same thing in that step's args. The server reads it and types it; it never passes through you, which is the point.\n\nEvery secret names the sites it may be used on (allowed_urls), and only there. One that carries `refused` cannot be used at all until an operator fixes it, and the sentence says how. A value you typed comes back as [secret:name/key] in every later read on its sites, unless its key_sources entry says masked: false.",
-      "mimeType": "application/json",
-      "name": "Secrets",
-      "uri": "secret://secrets"
-    },
-    {
-      "_meta": {
-        "fastmcp": {
-          "tags": []
-        }
-      },
       "description": "<description of plugin/skills/building-flows/SKILL.md>",
       "mimeType": "text/markdown",
       "name": "selenium-flow/building-flows/SKILL.md",
@@ -803,6 +773,24 @@
       "mimeType": "text/markdown",
       "name": "selenium-flow/using-the-admin-ui/SKILL.md",
       "uri": "skill://selenium-flow/using-the-admin-ui/SKILL.md"
+    },
+    {
+      "description": "The flows this workspace can run: saved sequences of tool calls that run server-side in one call.\n\nEach entry has a name, a description, its tags, the parameters it takes and how many steps it has — never the steps themselves, which flow://flows/{name} returns.\n\nFlows saved in this workspace come first; anything in the shared 'global' library is also listed, and a flow of your own with the same name wins.",
+      "mimeType": "inode/directory",
+      "name": "Saved Flows",
+      "uri": "flow://flows"
+    },
+    {
+      "description": "The shape of a flow document: every tool that may be a step and the parameters it takes. Read this before writing a flow.",
+      "mimeType": "application/json",
+      "name": "Flow Document Schema",
+      "uri": "flow://schema"
+    },
+    {
+      "description": "The secrets you can bind to a field, by name.\n\nYou never see a value — not here, not anywhere. Each entry gives the secret's name, the keys inside it, what it is for, and the sites it may be used on.\n\nTo use one, do NOT ask for it: name it where the value would go. Pass write a secret instead of text — secret={'name': ..., 'key': ...} — or in a saved flow put the same thing in that step's args. The server reads it and types it; it never passes through you, which is the point.\n\nEvery secret names the sites it may be used on (allowed_urls), and only there. One that carries `refused` cannot be used at all until an operator fixes it, and the sentence says how. A value you typed comes back as [secret:name/key] in every later read on its sites, unless its key_sources entry says masked: false.",
+      "mimeType": "application/json",
+      "name": "Secrets",
+      "uri": "secret://secrets"
     }
   ],
   "resources/read": {
@@ -1882,11 +1870,6 @@
       "uriTemplate": "workspace://files/recordings/{name}"
     },
     {
-      "_meta": {
-        "fastmcp": {
-          "tags": []
-        }
-      },
       "description": "One saved flow, with its steps. The name comes from the flow://flows listing.",
       "mimeType": "application/json",
       "name": "Saved Flow",
@@ -2182,39 +2165,6 @@
                   "tags": []
                 }
               },
-              "description": "The flows this workspace can run: saved sequences of tool calls that run server-side in one call.\n\nEach entry has a name, a description, its tags, the parameters it takes and how many steps it has — never the steps themselves, which flow://flows/{name} returns.\n\nFlows saved in this workspace come first; anything in the shared 'global' library is also listed, and a flow of your own with the same name wins.",
-              "mimeType": "application/json",
-              "name": "Saved Flows",
-              "uri": "flow://flows"
-            },
-            {
-              "_meta": {
-                "fastmcp": {
-                  "tags": []
-                }
-              },
-              "description": "The shape of a flow document: every tool that may be a step and the parameters it takes. Read this before writing a flow.",
-              "mimeType": "application/json",
-              "name": "Flow Document Schema",
-              "uri": "flow://schema"
-            },
-            {
-              "_meta": {
-                "fastmcp": {
-                  "tags": []
-                }
-              },
-              "description": "The secrets you can bind to a field, by name.\n\nYou never see a value — not here, not anywhere. Each entry gives the secret's name, the keys inside it, what it is for, and the sites it may be used on.\n\nTo use one, do NOT ask for it: name it where the value would go. Pass write a secret instead of text — secret={'name': ..., 'key': ...} — or in a saved flow put the same thing in that step's args. The server reads it and types it; it never passes through you, which is the point.\n\nEvery secret names the sites it may be used on (allowed_urls), and only there. One that carries `refused` cannot be used at all until an operator fixes it, and the sentence says how. A value you typed comes back as [secret:name/key] in every later read on its sites, unless its key_sources entry says masked: false.",
-              "mimeType": "application/json",
-              "name": "Secrets",
-              "uri": "secret://secrets"
-            },
-            {
-              "_meta": {
-                "fastmcp": {
-                  "tags": []
-                }
-              },
               "description": "<description of plugin/skills/building-flows/SKILL.md>",
               "mimeType": "text/markdown",
               "name": "selenium-flow/building-flows/SKILL.md",
@@ -2263,6 +2213,24 @@
               "mimeType": "text/markdown",
               "name": "selenium-flow/using-the-admin-ui/SKILL.md",
               "uri": "skill://selenium-flow/using-the-admin-ui/SKILL.md"
+            },
+            {
+              "description": "The flows this workspace can run: saved sequences of tool calls that run server-side in one call.\n\nEach entry has a name, a description, its tags, the parameters it takes and how many steps it has — never the steps themselves, which flow://flows/{name} returns.\n\nFlows saved in this workspace come first; anything in the shared 'global' library is also listed, and a flow of your own with the same name wins.",
+              "mimeType": "inode/directory",
+              "name": "Saved Flows",
+              "uri": "flow://flows"
+            },
+            {
+              "description": "The shape of a flow document: every tool that may be a step and the parameters it takes. Read this before writing a flow.",
+              "mimeType": "application/json",
+              "name": "Flow Document Schema",
+              "uri": "flow://schema"
+            },
+            {
+              "description": "The secrets you can bind to a field, by name.\n\nYou never see a value — not here, not anywhere. Each entry gives the secret's name, the keys inside it, what it is for, and the sites it may be used on.\n\nTo use one, do NOT ask for it: name it where the value would go. Pass write a secret instead of text — secret={'name': ..., 'key': ...} — or in a saved flow put the same thing in that step's args. The server reads it and types it; it never passes through you, which is the point.\n\nEvery secret names the sites it may be used on (allowed_urls), and only there. One that carries `refused` cannot be used at all until an operator fixes it, and the sentence says how. A value you typed comes back as [secret:name/key] in every later read on its sites, unless its key_sources entry says masked: false.",
+              "mimeType": "application/json",
+              "name": "Secrets",
+              "uri": "secret://secrets"
             }
           ]
         },
