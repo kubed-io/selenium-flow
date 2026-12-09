@@ -323,8 +323,9 @@ async def test_each_session_has_its_own_downloads(data_server, monkeypatch):
             lambda: http({"workspace": NAMED, "session": "tester"}),
         )
         async with Client(data_server.mcp.server) as mcp:
-            read = await mcp.read_resource("session://downloads")
-        assert _names(json.loads(read[0].text)["files"]) == ["g-tester.pdf"]
+            # A library folder, read as its index (#280).
+            read = await mcp.read_resource("session://downloads/_index.json")
+        assert _names(json.loads(read[0].text)) == ["g-tester.pdf"]
         # The admin's: `session` names one, and one it must name.
         unnamed = client.get(admin)
         assert unnamed.status_code == 400

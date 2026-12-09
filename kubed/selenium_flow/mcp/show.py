@@ -25,6 +25,7 @@ from ..http import files
 from ..names import SERVER_NAME, retired_uri
 from . import clients, timing
 from .failures import nameless
+from .scrubbed import owner
 
 if TYPE_CHECKING:
     from ..workspace.workspaces import Caller
@@ -321,33 +322,59 @@ async def _entry(uri: str, read=_content) -> dict:
     return found
 
 
-async def _drawn(workspaces, data: Callable[[Caller], dict]) -> dict:
-    """A folder's data for the caller, checked for secrets as a read is. A
-    folder reads only as its `_index.md`, whose rows are not what its view
-    draws, so the view gets the data the index was made from."""
+async def _drawn(workspaces, uri: str, data: Callable[[Caller], dict]) -> dict:
+    """A folder's data for the caller, checked for secrets as a read of
+    ``uri`` is: with the secrets of the session it names (`scrubbed.owner`),
+    so a named session's downloads are scrubbed as that session's. A folder
+    reads only as its `_index.md`, whose rows are not what its view draws, so
+    the view gets the data the index was made from."""
     caller = clients.caller()  # on the request, before the thread
-    return await anyio.to_thread.run_sync(
-        workspaces.scrubbed, caller.named, functools.partial(data, caller)
-    )
+
+    def drawn() -> dict:
+        name = owner(workspaces, caller, uri)
+        return workspaces.scrubbed(name, functools.partial(data, caller))
+
+    return await anyio.to_thread.run_sync(drawn)
+
+
+# A folder `show` draws from its data: its address, or a pattern whose named
+# groups are arguments of the data (`session://<name>/downloads`).
+Folders = Mapping["str | re.Pattern[str]", Callable[..., dict]]
+
+
+def _folder_of(folders: Folders, uri: str) -> Callable[[Caller], dict] | None:
+    """The data `show` draws for the folder at ``uri``, or None for a URI
+    that is no library folder. A group is decoded, as a library's hook gets
+    its variables."""
+    if uri in folders:
+        return folders[uri]
+    for key, data in folders.items():
+        found = key.fullmatch(uri) if isinstance(key, re.Pattern) else None
+        if found:
+            named = {k: unquote(v) for k, v in found.groupdict().items()}
+            return functools.partial(data, **named)
+    return None
 
 
 def register(
     mcp,
     app_config,
     workspaces,
-    folders: Mapping[str, Callable[[Caller], dict]] | None = None,
+    folders: Folders | None = None,
 ) -> set[str]:
     """Register `show`, timed as a call on ``workspaces`` (RUN-32).
 
-    ``folders`` is keyed by folder address, the data `show` draws for it: a
-    library folder reads only as its index (`flow://flows`).
+    ``folders`` is keyed by folder address, or by a pattern of one, the data
+    `show` draws for it: a library folder reads only as its index
+    (`flow://flows`).
     """
     folders = dict(folders or {})
 
     async def read(uri: str):
         """What ``uri`` holds: a folder's data, or the resource's content."""
-        if uri in folders:
-            return await _drawn(workspaces, folders[uri])
+        data = _folder_of(folders, uri)
+        if data is not None:
+            return await _drawn(workspaces, uri, data)
         return await _content(uri)
 
     @mcp.tool(
@@ -360,7 +387,7 @@ def register(
     async def show(uri: str) -> ToolResult:
         view = row_for(uri)
         component = view.component
-        if uri in folders:
+        if _folder_of(folders, uri) is not None:
             data = await read(uri)
         else:
             data = await (_entry(uri, read) if view.entry else _content(uri))

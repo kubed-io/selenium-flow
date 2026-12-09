@@ -29,13 +29,14 @@ def flow_server(data_server, named_caller):
     return data_server
 
 
-# Files and its two folders are a library's folders (#280): a bare read is a
-# miss naming the index, so what `show` draws is compared with the data the
-# folder is made from.
+# Files, its two folders and the downloads are a library's folders (#280): a
+# bare read is a miss naming the index, so what `show` draws is compared with
+# the data the folder is made from.
 KEPT = {
     files.ROOT_URI: files.FILES,
     files.FOLDER_URI[files.SCREENSHOTS]: files.SCREENSHOTS,
     files.FOLDER_URI[files.RECORDINGS]: files.RECORDINGS,
+    files.FOLDER_URI[files.DOWNLOADS]: files.DOWNLOADS,
 }
 
 

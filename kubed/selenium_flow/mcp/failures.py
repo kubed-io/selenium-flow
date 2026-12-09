@@ -48,9 +48,9 @@ RESOURCE_NOT_FOUND = -32002
 # their addresses with a query is a miss: the console and network narrow by
 # path, and an old hint's query would otherwise be dropped and answered
 # unfiltered (CAP-44). Worded as kubed-mcp's miss for a library address
-# (RES-25), which is the miss for flow://, secret:// and workspace://
-# (libraries) and replaces this one as each scheme moves.
-OWN_SCHEMES = ("session",)
+# (RES-25), which is now the miss for all four schemes (libraries): none is
+# left here, and the refusal goes when the pin moves to that release.
+OWN_SCHEMES: tuple[str, ...] = ()
 QUERY_REFUSED = (
     "an address of this server takes no query: the console and network narrow "
     "by path, as workspace://console/error"

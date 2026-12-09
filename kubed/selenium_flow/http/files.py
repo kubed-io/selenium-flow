@@ -39,12 +39,13 @@ from __future__ import annotations
 import json
 import logging
 import mimetypes
+import re
 import stat
 from dataclasses import dataclass, replace
 from typing import Annotated, Any
 from urllib.parse import quote, unquote
 
-from kubed.mcp import ResourceContent, ResourceResult
+from kubed.mcp import ResourceContent
 from kubed.mcp.resources import Entry
 from kubed.mcp.resources import NotFound as LibraryNotFound
 from pydantic import Field
@@ -173,6 +174,10 @@ def uri_of(folder: str, name: str, at: str = "") -> str:
 def downloads_of(name: str) -> str:
     """``session://<name>/downloads``: one session's downloads, by name."""
     return f"session://{name}/{DOWNLOADS}"
+
+
+# The address `downloads_of` makes, its name the listing's ``named``.
+NAMED_FOLDER = re.compile(rf"session://(?P<named>[^/?#]+)/{DOWNLOADS}")
 
 
 def named_in(uri) -> str | None:
@@ -685,6 +690,16 @@ FOLDER_DESCRIPTION = {
     ),
 }
 
+NAMED_FOLDER_DESCRIPTION = (
+    "The downloads of one session's browser, by name, as "
+    f"{FOLDER_URI[DOWNLOADS]} lists yours. A name with no session is not found."
+)
+
+NAMED_ITEM_DESCRIPTION = (
+    "One download of one session's browser, by name, as bytes: as "
+    f"{ITEM_URI[DOWNLOADS]} reads yours. A name with no session is not found."
+)
+
 ITEM_DESCRIPTION = {
     FILES: (
         "One file from Files, as bytes, carrying its own media type. The name "
@@ -855,59 +870,13 @@ class FileSources:
 
 
 def register(mcp, sources: FileSources) -> set[str]:
-    """Register the downloads' resources and ``keep_file``. Files and its
-    folders are `workspace://`, a library (`mcp.libraries`).
+    """Register ``keep_file`` and the routes. Files and its folders are
+    `workspace://`, and the downloads `session://`: libraries (`mcp.libraries`).
 
     Returns no tool names: ``keep_file`` is a capability with no resource behind
     it, so it is visible to every client, and `show` draws the listings.
     """
     actions, workspaces, store = sources.actions, sources.workspaces, sources.store
-
-    @mcp.resource(
-        "session://{name}/downloads",
-        name="Session Downloads",
-        description=(
-            "The downloads of one session's browser, by name, as "
-            f"{FOLDER_URI[DOWNLOADS]} lists yours. A name with no session is "
-            "not found."
-        ),
-        mime_type="application/json",
-    )
-    def session_downloads_resource(name: str) -> dict:
-        return sources.listing(clients.caller(), DOWNLOADS, named=name)
-
-    @mcp.resource(
-        "session://{name}/downloads/{file}",
-        name="Session Download",
-        description=(
-            "One download of one session's browser, by name, as bytes: as "
-            f"{ITEM_URI[DOWNLOADS]} reads yours. A name with no session is not "
-            "found."
-        ),
-        mime_type="application/octet-stream",
-    )
-    def session_download_resource(name: str, file: str) -> ResourceResult:
-        return ResourceResult(
-            [sources.read(clients.caller(), DOWNLOADS, file, named=name)]
-        )
-
-    @mcp.resource(
-        FOLDER_URI[DOWNLOADS],
-        name=FOLDER_NAME[DOWNLOADS],
-        description=FOLDER_DESCRIPTION[DOWNLOADS],
-        mime_type="application/json",
-    )
-    def downloads_resource() -> dict:
-        return sources.listing(clients.caller(), DOWNLOADS)
-
-    @mcp.resource(
-        ITEM_URI[DOWNLOADS],
-        name="Download",
-        description=ITEM_DESCRIPTION[DOWNLOADS],
-        mime_type="application/octet-stream",
-    )
-    def download_resource(name: str) -> ResourceResult:
-        return ResourceResult([sources.read(clients.caller(), DOWNLOADS, name)])
 
     @mcp.tool(
         name=KEEP_TOOL,

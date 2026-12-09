@@ -245,14 +245,16 @@ async def test_kept_state_reads_through_default_after_the_move(tmp_path, monkeyp
     server.flows.write_file("shop", "shot.png", b"png", SCREENSHOTS_DIR)
     calling_as(monkeypatch, "shop")
     async with Client(server.mcp.server) as client:
-        downloads = json.loads((await client.read_resource("session://downloads"))[0].text)
         # Library folders, read as their indexes (#280).
+        downloads = json.loads(
+            (await client.read_resource("session://downloads/_index.json"))[0].text
+        )
         kept = json.loads((await client.read_resource("workspace://files/_index.json"))[0].text)
         shots = json.loads(
             (await client.read_resource("workspace://files/screenshots/_index.json"))[0].text
         )
         current = json.loads((await client.read_resource("workspace://current"))[0].text)
-    assert [f["name"] for f in downloads["files"]] == ["report.pdf"]
+    assert [f["name"] for f in downloads] == ["report.pdf"]
     assert [f["name"] for f in kept if f["mimeType"] != "inode/directory"] == ["kept.txt"]
     assert [f["name"] for f in shots] == ["shot.png"]
     assert current["session"] == "default"

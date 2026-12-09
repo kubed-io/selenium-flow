@@ -3,7 +3,7 @@
 A read is not a call on a page, and what it holds is often from another site
 than the browser's (a site-data entry, a kept file, a captured request), so
 each read is scrubbed with every leashed secret and whatever the browser of the
-session it belongs to holds (`Scrubber.resource`, `_owner`).
+session it belongs to holds (`Scrubber.resource`, `owner`).
 
 `Scrubbed` is a middleware on `on_read_resource`, which FastMCP also runs for
 `FastMCP.read_resource`, so a client's own reader, kubed-mcp's `read_resource`
@@ -84,7 +84,7 @@ def _media(uri: str, declared: str | None) -> str:
     return guessed or declared or "application/octet-stream"
 
 
-def _owner(workspaces, caller, uri: str) -> str:
+def owner(workspaces, caller, uri: str) -> str:
     """The key of the session whose secrets a read at ``uri`` is scrubbed with,
     since each session holds its own (`Scrubber`): the session a
     `session://<name>/…` URI names; the caller's own (`Workspaces.reading`) for
@@ -130,7 +130,7 @@ class Scrubbed(Middleware):
         try:
             # On the request, before the thread: who is asking lives in it.
             caller = clients.caller()
-            name = await anyio.to_thread.run_sync(_owner, self.workspaces, caller, uri)
+            name = await anyio.to_thread.run_sync(owner, self.workspaces, caller, uri)
             if refused is not None:
                 # A refusal is an answer too: scrubbed in place, its chain
                 # included, so `Explained` still reads what it means.

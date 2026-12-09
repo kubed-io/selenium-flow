@@ -14,7 +14,6 @@ import logging
 import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
-from kubed.mcp import Middleware
 from mcp.types import Implementation, ResourceTemplateReference
 
 from kubed.selenium_flow.core.guidance import ENTRY
@@ -281,7 +280,7 @@ async def test_a_gateway_prefix_leaves_the_local_line_alone(reader):  # Review F
         # local line is not touched.
         assert c.instructions == instructions.instructions(True, via="local").replace(
             "workspace://", "sf+workspace://"
-        )
+        ).replace("session://", "sf+session://")
 
 
 async def test_listing_skills_under_local_keeps_the_local_line(reader):  # Review Focus 5
@@ -353,8 +352,8 @@ async def test_any_other_binary_is_described_not_dumped(reader):
     assert said["binary"] is True and said["bytes"] == len(pdf)
     assert said["mime_type"] == "application/pdf"
     assert said["read"] == (
-        "Not returned: binary content is not text. Read session://downloads for this "
-        "file's link, which any HTTP client can download."
+        "Not returned: binary content is not text. Read session://downloads/_index.md "
+        "for this file's link, which any HTTP client can download."
     )
     assert len(result.content[0].text) < 1_000
 
@@ -368,8 +367,12 @@ def test_where_linked_names_the_listing_that_holds_the_link():
     assert where_linked("workspace://files/screenshots/s.png") == said.format(
         "workspace://files/screenshots/_index.md"
     )
-    assert where_linked("session://downloads/report.pdf") == said.format("session://downloads")
-    assert where_linked("session://tester/downloads/g.pdf") == said.format("session://tester/downloads")
+    assert where_linked("session://downloads/report.pdf") == said.format(
+        "session://downloads/_index.md"
+    )
+    assert where_linked("session://tester/downloads/g.pdf") == said.format(
+        "session://tester/downloads/_index.md"
+    )
     assert where_linked("flow://flows/login") is None
 
 
@@ -508,39 +511,25 @@ async def test_read_resource_refuses_an_old_uri_naming_the_new_one(reader):
         await read(reader, "session://current")
 
 
-class Reads(Middleware):
-    """The innermost middleware: every read that got past the others."""
-
-    def __init__(self):
-        self.uris = []
-
-    async def on_read_resource(self, context, call_next):
-        self.uris.append(str(context.message.uri))
-        return await call_next(context)
-
-
 @pytest.mark.parametrize(
     "uri",
-    ["session://tester/network?filter=failed"],
+    ["session://tester/network?filter=failed", "workspace://console?level=error"],
 )
 async def test_an_own_address_with_a_query_is_refused(reader, uri):
-    """Decided 4: an old hint with a query is never answered unfiltered, by
-    either way of reading (Review Focus 3)."""
+    """Decided 4 and 19: an old hint with a query is never answered unfiltered,
+    by either way of reading (Review Focus 3): kubed-mcp's miss for a library
+    address."""
     from mcp.shared.exceptions import MCPError
 
-    from kubed.selenium_flow.mcp.failures import QUERY_REFUSED
-
-    reads = Reads()
-    reader.mcp.add_middleware(reads)
     async with Client(reader.mcp.server) as c:
         with pytest.raises(MCPError) as missed:
             await c.read_resource(uri)
         with pytest.raises(ToolError) as refused:
             await c.call_tool("read_resource", {"uri": uri})
-    assert QUERY_REFUSED in missed.value.error.message
-    assert repr(uri) in missed.value.error.message
-    assert QUERY_REFUSED in str(refused.value)
-    assert reads.uris == []
+    assert missed.value.error.message == (
+        f"Resource not found: {uri!r}: a library address takes no query"
+    )
+    assert "a library address takes no query" in str(refused.value)
 
 
 # ---- workspace://current/{part} ----------------------------------------------

@@ -9,17 +9,11 @@ file that tool reads, `where_linked` says where its link is listed.
 from __future__ import annotations
 
 import re
-from dataclasses import replace
 
-from kubed.mcp import QuickMCP
-
-from .. import faults
 from ..site_data import snapshot as site_data
 from ..workspace.workspaces import Caller, Workspaces
-from . import clients
 
 RESOURCE_URI = "workspace://current"
-SESSION_URI = "session://{name}"
 
 CAPTURE_KEPT = (
     "What was captured is the workspace's, not the browser's: it stays readable "
@@ -59,16 +53,12 @@ PART_DESCRIPTION = (
 )
 
 
-# Where a binary file's link is listed, by the prefix of its URI.
-LINKED_FROM = (("session://downloads/", "session://downloads"),)
-
-# A file in Files or one of its folders: a library folder, read as its index
-# (Decided 11), the one that holds the file.
-IN_FILES = re.compile(r"(workspace://files(?:/screenshots|/recordings)?)/[^/]+")
-
-
-# A named session's downloads: its listing is the URI up to the file.
-NAMED_DOWNLOAD = re.compile(r"(session://[^/?]+/downloads)/[^/]+")
+# A file in Files, one of its folders, or a session's downloads: a library
+# folder, read as its index (Decided 11), the one that holds the file.
+IN_FOLDER = re.compile(
+    r"(workspace://files(?:/screenshots|/recordings)?"
+    r"|session://(?:[^/?]+/)?downloads)/[^/?]+"
+)
 
 
 def where_linked(uri: str) -> str | None:
@@ -77,165 +67,13 @@ def where_linked(uri: str) -> str | None:
     kubed-mcp's `read_resource` says it after "Not returned: binary content is
     not text." in place of bytes a model cannot use (DLV-6).
     """
-    in_files = IN_FILES.fullmatch(uri)
-    if in_files:
-        return (
-            f"Read {in_files.group(1)}/_index.md for this file's link, which any "
-            "HTTP client can download."
-        )
-    named = NAMED_DOWNLOAD.fullmatch(uri)
-    linked = ((uri, named.group(1)),) if named else LINKED_FROM
-    for prefix, listing in linked:
-        if uri.startswith(prefix):
-            return (
-                f"Read {listing} for this file's link, which any HTTP "
-                "client can download."
-            )
-    return None
-
-
-def register(mcp: QuickMCP, workspaces: Workspaces) -> None:
-    """Register another session's state, by name: `session://{name}`. The
-    caller's own is `workspace://`, a library (`mcp.libraries`), whose nodes
-    carry the descriptions below."""
-
-    def _key(caller: Caller) -> str:
-        """The key of the session ``caller`` reads, never made by reading."""
-        return workspaces.reading(caller)
-
-    def _named(name: str) -> Caller:
-        """The caller, pinned to the session ``name`` of its workspace: a
-        valid name with no session behind it is not found."""
-        caller = replace(clients.caller(), pin=name)
-        try:
-            workspaces.reading(caller)
-        except faults.NoSession:
-            raise faults.NotFound(
-                f"no such session in workspace {caller.name!r}: "
-                f"{RESOURCE_URI} lists them"
-            ) from None
-        return caller
-
-    @mcp.resource(
-        SESSION_URI,
-        name="Session",
-        description=SESSION_DESCRIPTION,
-        mime_type="application/json",
+    found = IN_FOLDER.fullmatch(uri)
+    if found is None:
+        return None
+    return (
+        f"Read {found.group(1)}/_index.md for this file's link, which any HTTP "
+        "client can download."
     )
-    def session_resource(name: str) -> dict:
-        return workspaces.describe(_named(name), at=f"session://{name}")
-
-    @mcp.resource(
-        f"{SESSION_URI}/console",
-        name="Session Console",
-        description=SESSION_CONSOLE_DESCRIPTION,
-        mime_type="application/json",
-    )
-    def session_console_resource(name: str) -> dict:
-        return workspaces.captured(_key(_named(name)), "console", named=True)
-
-    @mcp.resource(
-        f"{SESSION_URI}/console/{{level}}",
-        name="Session Console, narrowed",
-        description=SESSION_CONSOLE_DESCRIPTION,
-        mime_type="application/json",
-    )
-    def session_console_level_resource(name: str, level: str) -> dict:
-        return workspaces.captured(
-            _key(_named(name)), "console", named=True, level=level
-        )
-
-    @mcp.resource(
-        f"{SESSION_URI}/console/{{level}}/{{pages}}",
-        name="Session Console, narrowed, pages back",
-        description=SESSION_CONSOLE_DESCRIPTION,
-        mime_type="application/json",
-    )
-    def session_console_pages_resource(name: str, level: str, pages: str) -> dict:
-        return workspaces.captured(
-            _key(_named(name)), "console", named=True, level=level, pages=pages
-        )
-
-    @mcp.resource(
-        f"{SESSION_URI}/network",
-        name="Session Network",
-        description=SESSION_NETWORK_DESCRIPTION,
-        mime_type="application/json",
-    )
-    def session_network_resource(name: str) -> dict:
-        return workspaces.captured(_key(_named(name)), "network", named=True)
-
-    # The fixed forms before `network/{id}`: FastMCP tries templates in order,
-    # and `{id}` would read `failed` as an id.
-    @mcp.resource(
-        f"{SESSION_URI}/network/failed",
-        name="Session Network, failed requests",
-        description=SESSION_NETWORK_DESCRIPTION,
-        mime_type="application/json",
-    )
-    def session_network_failed_resource(name: str) -> dict:
-        return workspaces.captured(
-            _key(_named(name)), "network", named=True, filter="failed"
-        )
-
-    @mcp.resource(
-        f"{SESSION_URI}/network/xhr",
-        name="Session Network, XHR and fetch",
-        description=SESSION_NETWORK_DESCRIPTION,
-        mime_type="application/json",
-    )
-    def session_network_xhr_resource(name: str) -> dict:
-        return workspaces.captured(
-            _key(_named(name)), "network", named=True, filter="xhr"
-        )
-
-    @mcp.resource(
-        f"{SESSION_URI}/network/{{filter}}/{{pages}}",
-        name="Session Network, narrowed, pages back",
-        description=SESSION_NETWORK_DESCRIPTION,
-        mime_type="application/json",
-    )
-    def session_network_pages_resource(name: str, filter: str, pages: str) -> dict:
-        return workspaces.captured(
-            _key(_named(name)), "network", named=True, filter=filter, pages=pages
-        )
-
-    @mcp.resource(
-        f"{SESSION_URI}/network/{{id}}",
-        name="Session Request",
-        description=SESSION_REQUEST_DESCRIPTION,
-        mime_type="application/json",
-    )
-    def session_request_resource(name: str, id: str) -> dict:
-        return workspaces.captured(
-            _key(_named(name)),
-            "request",
-            at=f"session://{name}/network/{id}",
-            named=True,
-            id=id,
-        )
-
-    @mcp.resource(
-        f"{SESSION_URI}/site-data",
-        name="Session Site Data",
-        description=SESSION_SITE_DESCRIPTION,
-        mime_type="application/json",
-    )
-    def session_site_data_resource(name: str) -> dict:
-        return site_listing(
-            workspaces, _named(name), base=f"session://{name}/site-data"
-        )
-
-    @mcp.resource(
-        f"{SESSION_URI}/site-data/{{site}}",
-        name="Session Site Data for One Site",
-        description=SESSION_ONE_SITE_DESCRIPTION,
-        mime_type="application/json",
-    )
-    def session_one_site_resource(name: str, site: str) -> dict:
-        return one_site(
-            workspaces, _named(name), site, base=f"session://{name}/site-data"
-        )
 
 
 CONSOLE_DESCRIPTION = (

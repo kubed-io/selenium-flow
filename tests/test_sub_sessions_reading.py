@@ -129,14 +129,22 @@ async def test_session_resource_reads_a_named_session(server):
         "default", True, A_SITE,
     )
     assert default["workspace"] == tester["workspace"] == NAMED
-    assert (await read(server, "session://tester/downloads"))["files"] == []
+    # Downloads are a folder, read as its index (Decided 11).
+    assert await read(server, "session://tester/downloads/_index.json") == []
 
 
 async def test_session_name_resource_for_an_unknown_name_is_not_found(server):
-    for uri in ("session://nobody", "session://nobody/console", "session://nobody/network"):
+    for uri in (
+        "session://nobody", "session://nobody/console", "session://nobody/network",
+        "session://nobody/downloads/_index.md",
+    ):
         with pytest.raises(MCPError) as missing:
             await read(server, uri)
-        assert missing.value.error.code == -32002, uri
+        # kubed-mcp's miss, with the reason (#280).
+        assert missing.value.error.message == (
+            f"Resource not found: {uri!r}: no such session in workspace "
+            f"{NAMED!r}: workspace://current lists them"
+        ), uri
     assert record_of(server.workspaces.store, NAMED, "nobody") is None
 
 
@@ -162,7 +170,7 @@ async def test_a_sub_sessions_capture_lasts_as_its_record(server):
     server.clock.now += 3601
     with pytest.raises(MCPError) as gone:
         await read(server, "session://tester/console")
-    assert gone.value.error.code == -32002
+    assert "no such session" in gone.value.error.message
     assert capture.counts(TESTER) is None, "the buffer goes with the record"
     heard(server, NAMED_KEY, "s1", "default")
     server.workspaces.forget(NAMED)

@@ -25,8 +25,9 @@ from ..capture import CONSOLE_URI, NETWORK_URI
 from ..flows import api as flowapi
 from ..flows.shape import Shape
 from ..http import files as files_module
-from ..names import META
+from ..names import META, retired_uri
 from ..site_data import snapshot as site_data
+from ..workspace.sessions import nameless
 from . import clients
 from . import resources as described
 
@@ -146,8 +147,18 @@ async def _answered(read, *args, **kwargs):
         raise NotFound(faults.message(exc)) from None
 
 
+async def _nameless(read, *args, **kwargs):
+    """As `_answered`, with a reason that names no session (WS-82): kubed-mcp
+    sends and logs a miss's reason, and an error text is never logged naming a
+    sub-session."""
+    try:
+        return await _answered(read, *args, **kwargs)
+    except NotFound as exc:
+        raise NotFound(nameless(str(exc))) from None
+
+
 def _path(uri: str) -> str:
-    """A node's path: ``uri`` without its ``workspace://``."""
+    """A node's path: ``uri`` without its scheme."""
     return uri.split("://", 1)[1]
 
 
@@ -356,3 +367,209 @@ class WorkspaceLibrary(Library):
         """One file: ``name`` arrives decoded (``a b.txt``), as FastMCP handed
         it to the closures this replaces."""
         return await _answered(self.files.read, clients.caller(), which, name)
+
+
+DOWNLOADS = files_module.DOWNLOADS
+OWN_DOWNLOADS = _path(files_module.FOLDER_URI[DOWNLOADS])
+
+
+class SessionLibrary(Library):
+    """`session://`: the caller's own downloads, and any session by name.
+
+    `session://{name}` and each state path under it answer as their
+    `workspace://` twins do, for that session instead of the caller's (WS-73);
+    the downloads, the caller's own and a named session's, are collections,
+    and a download reads as its bytes with its own type (Decided 3, 7). A name
+    with no session is not found, and reading makes no record.
+
+    `{name}/{part}` is left free for #281 (WS-92): one key of a named session's
+    context, `control` with its `{?wait}` among them.
+    """
+
+    scheme = "session"
+
+    def __init__(self, workspaces, files: files_module.FileSources):
+        self.workspaces = workspaces
+        self.files = files
+
+    async def _of(self, name: str, read, at: str = ""):
+        """``read(caller, key)`` for the session ``name`` of the caller's
+        workspace, in a worker thread. A name with no session is a miss that
+        says so; one that is a root that moved (`session://current`) names
+        its new address (WS-45)."""
+        caller = clients.caller()
+        files = self.files
+
+        def run():
+            try:
+                named, key = files.named(caller, name)
+            except faults.NotFound:
+                if at:
+                    retired_uri(at)
+                raise
+            return read(named, key)
+
+        return await _nameless(run)
+
+    async def _captured(self, name: str, kind: str, **query) -> dict:
+        """What capture kept for the session ``name``, narrowed by ``query``."""
+        workspaces = self.workspaces
+        return await self._of(
+            name,
+            lambda caller, key: workspaces.captured(key, kind, named=True, **query),
+        )
+
+    # The caller's own downloads, then a session's by name: the literal
+    # `downloads/{name}` sits before `{name}/downloads`, which ties it, and
+    # no session is called `downloads`.
+    @collection(
+        OWN_DOWNLOADS,
+        name=files_module.FOLDER_NAME[DOWNLOADS],
+        description=files_module.FOLDER_DESCRIPTION[DOWNLOADS],
+    )
+    async def downloads(self, caller) -> list[Entry]:
+        return await _nameless(self.files.entries, clients.caller(), DOWNLOADS)
+
+    @item(
+        f"{OWN_DOWNLOADS}/{{name}}",
+        name="Download",
+        description=files_module.ITEM_DESCRIPTION[DOWNLOADS],
+        mime_type=BYTES,
+    )
+    async def download(self, caller, name: str):
+        return await _nameless(self.files.read, clients.caller(), DOWNLOADS, name)
+
+    @item(
+        "{name}",
+        name="Session",
+        description=described.SESSION_DESCRIPTION,
+        mime_type=JSON,
+    )
+    async def session(self, caller, name: str) -> dict:
+        at = f"session://{name}"
+        workspaces = self.workspaces
+        return await self._of(
+            name, lambda named, _key: workspaces.describe(named, at=at), at=at
+        )
+
+    @collection(
+        f"{{name}}/{OWN_DOWNLOADS}",
+        name="Session Downloads",
+        description=files_module.NAMED_FOLDER_DESCRIPTION,
+    )
+    async def named_downloads(self, caller, name: str) -> list[Entry]:
+        return await _nameless(
+            self.files.entries, clients.caller(), DOWNLOADS, named=name
+        )
+
+    @item(
+        f"{{name}}/{OWN_DOWNLOADS}/{{file}}",
+        name="Session Download",
+        description=files_module.NAMED_ITEM_DESCRIPTION,
+        mime_type=BYTES,
+    )
+    async def named_download(self, caller, name: str, file: str):
+        return await _nameless(
+            self.files.read, clients.caller(), DOWNLOADS, file, named=name
+        )
+
+    @item(
+        f"{{name}}/{SITES}",
+        name="Session Site Data",
+        description=described.SESSION_SITE_DESCRIPTION,
+        mime_type=JSON,
+    )
+    async def sites(self, caller, name: str) -> dict:
+        workspaces, base = self.workspaces, f"session://{name}/{SITES}"
+        return await self._of(
+            name,
+            lambda named, _key: described.site_listing(workspaces, named, base=base),
+        )
+
+    @item(
+        f"{{name}}/{SITES}/{{site}}",
+        name="Session Site Data for One Site",
+        description=described.SESSION_ONE_SITE_DESCRIPTION,
+        mime_type=JSON,
+    )
+    async def site(self, caller, name: str, site: str) -> dict:
+        workspaces, base = self.workspaces, f"session://{name}/{SITES}"
+        return await self._of(
+            name,
+            lambda named, _key: described.one_site(workspaces, named, site, base=base),
+        )
+
+    @item(
+        f"{{name}}/{CONSOLE}",
+        name="Session Console",
+        description=described.SESSION_CONSOLE_DESCRIPTION,
+        mime_type=JSON,
+    )
+    async def console(self, caller, name: str) -> dict:
+        return await self._captured(name, "console")
+
+    @item(
+        f"{{name}}/{CONSOLE}/{{level}}",
+        name="Session Console, narrowed",
+        description=described.SESSION_CONSOLE_DESCRIPTION,
+        mime_type=JSON,
+    )
+    async def console_level(self, caller, name: str, level: str) -> dict:
+        return await self._captured(name, "console", level=level)
+
+    @item(
+        f"{{name}}/{CONSOLE}/{{level}}/{{pages}}",
+        name="Session Console, narrowed, pages back",
+        description=described.SESSION_CONSOLE_DESCRIPTION,
+        mime_type=JSON,
+    )
+    async def console_pages(self, caller, name: str, level: str, pages: str) -> dict:
+        return await self._captured(name, "console", level=level, pages=pages)
+
+    @item(
+        f"{{name}}/{NETWORK}",
+        name="Session Network",
+        description=described.SESSION_NETWORK_DESCRIPTION,
+        mime_type=JSON,
+    )
+    async def network(self, caller, name: str) -> dict:
+        return await self._captured(name, "network")
+
+    # A literal path beats `{name}/network/{id}`, which would read `failed` as an id.
+    @item(
+        f"{{name}}/{NETWORK}/failed",
+        name="Session Network, failed requests",
+        description=described.SESSION_NETWORK_DESCRIPTION,
+        mime_type=JSON,
+    )
+    async def network_failed(self, caller, name: str) -> dict:
+        return await self._captured(name, "network", filter="failed")
+
+    @item(
+        f"{{name}}/{NETWORK}/xhr",
+        name="Session Network, XHR and fetch",
+        description=described.SESSION_NETWORK_DESCRIPTION,
+        mime_type=JSON,
+    )
+    async def network_xhr(self, caller, name: str) -> dict:
+        return await self._captured(name, "network", filter="xhr")
+
+    @item(
+        f"{{name}}/{NETWORK}/{{filter}}/{{pages}}",
+        name="Session Network, narrowed, pages back",
+        description=described.SESSION_NETWORK_DESCRIPTION,
+        mime_type=JSON,
+    )
+    async def network_pages(self, caller, name: str, filter: str, pages: str) -> dict:
+        return await self._captured(name, "network", filter=filter, pages=pages)
+
+    @item(
+        f"{{name}}/{NETWORK}/{{id}}",
+        name="Session Request",
+        description=described.SESSION_REQUEST_DESCRIPTION,
+        mime_type=JSON,
+    )
+    async def request(self, caller, name: str, id: str) -> dict:
+        return await self._captured(
+            name, "request", at=f"session://{name}/{NETWORK}/{id}", id=id
+        )

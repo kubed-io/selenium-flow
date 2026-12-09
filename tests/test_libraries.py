@@ -21,6 +21,7 @@ from kubed.selenium_flow.flows import api as flowapi
 from kubed.selenium_flow.mcp.libraries import flow_entry
 
 from .conftest import NAMED, calling_as, over_http
+from .test_session_pointers import wired  # noqa: F401 - a fixture, used below
 
 pytestmark = pytest.mark.unit
 
@@ -201,7 +202,8 @@ async def test_with_secrets_off_the_listing_says_why(server, monkeypatch):
 @pytest.mark.parametrize(
     "uri",
     ["flow://flows?x=1", "flow://flows/probe?x=1", "secret://secrets?x=1",
-     "workspace://console?level=error", "workspace://files/_index.md?x=1"],
+     "workspace://console?level=error", "workspace://files/_index.md?x=1",
+     "session://tester/console?level=error", "session://downloads/_index.md?x=1"],
 )
 async def test_a_library_address_with_a_query_is_kubed_mcps_miss(plain, uri):
     """Decided 19: once a scheme is a library, its query miss is kubed-mcp's."""
@@ -382,3 +384,205 @@ async def test_show_draws_a_kept_file_from_its_folder(workspace, monkeypatch):
     drawn = result.structured_content
     assert drawn["component"] == "file"
     assert drawn["data"]["name"] == "a.txt" and drawn["data"]["size"] == 3
+
+
+# ---- session:// --------------------------------------------------------------
+
+
+@pytest.fixture
+def sessioned(data_server, monkeypatch):
+    """The named workspace's own session and `tester`, each with a download
+    named for its browser; `tester` capturing, having seen a failure, with a
+    saved site. Calls name the workspace and no session: in memory the
+    default is theirs, and over HTTP the token's own, on the same browser."""
+    from kubed.selenium_flow.principal import ADMIN_SUBJECT
+    from kubed.selenium_flow.workspace import sessions
+
+    from .capture_events import done, log, nav_started, req
+    from .fakes import TOKEN_SESSION, seated
+    from .test_session_pointers import JAR, AliveGrid
+
+    data_server.workspaces.actions.grid = AliveGrid()
+    store = data_server.workspaces.store
+    seated(store, NAMED, session_id="g-default", settings={"capture": True})
+    seated(
+        store, NAMED, TOKEN_SESSION, holder=ADMIN_SUBJECT, session_id="g-default",
+        settings={"capture": True},
+    )
+    seated(store, NAMED, "tester", session_id="g-tester", settings={"capture": True})
+    tester = sessions.key_of(NAMED, "tester")
+    store.update(tester, lambda r: r.with_site_data(JAR))
+    capture = data_server.capture
+    capture.attached(tester, "g-tester", "chrome", "top-1", again=False)
+    for method, params in (
+        nav_started("https://b.example.test/"),
+        log("boom", level="error"),
+        req("r1", "https://b.example.test/api", initiator="fetch"),
+        done("r1", 500),
+    ):
+        capture.ingest(tester, "g-tester", method, params)
+    calling_as(monkeypatch, NAMED)
+    return data_server
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["tester", "tester/console/error", "tester/network/failed", "tester/site-data",
+     "tester/downloads/_index.md", "downloads/_index.md"],
+)
+async def test_a_session_reads_behind_the_prefix(sessioned, path):
+    async with over_http(sessioned, PREFIX, {"workspace": NAMED}) as c:
+        behind = await text_of(c, f"sf+session://{path}")
+    async with over_http(sessioned, None, {"workspace": NAMED}) as c:
+        bare = await text_of(c, f"session://{path}")
+    assert unlinked(behind) == unlinked(bare)
+    if not path.startswith(("tester/console", "tester/network")):
+        assert "sf+session://" in behind
+
+
+async def test_a_sessions_downloads_index_names_each_file_prefixed(sessioned):
+    async with over_http(sessioned, PREFIX, {"workspace": NAMED}) as c:
+        named = (await text_of(c, "sf+session://tester/downloads/_index.md")).splitlines()
+        own = json.loads(await text_of(c, "sf+session://downloads/_index.json"))
+    assert any(
+        line.startswith(
+            "sf+session://tester/downloads/g-tester.pdf: application/pdf, 3 bytes. Link: "
+        )
+        for line in named
+    )
+    (row,) = [row for row in own if row["name"] == "g-default.pdf"]
+    assert row["uri"] == "sf+session://downloads/g-default.pdf"
+    assert row["_meta"]["io.kubed.selenium-flow/size"] == 3
+
+
+async def test_a_named_download_reads_its_own_type(sessioned):
+    async with over_http(sessioned, PREFIX, {"workspace": NAMED}) as c:
+        (named,) = await c.read_resource("sf+session://tester/downloads/g-tester.pdf")
+        (own,) = await c.read_resource("sf+session://downloads/g-default.pdf")
+    assert named.mime_type == own.mime_type == "application/pdf"
+    assert base64.b64decode(named.blob) == b"PDF of g-tester"
+    assert base64.b64decode(own.blob) == b"PDF of g-default"
+
+
+async def test_a_named_download_completes_in_its_session(sessioned):
+    async with over_http(sessioned, PREFIX, {"workspace": NAMED}) as c:
+        named = await c.complete(
+            ResourceTemplateReference(
+                type="ref/resource", uri="sf+session://{name}/downloads/{file}"
+            ),
+            {"name": "file", "value": "g"},
+            {"name": "tester"},
+        )
+        own = await c.complete(
+            ResourceTemplateReference(type="ref/resource", uri="session://downloads/{name}"),
+            {"name": "name", "value": ""},
+        )
+        (again,) = await c.read_resource(
+            "session://tester/downloads/" + quote(named.values[0], safe="")
+        )
+    assert named.values == ["g-tester.pdf"]
+    assert own.values == ["g-default.pdf"]
+    assert base64.b64decode(again.blob) == b"PDF of g-tester"
+
+
+@pytest.mark.parametrize(
+    "uri",
+    ["sf+session://ghost", "sf+session://ghost/console", "sf+session://ghost/site-data",
+     "sf+session://ghost/downloads/_index.md", "session://ghost/downloads/a.pdf"],
+)
+async def test_a_session_with_no_browser_is_not_found(sessioned, uri):
+    async with over_http(sessioned, PREFIX, {"workspace": NAMED}) as c:
+        with pytest.raises(MCPError) as missed:
+            await c.read_resource(uri)
+    message = missed.value.error.message
+    assert message.startswith("Resource not found: ")
+    assert "no such session in workspace 'desktop'" in message
+    from kubed.selenium_flow.workspace import sessions
+
+    # Reading makes no record (WS-73).
+    assert sessioned.workspaces.store.get(sessions.key_of(NAMED, "ghost")) is None
+
+
+async def test_a_sessions_miss_never_names_a_session(sessioned, monkeypatch):
+    """WS-82: an error text is logged, so a miss's reason masks a session's
+    name, as a refusal over HTTP does; the address asked for is the caller's."""
+
+    def refused(*args, **kwargs):
+        raise ValueError("nothing at session://tester/console yet")
+
+    monkeypatch.setattr(sessioned.workspaces, "captured", refused)
+    async with Client(sessioned.mcp.server) as c:
+        with pytest.raises(MCPError) as missed:
+            await c.read_resource("session://tester/console")
+    assert missed.value.error.message == (
+        "Resource not found: 'session://tester/console': "
+        "nothing at session://…/console yet"
+    )
+
+
+async def test_a_moved_root_read_as_a_session_names_its_new_address(sessioned):
+    """WS-45: `session://current` was the caller's context; it names where that went."""
+    async with Client(sessioned.mcp.server) as c:
+        with pytest.raises(MCPError) as missed:
+            await c.read_resource("session://current")
+    assert "`session://current` is now `workspace://current`" in missed.value.error.message
+
+
+@pytest.mark.parametrize(
+    ("uri", "component"),
+    [("session://downloads", "folder"), ("session://tester/downloads", "folder")],
+)
+async def test_show_draws_the_downloads_folders(sessioned, uri, component):
+    async with Client(sessioned.mcp.server) as c:
+        result = await c.call_tool("show", {"uri": uri})
+    drawn = result.structured_content
+    assert (drawn["component"], drawn["uri"]) == (component, uri)
+    (entry,) = drawn["data"]["files"]
+    assert entry["uri"].startswith(uri + "/")
+
+
+async def test_show_draws_a_named_downloads_folder_with_its_sessions_secrets(sessioned):
+    """Review Focus 1, for `show`: a named session's downloads are drawn
+    scrubbed as that session's, not the workspace's."""
+    seen = []
+    scrubbed = sessioned.workspaces.scrubbed
+
+    def spy(name, call):
+        seen.append(name)
+        return scrubbed(name, call)
+
+    sessioned.workspaces.scrubbed = spy
+    async with Client(sessioned.mcp.server) as c:
+        await c.call_tool("show", {"uri": "session://tester/downloads"})
+    from kubed.selenium_flow.workspace import sessions
+
+    assert seen == [sessions.key_of(NAMED, "tester")]
+
+
+async def test_a_prefixed_session_read_is_scrubbed_with_that_sessions_secrets(
+    wired, tmp_path  # noqa: F811
+):
+    """Review Focus 1: a value `tester` typed, rotated out of the catalogue
+    since, is still `tester`'s to hide. Read behind the prefix, its captured
+    request is scrubbed with `tester`'s secrets, as the plain read is."""
+    from .capture_events import done, req
+    from .test_session_pointers import OLD, TESTER, TYPED
+
+    async with Client(wired.mcp.server) as c:
+        await c.call_tool("write", {**TYPED, "session": "tester"})
+    (tmp_path / "secrets" / "demo" / "password").write_text("hunter3")
+    wired.workspaces.scrubber._catalogue._cache = None
+    for method, params in (
+        req("r9", "https://b.example.test/api", headers=[("x-token", OLD)]),
+        done("r9", 200),
+    ):
+        wired.capture.ingest(TESTER, "g-tester", method, params)
+    async with over_http(wired, PREFIX, {"workspace": NAMED}) as c:
+        listed = json.loads(await text_of(c, "sf+session://tester/network"))
+        (rid,) = [r["id"] for r in listed["requests"] if r["url"].endswith("/api")]
+        behind = await text_of(c, f"sf+session://tester/network/{rid}")
+        bare = await text_of(c, f"session://tester/network/{rid}")
+    # Capture masks a value its session typed with the secret's name.
+    assert OLD not in behind and "[secret:demo/password]" in behind
+    assert unlinked(behind) == unlinked(bare)
+    assert json.loads(behind)["uri"] == f"sf+session://tester/network/{rid}"

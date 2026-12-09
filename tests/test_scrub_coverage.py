@@ -449,11 +449,17 @@ async def every_answer(server, leaky, monkeypatch) -> Answers:
             )
         leaky.raises = False
 
-        # Every resource and template, as a client reads it and through `show`.
-        concrete = {str(r.uri) for r in await c.list_resources()}
+        # Every resource and template, as a client reads it and through `show`,
+        # and every library folder's index, which is how a folder reads (#280).
+        listed_now = await c.list_resources()
+        concrete = {str(r.uri) for r in listed_now}
+        indexes = [
+            f"{r.uri}/_index.json" for r in listed_now
+            if r.mime_type == "inode/directory" and not str(r.uri).startswith(EXEMPT)
+        ]
         uris = [
             _filled(uri, ids) for uri in await _uris(c) if not uri.startswith(EXEMPT)
-        ]
+        ] + indexes
         assert len(uris) > 15, uris
         for uri in uris:
             try:
@@ -583,7 +589,8 @@ async def test_the_value_reached_every_surface_it_was_checked_on(server, leaky, 
         "mcp keep_file ok", "http keep_file ok",
         "mcp write(secret) ok", "resource workspace://site-data/a.test",
         "resource workspace://files/notes.txt", "resource session://downloads/dl.txt",
-        "resource session://downloads", "read_resource workspace://files/notes.txt",
+        "resource session://downloads/_index.json",
+        "read_resource workspace://files/notes.txt",
         "show workspace://site-data/a.test",
         "http GET /site-data/a.test", "http GET /flows/" + FLOW,
         "http GET /browser/downloads", "http GET /files",

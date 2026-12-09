@@ -421,18 +421,28 @@ async def test_the_new_reads_of_an_unknown_session_are_not_found(server):
     ):
         with pytest.raises(MCPError) as missing:
             await read(server, uri)
-        assert missing.value.error.code == -32002, uri
+        # kubed-mcp's miss, with the reason (#280).
+        assert "no such session in workspace" in missing.value.error.message, uri
     assert record_of(store, NAMED) == before
     assert record_of(store, NAMED, "nobody") is None
 
 
+async def drawn(server, uri):
+    """What `show` draws for the folder ``uri``: the listing its index is made
+    from, a library folder reading only as its index (#280)."""
+    async with Client(server.mcp.server) as c:
+        return (await c.call_tool("show", {"uri": uri})).structured_content["data"]
+
+
 async def test_a_named_sessions_downloads_name_it(server):
-    listing = await read(server, "session://tester/downloads")
+    listing = await drawn(server, "session://tester/downloads")
     assert listing["uri"] == "session://tester/downloads"
     [entry] = listing["files"]
     assert entry["uri"] == "session://tester/downloads/g-tester.pdf"
     assert entry["keep_with"] == 'keep_file("session://tester/downloads/g-tester.pdf")'
-    own = await read(server, "session://downloads")
+    [row] = await read(server, "session://tester/downloads/_index.json")
+    assert row["uri"] == "session://tester/downloads/g-tester.pdf"
+    own = await drawn(server, "session://downloads")
     assert own["uri"] == "session://downloads"
     assert own["files"][0]["uri"] == "session://downloads/g-default.pdf"
     assert own["files"][0]["keep_with"] == 'keep_file("session://downloads/g-default.pdf")'
@@ -551,8 +561,9 @@ async def test_read_resource_says_where_a_named_sessions_download_is_linked(serv
         )
     said = json.loads(result.content[0].text)
     assert said["read"] == (
-        "Not returned: binary content is not text. Read session://tester/downloads "
-        "for this file's link, which any HTTP client can download."
+        "Not returned: binary content is not text. Read "
+        "session://tester/downloads/_index.md for this file's link, which any "
+        "HTTP client can download."
     )
 
 
@@ -1009,8 +1020,10 @@ async def test_a_named_sessions_download_is_scrubbed_with_its_own_secrets(
         wired.workspaces.scrubber._catalogue._cache = None
         [content] = await c.read_resource(f"session://tester/downloads/{OLD}.txt")
         assert OLD not in base64.b64decode(content.blob).decode(), "the download"
-        [listing] = await c.read_resource("session://tester/downloads")
+        [listing] = await c.read_resource("session://tester/downloads/_index.md")
         assert OLD not in listing.text, "the listing"
+        shown = await c.call_tool("show", {"uri": "session://tester/downloads"})
+        assert OLD not in json.dumps(shown.structured_content), "the listing shown"
         kept = await c.call_tool("keep_file", {"uri": f"session://tester/downloads/{OLD}.txt"})
         assert OLD not in json.dumps(kept.structured_content), "keep_file"
         # The default never typed it: its own reads are as they were.

@@ -477,15 +477,15 @@ class SeleniumMCP:
         # one) and the agents, all from the plugin folder.
         self.plugin = self.mcp.add_plugin(skill.plugin_path())
 
-        # Everything to read is a resource. flow://, secret:// and workspace://
-        # are kubed-mcp libraries, so behind a gateway prefix their addresses
-        # read and are written prefixed. One step-schema cache serves `flow://schema`,
+        # Everything to read is a resource. flow://, secret://, workspace://
+        # and session:// are kubed-mcp libraries, so behind a gateway prefix
+        # their addresses read and are written prefixed. One step-schema cache serves `flow://schema`,
         # `save_flow` and the admin's YAML editor alike.
         schemas = flowapi.Schemas(self.mcp)
         flow_library = self.mcp.add_library(libraries.FlowLibrary(self.flows, schemas))
         self.mcp.add_library(libraries.SecretLibrary(self.secrets))
         # One way to list and read files, for every surface that serves one:
-        # the `workspace://` library's Files, `show`, keep_file and the routes.
+        # the libraries' Files and downloads, `show`, keep_file and the routes.
         self.file_sources = files.FileSources(
             self.actions,
             self.workspaces,
@@ -498,7 +498,9 @@ class SeleniumMCP:
         self.mcp.add_library(
             libraries.WorkspaceLibrary(self.workspaces, self.file_sources)
         )
-        resources.register(self.mcp, self.workspaces)
+        self.mcp.add_library(
+            libraries.SessionLibrary(self.workspaces, self.file_sources)
+        )
         # A client that cannot read resources gets kubed-mcp's list_resources
         # and read_resource (DLV-6), over the same URIs; a binary file read
         # there is pointed at the listing that holds its link.
@@ -518,6 +520,7 @@ class SeleniumMCP:
             files.ROOT_URI: files.FILES,
             files.FOLDER_URI[files.SCREENSHOTS]: files.SCREENSHOTS,
             files.FOLDER_URI[files.RECORDINGS]: files.RECORDINGS,
+            files.FOLDER_URI[files.DOWNLOADS]: files.DOWNLOADS,
         }
         app_tools |= show.register(
             self.mcp,
@@ -529,6 +532,10 @@ class SeleniumMCP:
                     uri: functools.partial(self.file_sources.listing, which=which)
                     for uri, which in kept.items()
                 },
+                # A session's downloads, by name: `session://<name>/downloads`.
+                files.NAMED_FOLDER: functools.partial(
+                    self.file_sources.listing, which=files.DOWNLOADS
+                ),
             },
         )
         # These three are called from inside an action, which cannot see the
