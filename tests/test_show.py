@@ -130,7 +130,7 @@ def test_anything_else_is_refused_naming_what_can_be_shown(uri):
     ("uri", "component"),
     [
         ("flow://flows/login", "flow"),
-        ("flow://flows", "flows"),
+        # flow://flows reads only as its index: test_libraries draws it.
         ("workspace://files", "files"),
         ("session://downloads", "folder"),
         ("workspace://files/screenshots", "folder"),
@@ -179,7 +179,6 @@ async def test_a_result_claude_would_drop_is_refused(flow_server, monkeypatch):
     [
         ("flow://flows/login", "Showing flow://flows/login to the person (flow)."),
         ("workspace://current", "Showing workspace://current to the person (context)."),
-        ("flow://flows", "Showing flow://flows to the person: 1 flow."),
         ("workspace://files", "Showing workspace://files to the person: 0 kept files."),
         ("workspace://files/screenshots", "Showing workspace://files/screenshots to the person: 0 files."),
     ],

@@ -398,7 +398,17 @@ async def test_nothing_readable_on_this_server_returns_a_secret_value(
     async with Client(secret_server.mcp.server) as client:
         listed = await client.call_tool("list_resources", {})
         rows = json.loads(listed.content[0].text)["resources"]
-        uris = [row["uri"] for row in rows if "uri" in row] + ["flow://flows/login"]
+        # A folder reads as its indexes.
+        uris = [
+            uri
+            for row in rows
+            if "uri" in row
+            for uri in (
+                [f"{row['uri']}/_index.json", f"{row['uri']}/_index.md"]
+                if row.get("mimeType") == "inode/directory"
+                else [row["uri"]]
+            )
+        ] + ["flow://flows/login"]
         assert secrets.LIST_URI in uris
         for uri in uris:
             result = await client.call_tool("read_resource", {"uri": uri})

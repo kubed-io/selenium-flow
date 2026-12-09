@@ -15,7 +15,7 @@ from kubed.selenium_flow.names import CONFIG_FILE, GLOBAL_WORKSPACE
 from kubed.selenium_flow.server import SeleniumMCP
 
 from .conftest import NAMED, OTHER, TOKEN, calling_as
-from .test_flow_tags import AUTH, HERE, admin, call, current, flow, resource
+from .test_flow_tags import AUTH, HERE, admin, call, current, flow, resource, rows
 
 pytestmark = pytest.mark.unit
 
@@ -48,7 +48,7 @@ def library(server):
 
 
 async def listed(server):
-    return [e["name"] for e in (await resource(server, flowapi.LIST_URI))["flows"]]
+    return [e["name"] for e in await rows(server)]
 
 
 async def test_unset_offers_every_global_flow(library):

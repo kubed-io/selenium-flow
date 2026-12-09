@@ -242,7 +242,9 @@ async def test_a_read_the_caller_got_wrong_is_one_warning_line(
 
     async with Client(server.mcp.server) as client:
         with pytest.raises(MCPError):
-            await client.read_resource("flow://flows/nope")
+            # Still the server's own resource: a library's miss is kubed-mcp's,
+            # logged at debug (flow://flows/nope).
+            await client.read_resource("workspace://current/nope")
     reads = [(level, text) for level, text, _ in mcp_log if "Error reading resource" in text]
     assert reads, mcp_log
     level, text = reads[-1]

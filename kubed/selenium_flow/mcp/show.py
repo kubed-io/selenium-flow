@@ -8,11 +8,14 @@ read_resource has no app: it would draw a UI on every read the model makes.
 
 from __future__ import annotations
 
+import functools
 import json
 import re
-from typing import NamedTuple
+from collections.abc import Callable, Mapping
+from typing import TYPE_CHECKING, NamedTuple
 from urllib.parse import unquote
 
+import anyio
 from kubed.mcp import NotFoundError, TextContent, ToolResult
 from kubed.mcp.request import get_context
 from kubed.mcp.skills import FolderNotFound
@@ -20,8 +23,11 @@ from kubed.mcp.skills import FolderNotFound
 from ..core.annotations import reads
 from ..http import files
 from ..names import SERVER_NAME, retired_uri
-from . import timing
+from . import clients, timing
 from .failures import nameless
+
+if TYPE_CHECKING:
+    from ..workspace.workspaces import Caller
 
 TOOL = "show"
 
@@ -314,8 +320,28 @@ async def _entry(uri: str) -> dict:
     return found
 
 
-def register(mcp, app_config, workspaces) -> set[str]:
-    """Register `show`, timed as a call on ``workspaces`` (RUN-32)."""
+async def _drawn(workspaces, data: Callable[[Caller], dict]) -> dict:
+    """A folder's data for the caller, checked for secrets as a read is. A
+    folder reads only as its `_index.md`, whose rows are not what its view
+    draws, so the view gets the data the index was made from."""
+    caller = clients.caller()  # on the request, before the thread
+    return await anyio.to_thread.run_sync(
+        workspaces.scrubbed, caller.named, functools.partial(data, caller)
+    )
+
+
+def register(
+    mcp,
+    app_config,
+    workspaces,
+    folders: Mapping[str, Callable[[Caller], dict]] | None = None,
+) -> set[str]:
+    """Register `show`, timed as a call on ``workspaces`` (RUN-32).
+
+    ``folders`` is keyed by folder address, the data `show` draws for it: a
+    library folder reads only as its index (`flow://flows`).
+    """
+    folders = dict(folders or {})
 
     @mcp.tool(
         name=TOOL,
@@ -327,7 +353,10 @@ def register(mcp, app_config, workspaces) -> set[str]:
     async def show(uri: str) -> ToolResult:
         view = row_for(uri)
         component = view.component
-        data = await (_entry(uri) if view.entry else _content(uri))
+        if uri in folders:
+            data = await _drawn(workspaces, folders[uri])
+        else:
+            data = await (_entry(uri) if view.entry else _content(uri))
         if component in ROWS:
             data = newest(data, ROWS[component])
         payload = {"component": component, "uri": uri, "data": data}

@@ -514,7 +514,6 @@ class Reads(Middleware):
     [
         "workspace://console?level=error",
         "session://tester/network?filter=failed",
-        "flow://flows?x=1",
     ],
 )
 async def test_an_own_address_with_a_query_is_refused(reader, uri):

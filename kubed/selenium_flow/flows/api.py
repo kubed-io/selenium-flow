@@ -106,6 +106,13 @@ LIST_DESCRIPTION = (
     "Flows saved in this workspace come first; anything in the shared 'global' "
     "library is also listed, and a flow of your own with the same name wins."
 )
+FLOW_DESCRIPTION = (
+    f"One saved flow, with its steps. The name comes from the {LIST_URI} listing."
+)
+SCHEMA_DESCRIPTION = (
+    "The shape of a flow document: every tool that may be a step and the "
+    "parameters it takes. Read this before writing a flow."
+)
 
 
 def _require(store):
@@ -171,7 +178,7 @@ def read_one(store, workspace: str, name: str, every: bool = False) -> dict:
     if flow is None:
         raise ValueError(
             f"no flow called {name!r} in {workspace} or the shared library. "
-            "flow://flows lists what there is."
+            f"{LIST_URI}/_index.md lists what there is."
         )
     return {
         **flow,
@@ -339,44 +346,11 @@ def register(
     mcp, store, workspaces, actions, token: str | None, prefix: str = "",
     secrets_catalogue=None, schemas=None,
 ) -> None:
-    """Register the flow resources, tools and endpoints."""
+    """Register the flow tools and endpoints."""
     # The server hands in the admin editor's, so both validate against one.
     schemas = schemas or Schemas(mcp)
 
-    # ---- resources ---------------------------------------------------------
-
-    @mcp.resource(
-        LIST_URI,
-        name="Saved Flows",
-        description=LIST_DESCRIPTION,
-        mime_type="application/json",
-    )
-    def flows_resource() -> dict:
-        return catalogue(store, clients.caller().library)
-
-    @mcp.resource(
-        FLOW_URI,
-        name="Saved Flow",
-        description=(
-            "One saved flow, with its steps. The name comes from the "
-            f"{LIST_URI} listing."
-        ),
-        mime_type="application/json",
-    )
-    def flow_resource(name: str) -> dict:
-        return read_one(store, clients.caller().library, name)
-
-    @mcp.resource(
-        SCHEMA_URI,
-        name="Flow Document Schema",
-        description=(
-            "The shape of a flow document: every tool that may be a step and "
-            "the parameters it takes. Read this before writing a flow."
-        ),
-        mime_type="application/json",
-    )
-    async def schema_resource() -> dict:
-        return await _document_schema(schemas)
+    # The resources are `mcp.libraries.FlowLibrary`'s: flow:// is a library.
 
     # ---- tools -------------------------------------------------------------
 

@@ -44,12 +44,13 @@ READ_TOOL = "read_resource"
 # found"); `mcp_types` names only the JSON-RPC ones.
 RESOURCE_NOT_FOUND = -32002
 
-# This server's own schemes, and why one of their addresses with a query is a
-# miss: the console and network narrow by path, and an old hint's query would
-# otherwise be dropped and answered unfiltered (CAP-44). Worded as kubed-mcp's
-# miss for a library address (RES-25), which replaces it once these schemes
-# are libraries.
-OWN_SCHEMES = ("workspace", "session", "flow", "secret")
+# This server's schemes still served as its own resources, and why one of
+# their addresses with a query is a miss: the console and network narrow by
+# path, and an old hint's query would otherwise be dropped and answered
+# unfiltered (CAP-44). Worded as kubed-mcp's miss for a library address
+# (RES-25), which is the miss for flow:// and secret:// (libraries) and
+# replaces this one as each scheme moves.
+OWN_SCHEMES = ("workspace", "session")
 QUERY_REFUSED = (
     "an address of this server takes no query: the console and network narrow "
     "by path, as workspace://console/error"

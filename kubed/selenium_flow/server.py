@@ -52,6 +52,7 @@ from .mcp import (
     control,
     failures,
     instructions,
+    libraries,
     resources,
     scrubbed,
     show,
@@ -475,13 +476,19 @@ class SeleniumMCP:
         # one) and the agents, all from the plugin folder.
         self.plugin = self.mcp.add_plugin(skill.plugin_path())
 
-        # Everything to read is a resource.
+        # Everything to read is a resource. flow:// and secret:// are kubed-mcp
+        # libraries, so behind a gateway prefix their addresses read and are
+        # written prefixed. One step-schema cache serves `flow://schema`,
+        # `save_flow` and the admin's YAML editor alike.
+        schemas = flowapi.Schemas(self.mcp)
+        flow_library = self.mcp.add_library(libraries.FlowLibrary(self.flows, schemas))
+        self.mcp.add_library(libraries.SecretLibrary(self.secrets))
         resources.register(self.mcp, self.workspaces)
         # A client that cannot read resources gets kubed-mcp's list_resources
         # and read_resource (DLV-6), over the same URIs; a binary file read
         # there is pointed at the listing that holds its link.
         self.mcp.binary_pointer(resources.where_linked)
-        completions.register(self.mcp)
+        completions.register(self.mcp, self.flows)
 
         if not admin_page.ui_built("admin"):
             log.info(
@@ -500,7 +507,13 @@ class SeleniumMCP:
             prefix=self.prefix,
             ttl=settings.link_ttl,
         )
-        app_tools |= show.register(self.mcp, app_config, self.workspaces)
+        # A folder reads only as its index, so `show` draws one from its data.
+        app_tools |= show.register(
+            self.mcp,
+            app_config,
+            self.workspaces,
+            folders={flowapi.LIST_URI: flow_library.listing},
+        )
         # These three are called from inside an action, which cannot see the
         # caller, so they ask `clients.caller`. Wired here, where the store,
         # the token and the public base exist; the behaviour layer never holds
@@ -546,9 +559,7 @@ class SeleniumMCP:
         )
         app_tools |= self.apps
         # Registered with no store too, so a caller is told flows are off
-        # rather than finding the tools absent. One step-schema cache serves
-        # `save_flow` and the admin's YAML editor alike.
-        schemas = flowapi.Schemas(self.mcp)
+        # rather than finding the tools absent.
         flowapi.register(
             self.mcp,
             self.flows,

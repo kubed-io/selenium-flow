@@ -194,8 +194,8 @@ async def test_a_caller_that_names_no_workspace_reads_the_shared_library(
 ):
     calling_as(monkeypatch, None)
     async with Client(broken.mcp.server) as client:
-        listed = json.loads((await client.read_resource("flow://flows"))[0].text)
-    assert "flows" in listed
+        listed = json.loads((await client.read_resource("flow://flows/_index.json"))[0].text)
+    assert isinstance(listed, list)
 
 
 async def test_fixed_on_disk_it_applies_from_the_next_call(broken, tmp_path):
