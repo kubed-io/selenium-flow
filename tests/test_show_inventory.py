@@ -33,6 +33,8 @@ NAMESPACE = "skill://selenium-flow/"
 FORMS = {
     "workspace://current",
     "workspace://current/{part}",
+    "workspace://current/control",
+    "workspace://current/control{?wait}",
     "workspace://site-data",
     "workspace://site-data/{site}",
     "workspace://files",
@@ -68,6 +70,8 @@ FORMS = {
     "session://{name}/site-data",
     "session://{name}/site-data/{site}",
     "session://{name}/downloads/{file}",
+    "session://{name}/{part}",
+    "session://{name}/control{?wait}",
     NAMESPACE + "*",
 }
 

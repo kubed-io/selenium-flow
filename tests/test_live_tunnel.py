@@ -267,7 +267,7 @@ async def test_through_the_registry_control_waits_for_the_call_then_lands():
     assert await node.next_sent() == key("b")
     tunnel.end(VIEWER_LEFT)
     await task
-    assert hint(tunnels, "w1").startswith("control of this browser was handed back")
+    assert tunnels.controls.unsaid("w1") is not None  # handed back, unsaid
 
 
 async def test_the_grace_ends_a_quiet_tunnel_with_4000():
@@ -655,7 +655,7 @@ async def test_control_is_handed_back_before_a_stalled_viewer_closes(monkeypatch
     await asyncio.wait_for(viewer.closing.wait(), 1)
     assert not task.done()  # the close is still pending
     assert not tunnels.controls.controlling("w1", "drk")
-    assert hint(tunnels, "w1").startswith("control of this browser was handed back")
+    assert tunnels.controls.unsaid("w1") is not None  # handed back, unsaid
     assert (await asyncio.wait_for(task, 1)) == NOBODY
 
 

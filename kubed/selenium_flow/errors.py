@@ -104,7 +104,7 @@ def status_for(exc: BaseException) -> int:
         # First: the caller's own mistake is a 400, and this is not one.
         return 403
     if isinstance(exc, (Controlled, Conflict)):
-        # The request is fine and succeeds after `await_control`, or once
+        # The request is fine and succeeds once the person hands back, or once
         # what refused it has changed.
         return 409
     if isinstance(exc, (GONE, NotFound)):

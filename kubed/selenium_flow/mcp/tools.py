@@ -22,8 +22,7 @@ import json
 from collections.abc import Callable
 from typing import Annotated, Literal, get_args, get_origin, get_type_hints
 
-import anyio
-from kubed.mcp import Context, Depends, Image, Inject, QuickMCP, ToolResult
+from kubed.mcp import Depends, Image, Inject, QuickMCP, ToolResult
 from kubed.mcp.protocol import AppConfig
 from pydantic import (
     BaseModel,
@@ -35,7 +34,6 @@ from pydantic import (
 )
 
 from .. import secrets as secrets_module
-from ..config import LiveSettings
 from ..core.actions import (
     DIALOG_ACTIONS,
     FRAME_ACTIONS,
@@ -49,9 +47,8 @@ from ..core.capabilities import CAPABILITIES, PAGE_STATE, Capability, capability
 from ..core.defaults import BROWSERS
 from ..core.probe import DEFAULT_LIMIT as OUTLINE_LIMIT
 from ..core.recipe import DIALOG_TIMEOUT, WAIT_TIMEOUT
-from ..live import control as control_module
 from ..workspace.workspaces import Workspaces
-from . import clients, timing, waiting
+from . import clients
 
 
 def _lowered(value):
@@ -220,19 +217,16 @@ def register(
     mcp: QuickMCP,
     workspaces: Workspaces,
     catalogue=None,
-    *,
-    live: LiveSettings | None = None,
 ) -> None:
     """Register every capability as an MCP tool on ``mcp``.
 
     ``action`` gives a declaration the body every action shares, and ``own``
     publishes one whose body is its own. A capability left undeclared stops the
-    server here. ``live.await_cap`` bounds a blocking `await_control`.
+    server here.
     """
     declared: set[str] = set()
-    live = live if live is not None else LiveSettings()
 
-    def publish(fn, name: str, description: str | None, task=None):
+    def publish(fn, name: str, description: str | None):
         row = capability(name)
         declared.add(row.name)
         app = AppConfig(visibility=list(row.visibility)) if row.visibility else None
@@ -241,7 +235,6 @@ def register(
             description=description,
             annotations=row.annotations,
             app=app,
-            task=task,
         )(fn)
 
     def act(row: Capability, arguments: dict):
@@ -297,10 +290,9 @@ def register(
 
         return wrap
 
-    def own(name: str, *, description: str | None = None, task=None):
-        """Publish a declaration whose body is its own; ``task`` for one that
-        may run as an MCP task (`waiting.TASK`)."""
-        return lambda fn: publish(fn, name, description, task)
+    def own(name: str, *, description: str | None = None):
+        """Publish a declaration whose body is its own."""
+        return lambda fn: publish(fn, name, description)
 
     @own("open_session")
     @_forwarding(
@@ -428,44 +420,6 @@ def register(
         caller = clients.caller()
         workspaces.end_browser(caller, session=session, surface="mcp")
         return {"success": True, "workspace": caller.name}
-
-    @own("await_control", task=waiting.TASK)
-    @timing.timed(workspaces, "await_control")
-    async def await_control(ctx: Context, session: Session = None) -> dict:
-        """Wait for the person who took control of this browser to hand it back.
-
-        A person can take control of your browser from the admin's live view, to
-        sign in, solve a captcha or fix something by hand. While they hold it, every
-        call that would change the browser is refused with a message naming this
-        tool; reads still answer. Call this then, rather than retrying the refused
-        call.
-
-        It returns the moment they hand back, saying who had control and for how
-        long, the page the browser is on now, every page they reached (visited,
-        oldest first) and an outline of that page. Read it before carrying on: the
-        page may not be where you left it. With nobody in control it returns at
-        once. ended=true means the browser ended while they had it: call
-        open_session.
-
-        On a client without background tasks it returns after about 90 seconds with
-        handed_back=false, saying to call again; do, until it hands back.
-
-        A person's control covers one session: pass the session a refused call named
-        (or leave it out for your own) and this waits for that one only.
-        """
-        caller = clients.caller()
-        # A read of the store, which may be a network call: off the loop.
-        name = await anyio.to_thread.run_sync(workspaces.reading, caller, session)
-        own = await anyio.to_thread.run_sync(workspaces.own, caller, session, name)
-        controls = workspaces.control
-        return await waiting.waited(
-            ctx,
-            lambda cap: control_module.await_control(
-                controls, workspaces, name, cap=cap, surface="mcp", own=own
-            ),
-            cap=live.await_cap,
-            message=lambda: controls.waiting(name),
-        )
 
     @action("navigate")
     def navigate(

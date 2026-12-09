@@ -160,6 +160,22 @@ RESPONSES = {
                     " empty with no live browser."
                 ),
             },
+            "control": {
+                "type": "object",
+                "description": (
+                    "Who holds this session's browser now: holder agent, or"
+                    " holder person while a person has asked for control"
+                    " (requested) or has it (held), with who and since when."
+                    " Never the hand-back: the next tool result says that."
+                ),
+                "properties": {
+                    "holder": {"type": "string", "enum": ["agent", "person"]},
+                    "state": {"type": "string", "enum": ["requested", "held"]},
+                    "who": {"type": "array", "items": {"type": "string"}},
+                    "since": {"type": "string", "format": "date-time"},
+                },
+                "required": ["holder"],
+            },
             "grid_timeout": {
                 "type": ["integer", "null"],
                 "description": (

@@ -59,7 +59,6 @@ from .mcp import (
     show,
     skill,
     tools,
-    waiting,
 )
 from .monitor.events import LocalBus
 from .monitor.monitor import Monitor
@@ -181,9 +180,8 @@ class SeleniumMCP:
                 # collection must not wait on the Grid.
                 if telemetry is not None:
                     telemetry.stop()
-                # First, every waiter is let go before anything it waits on
-                # stops. `waiting.release_waiters` has already done it, before
-                # Docket's worker drained; again here is a no-op.
+                # First, every read waiting on control is let go before
+                # anything it waits on stops.
                 controls.stop()
                 if collector is not None:
                     await collector.stop()
@@ -210,7 +208,6 @@ class SeleniumMCP:
             loading["components"] = [
                 WorkspaceStoreComponent(self),
                 GridComponent(self),
-                waiting.tasks_component(),
             ]
         try:
             # The name is the skill's namespace too: skill://<SERVER_NAME>/<skill>.
@@ -468,10 +465,7 @@ class SeleniumMCP:
         # Built above, because the routes and the workspaces hold it too; the
         # tools are handed it as `Inject[Actions]`.
         self.mcp.singleton(Actions, instance=self.actions)
-        # `waiting.release_waiters` takes the controls as `Inject[Controls]`
-        # before Docket's worker drains.
-        self.mcp.singleton(Controls, instance=self.controls)
-        tools.register(self.mcp, self.workspaces, self.secrets, live=settings.live)
+        tools.register(self.mcp, self.workspaces, self.secrets)
 
         # The skill, the prompts a person picks (a failed run's hint names
         # one) and the agents, all from the plugin folder.
@@ -606,9 +600,6 @@ class SeleniumMCP:
         )
         self.mcp.add_middleware(apps.HideApps(app_tools, apps_enabled))
         self.mcp.instructions(instructions.for_delivery)
-        # Outside `Notices`: a call that may become a task carries its
-        # workspace in a header its worker reads.
-        self.mcp.add_middleware(clients.Carry())
         # The first added is outermost, so a failed call's notice follows the
         # sentence `Explained` has already written.
         self.mcp.add_middleware(control.Notices(self.controls, self.workspaces))
@@ -623,7 +614,6 @@ class SeleniumMCP:
             auth_token,
             self.prefix,
             catalogue=self.secrets,
-            live=settings.live,
         )
 
         # Always on: the signed file route is the only way an image reaches

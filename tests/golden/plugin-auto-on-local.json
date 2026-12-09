@@ -28,7 +28,6 @@
         "io.modelcontextprotocol/skills": {
           "directoryRead": true
         },
-        "io.modelcontextprotocol/tasks": {},
         "io.modelcontextprotocol/ui": {}
       }
     },
@@ -68,7 +67,6 @@
                   "press_key",
                   "frame",
                   "dialog",
-                  "await_control",
                   "run_flow",
                   "save_flow",
                   "execute_script",
@@ -182,10 +180,16 @@
       "uri": "secret://secrets"
     },
     {
-      "description": "The workspace this client named, and your own session (browser) in it. Any session, by name, is session://{name}.\n\nReturns the workspace name, which browser it is, the page it is on, the window size as WxH, whether it is inside a frame, and whether a session is currently open (live). Read it before judging anything about layout — the window is not a fixed size and is what decides whether something is off-screen.\n\ngrid_timeout is how many seconds the Grid lets a session in this workspace sit idle before it ends it; every call starts that clock again.\n\ncapture says whether this workspace's browsers capture their console and network (open_session(capture=true)); capturing is whether that is happening right now — false while it is paused, until the next call; captured counts what was kept since the last navigation. What was captured is the workspace's, not the browser's: it stays readable after the session ends, until capture.ttl passes with nothing new or a new browser opens without capture; an open_session that joins keeps it.\n\nconfig is this workspace's own settings, each with its value and its source (default or workspace). Only an admin changes them, at config_url when the server has one.\n\ntags maps each tag in use on this workspace's flows, and the global flows it is offered, to how many carry it: reuse one when you tag a flow.\n\nReading this never opens a browser: live is false when no session is open.",
+      "description": "The workspace this client named, and your own session (browser) in it. Any session, by name, is session://{name}.\n\nReturns the workspace name, which browser it is, the page it is on, the window size as WxH, whether it is inside a frame, and whether a session is currently open (live). Read it before judging anything about layout — the window is not a fixed size and is what decides whether something is off-screen.\n\ngrid_timeout is how many seconds the Grid lets a session in this workspace sit idle before it ends it; every call starts that clock again.\n\ncapture says whether this workspace's browsers capture their console and network (open_session(capture=true)); capturing is whether that is happening right now — false while it is paused, until the next call; captured counts what was kept since the last navigation. What was captured is the workspace's, not the browser's: it stays readable after the session ends, until capture.ttl passes with nothing new or a new browser opens without capture; an open_session that joins keeps it.\n\nconfig is this workspace's own settings, each with its value and its source (default or workspace). Only an admin changes them, at config_url when the server has one.\n\ncontrol is who holds the browser now: {holder: agent}, or {holder: person, state, who, since} while a person has asked for control (requested) or has it (held); a call that would change the page is refused until they hand back.\n\ntags maps each tag in use on this workspace's flows, and the global flows it is offered, to how many carry it: reuse one when you tag a flow.\n\nReading this never opens a browser: live is false when no session is open.",
       "mimeType": "application/json",
       "name": "Current Workspace",
       "uri": "workspace://current"
+    },
+    {
+      "description": "Who holds your session's browser now, as {workspace, control}: {holder: agent}, or {holder: person, state, who, since} while a person has asked for control (requested) or has it (held). With ?wait=60s (or 1500ms, 2m, bare seconds) it answers when that changes, or at the wait's end, cut to 30 s; with nobody in control it answers at once. Reading it never opens a browser.",
+      "mimeType": "application/json",
+      "name": "Current Workspace, control",
+      "uri": "workspace://current/control"
     },
     {
       "description": "What your session's last save_site_data holds: one entry per site with counts, never a value; the sites the workspace went to come first. Every browser this session opens has it back before open_session returns.\n\nworkspace://site-data/{site} shows one site in full; session://{name}/site-data is another session's. Reading this never opens a browser.",
@@ -271,7 +275,6 @@
                     "press_key",
                     "frame",
                     "dialog",
-                    "await_control",
                     "run_flow",
                     "save_flow",
                     "execute_script",
@@ -403,6 +406,12 @@
       "mimeType": "application/json",
       "name": "Saved Flow",
       "uriTemplate": "flow://flows/{name}"
+    },
+    {
+      "description": "Who holds your session's browser now, as {workspace, control}: {holder: agent}, or {holder: person, state, who, since} while a person has asked for control (requested) or has it (held). With ?wait=60s (or 1500ms, 2m, bare seconds) it answers when that changes, or at the wait's end, cut to 30 s; with nobody in control it answers at once. Reading it never opens a browser.",
+      "mimeType": "application/json",
+      "name": "Current Workspace, control",
+      "uriTemplate": "workspace://current/control{?wait}"
     },
     {
       "description": "One key of workspace://current, as {workspace, <part>: value}: for instance workspace://current/url or workspace://current/grid_timeout. It is null when the workspace has nothing for that key. A name that is not a key is refused, and the refusal lists them. Built as workspace://current is, and reading it never opens a browser.",
@@ -541,6 +550,18 @@
       "mimeType": "application/json",
       "name": "Session Request",
       "uriTemplate": "session://{name}/network/{id}"
+    },
+    {
+      "description": "Who holds one session's browser now, by name, as workspace://current/control says it of yours, and waits the same with ?wait=. A name with no session is not found.",
+      "mimeType": "application/json",
+      "name": "Session Control",
+      "uriTemplate": "session://{name}/control{?wait}"
+    },
+    {
+      "description": "One key of a session's context, by name, as workspace://current/{part} reads yours: session://{name}/url or session://{name}/control. It is null when the session has nothing for that key; a name that is not a key is refused, and the refusal lists them. Reading it never opens a browser. A name with no session is not found.",
+      "mimeType": "application/json",
+      "name": "Session, one part",
+      "uriTemplate": "session://{name}/{part}"
     }
   ],
   "skills/get": {},

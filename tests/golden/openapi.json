@@ -276,312 +276,6 @@
         },
         "type": "object"
       },
-      "AwaitControlRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "session": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "Which session to act in, by name. Leave it out to act in your own, named after you. Only open_session opens one. A named session's state is session://<name>/…; workspace:// is your own."
-          }
-        },
-        "type": "object"
-      },
-      "AwaitControlResponse": {
-        "properties": {
-          "closed": {
-            "description": "The ids of the tabs that closed. Present only when some did.",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "control": {
-            "description": "Who had control and for how long; at the cap, who has it and since when. Null with nobody in control.",
-            "properties": {
-              "held_for": {
-                "description": "Seconds they held it; 0 if it was never granted.",
-                "type": "integer"
-              },
-              "since": {
-                "description": "When control was theirs (UTC), or was asked for.",
-                "type": "string"
-              },
-              "state": {
-                "description": "At the cap only: asked for, or held.",
-                "enum": [
-                  "requested",
-                  "held"
-                ],
-                "type": "string"
-              },
-              "until": {
-                "description": "When they handed back.",
-                "type": "string"
-              },
-              "who": {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              }
-            },
-            "required": [
-              "who",
-              "since"
-            ],
-            "type": [
-              "object",
-              "null"
-            ]
-          },
-          "dropped": {
-            "description": "Earlier pages left out of visited, past its 100.",
-            "type": "integer"
-          },
-          "ended": {
-            "description": "True when the browser ended while a person had control: there is no page to read; call open_session.",
-            "type": "boolean"
-          },
-          "handed_back": {
-            "description": "True when a person handed the browser back: the rest says what they did. False at the cap (call again) or with nobody in control.",
-            "type": "boolean"
-          },
-          "main": {
-            "description": "False, beside main_moved: your session no longer heads the workspace's list. Present only with main_moved.",
-            "type": "boolean"
-          },
-          "main_moved": {
-            "description": "Present only on the first result after another session took the head of this workspace's list from yours: from is yours, to heads it now, at is when, in epoch seconds. Said once.",
-            "properties": {
-              "at": {
-                "type": "integer"
-              },
-              "from": {
-                "type": "string"
-              },
-              "to": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "from",
-              "to",
-              "at"
-            ],
-            "type": "object"
-          },
-          "message": {
-            "description": "What happened, in a sentence.",
-            "type": "string"
-          },
-          "opened": {
-            "description": "The tabs that opened, each with its URL. Present only when some did.",
-            "items": {
-              "properties": {
-                "tab": {
-                  "type": "string"
-                },
-                "url": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                }
-              },
-              "type": "object"
-            },
-            "type": "array"
-          },
-          "outline": {
-            "description": "The current page's elements, as outline maps them.",
-            "properties": {
-              "count": {
-                "type": "integer"
-              },
-              "elements": {
-                "description": "What is on the page: its content first, then its navigation, banner, footer and sidebars, each in document order.",
-                "items": {
-                  "properties": {
-                    "blocked_by": {
-                      "description": "What is in the way: the hidden ancestor, or what receives the click instead.",
-                      "type": "string"
-                    },
-                    "css": {
-                      "type": "string"
-                    },
-                    "expanded": {
-                      "type": "boolean"
-                    },
-                    "name": {
-                      "type": "string"
-                    },
-                    "open_with": {
-                      "description": "Which gesture opens it: click when the trigger carries aria-expanded, hover otherwise.",
-                      "enum": [
-                        "click",
-                        "hover"
-                      ],
-                      "type": "string"
-                    },
-                    "reason": {
-                      "description": "Why it cannot be used: hidden, covered, unpainted (it paints nothing at its centre), invisible_cover (an invisible element on top, named in blocked_by, takes the click; clicking it, or something inside it, may be what you want), zero_size, offscreen or disabled.",
-                      "type": "string"
-                    },
-                    "region": {
-                      "description": "The landmark it sits in: navigation, banner, contentinfo, complementary, search or main. Absent outside one.",
-                      "type": "string"
-                    },
-                    "revealed_by": {
-                      "description": "Selector of the control that opens a hidden element. This is the one to act on.",
-                      "type": "string"
-                    },
-                    "role": {
-                      "type": "string"
-                    },
-                    "visible": {
-                      "type": "boolean"
-                    },
-                    "xpath": {
-                      "type": "string"
-                    }
-                  },
-                  "type": "object"
-                },
-                "type": "array"
-              },
-              "total": {
-                "type": "integer"
-              }
-            },
-            "type": "object"
-          },
-          "page": {
-            "description": "Where the browser is now. Absent when it ended.",
-            "properties": {
-              "title": {
-                "description": "Page title after the action.",
-                "type": "string"
-              },
-              "url": {
-                "description": "Current URL after the action.",
-                "type": "string"
-              }
-            },
-            "type": "object"
-          },
-          "page_error": {
-            "description": "Present instead of page and outline when they could not be read.",
-            "type": "string"
-          },
-          "reopened": {
-            "description": "Present only on the first result after this workspace's browser was replaced by a new one. What lived only in the old page is gone. Said once.",
-            "properties": {
-              "cause": {
-                "description": "reaped: it sat idle past the keep-alive window and the Grid ended it. lost: it ended while the workspace was in use.",
-                "enum": [
-                  "reaped",
-                  "lost"
-                ],
-                "type": "string"
-              },
-              "message": {
-                "description": "The same, as a sentence to act on.",
-                "type": "string"
-              }
-            },
-            "required": [
-              "cause",
-              "message"
-            ],
-            "type": "object"
-          },
-          "site_data": {
-            "description": "Present only when site data was restored, skipped or forgotten in this call.",
-            "properties": {
-              "forgotten": {
-                "description": "Sites deleted because restore_site_data was false.",
-                "type": "integer"
-              },
-              "restored": {
-                "description": "Each host whose saved cookies or storage are in the browser now (app.example.com). All of it is in place before the call returns.",
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "skipped": {
-                "description": "Items that could not be restored, each with a reason.",
-                "items": {
-                  "properties": {
-                    "cookie": {
-                      "description": "A cookie's name.",
-                      "type": "string"
-                    },
-                    "domain": {
-                      "description": "Its domain.",
-                      "type": "string"
-                    },
-                    "reason": {
-                      "type": "string"
-                    },
-                    "site": {
-                      "description": "An origin whose storage did not come back.",
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
-                },
-                "type": "array"
-              },
-              "uri": {
-                "description": "Where to read what is saved.",
-                "type": "string"
-              }
-            },
-            "type": "object"
-          },
-          "tab": {
-            "description": "The tab the session is on now (t1, t2, ...). Present only when the current tab changed during the call: a popup opened, or the current tab closed.",
-            "type": "string"
-          },
-          "visited": {
-            "description": "Every page the person reached, oldest first: the last with its whole URL, earlier ones origin, path and hash route. Absent when the pages could not be followed.",
-            "items": {
-              "properties": {
-                "title": {
-                  "type": "string"
-                },
-                "url": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "url"
-              ],
-              "type": "object"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "handed_back",
-          "ended",
-          "control",
-          "message"
-        ],
-        "type": "object"
-      },
       "DialogRequest": {
         "additionalProperties": false,
         "properties": {
@@ -6617,6 +6311,39 @@
             "description": "Where an admin changes them, when the server has one.",
             "type": "string"
           },
+          "control": {
+            "description": "Who holds this session's browser now: holder agent, or holder person while a person has asked for control (requested) or has it (held), with who and since when. Never the hand-back: the next tool result says that.",
+            "properties": {
+              "holder": {
+                "enum": [
+                  "agent",
+                  "person"
+                ],
+                "type": "string"
+              },
+              "since": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "state": {
+                "enum": [
+                  "requested",
+                  "held"
+                ],
+                "type": "string"
+              },
+              "who": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "holder"
+            ],
+            "type": "object"
+          },
           "flows_here": {
             "description": "Present only when saved flows say they apply to url: at most 10, this workspace's own first. Read from the record, so a page that moved by itself since the last call is not reflected.",
             "items": {
@@ -7270,7 +6997,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view. Call POST /browser/await-control, then retry."
+            "description": "A person holds this workspace's browser in the live view. Read control from GET /browser, with ?wait=, then decide again."
           },
           "413": {
             "content": {
@@ -7300,7 +7027,7 @@
         "x-mcp-tool": "end_browser"
       },
       "get": {
-        "description": "The workspace this client named, and your own session (browser) in it. Any session, by name, is session://{name}.\n\nReturns the workspace name, which browser it is, the page it is on, the window size as WxH, whether it is inside a frame, and whether a session is currently open (live). Read it before judging anything about layout — the window is not a fixed size and is what decides whether something is off-screen.\n\ngrid_timeout is how many seconds the Grid lets a session in this workspace sit idle before it ends it; every call starts that clock again.\n\ncapture says whether this workspace's browsers capture their console and network (open_session(capture=true)); capturing is whether that is happening right now — false while it is paused, until the next call; captured counts what was kept since the last navigation. What was captured is the workspace's, not the browser's: it stays readable after the session ends, until capture.ttl passes with nothing new or a new browser opens without capture; an open_session that joins keeps it.\n\nconfig is this workspace's own settings, each with its value and its source (default or workspace). Only an admin changes them, at config_url when the server has one.\n\ntags maps each tag in use on this workspace's flows, and the global flows it is offered, to how many carry it: reuse one when you tag a flow.\n\nReading this never opens a browser: live is false when no session is open.",
+        "description": "The workspace this client named, and your own session (browser) in it. Any session, by name, is session://{name}.\n\nReturns the workspace name, which browser it is, the page it is on, the window size as WxH, whether it is inside a frame, and whether a session is currently open (live). Read it before judging anything about layout — the window is not a fixed size and is what decides whether something is off-screen.\n\ngrid_timeout is how many seconds the Grid lets a session in this workspace sit idle before it ends it; every call starts that clock again.\n\ncapture says whether this workspace's browsers capture their console and network (open_session(capture=true)); capturing is whether that is happening right now — false while it is paused, until the next call; captured counts what was kept since the last navigation. What was captured is the workspace's, not the browser's: it stays readable after the session ends, until capture.ttl passes with nothing new or a new browser opens without capture; an open_session that joins keeps it.\n\nconfig is this workspace's own settings, each with its value and its source (default or workspace). Only an admin changes them, at config_url when the server has one.\n\ncontrol is who holds the browser now: {holder: agent}, or {holder: person, state, who, since} while a person has asked for control (requested) or has it (held); a call that would change the page is refused until they hand back.\n\ntags maps each tag in use on this workspace's flows, and the global flows it is offered, to how many carry it: reuse one when you tag a flow.\n\nReading this never opens a browser: live is false when no session is open.",
         "operationId": "currentWorkspace",
         "parameters": [
           {
@@ -7316,6 +7043,15 @@
             "description": "The same thing on the URL, for a caller that cannot set a header. Anything touching a browser needs one of the two; the flow library falls back to the shared 'global' one, which is read-only.",
             "in": "query",
             "name": "workspace",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "How long to wait for control to change before answering, as 30s, 1500ms, 2m or bare seconds, cut to 30 s; with nobody in control, 0 or a value that does not parse, it answers at once.",
+            "in": "query",
+            "name": "wait",
             "required": false,
             "schema": {
               "type": "string"
@@ -7452,7 +7188,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view. Call POST /browser/await-control, then retry."
+            "description": "A person holds this workspace's browser in the live view. Read control from GET /browser, with ?wait=, then decide again."
           },
           "413": {
             "content": {
@@ -7575,7 +7311,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (call POST /browser/await-control, then retry), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
           },
           "413": {
             "content": {
@@ -7613,119 +7349,6 @@
           "browser"
         ],
         "x-mcp-tool": "assert"
-      }
-    },
-    "/browser/await-control": {
-      "post": {
-        "description": "Wait for the person who took control of this browser to hand it back.\n\nA person can take control of your browser from the admin's live view, to\nsign in, solve a captcha or fix something by hand. While they hold it, every\ncall that would change the browser is refused with a message naming this\ntool; reads still answer. Call this then, rather than retrying the refused\ncall.\n\nIt returns the moment they hand back, saying who had control and for how\nlong, the page the browser is on now, every page they reached (visited,\noldest first) and an outline of that page. Read it before carrying on: the\npage may not be where you left it. With nobody in control it returns at\nonce. ended=true means the browser ended while they had it: call\nopen_session.\n\nOn a client without background tasks it returns after about 90 seconds with\nhanded_back=false, saying to call again; do, until it hands back.\n\nA person's control covers one session: pass the session a refused call named\n(or leave it out for your own) and this waits for that one only.",
-        "operationId": "await_control",
-        "parameters": [
-          {
-            "description": "Which workspace this call is about. What an admin pins inside a credential when one credential should mean one workspace. Sending this AND ?workspace= is a 400: two names is two ideas about who is calling. X-Workspace is accepted as an alias, for clients that can only send allowlisted header names (Claude.ai connectors); when both are sent, Sf-Workspace wins.",
-            "in": "header",
-            "name": "Sf-Workspace",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "The same thing on the URL, for a caller that cannot set a header. Anything touching a browser needs one of the two; the flow library falls back to the shared 'global' one, which is read-only.",
-            "in": "query",
-            "name": "workspace",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AwaitControlRequest"
-              }
-            }
-          },
-          "required": false
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AwaitControlResponse"
-                }
-              }
-            },
-            "description": "The action succeeded."
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "The request cannot succeed as sent — a missing field, a value that was rejected, a locator that matched nothing before the wait ran out, or a page whose certificate the browser does not trust. Do not retry it unchanged."
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Missing or wrong bearer token."
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "The session this call names is held by another caller. Name your own session, or leave `session` out."
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "The body is over its cap: 1 MiB of JSON, 64 MiB of upload, 1 MiB of flow YAML. Send less; retrying it unchanged will fail again."
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Something failed that this server did not expect."
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "The Grid could not serve this — unreachable, or no free slot for a new browser. Worth retrying after a wait."
-          }
-        },
-        "summary": "Wait for the person who took control of this browser to hand it back.",
-        "tags": [
-          "browser"
-        ],
-        "x-mcp-tool": "await_control"
       }
     },
     "/browser/dialog": {
@@ -7821,7 +7444,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (call POST /browser/await-control, then retry), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
           },
           "413": {
             "content": {
@@ -8057,7 +7680,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (call POST /browser/await-control, then retry), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
           },
           "413": {
             "content": {
@@ -8190,7 +7813,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (call POST /browser/await-control, then retry), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
           },
           "413": {
             "content": {
@@ -8323,7 +7946,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (call POST /browser/await-control, then retry), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
           },
           "413": {
             "content": {
@@ -8472,7 +8095,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (call POST /browser/await-control, then retry), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
           },
           "413": {
             "content": {
@@ -8605,7 +8228,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (call POST /browser/await-control, then retry), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
           },
           "413": {
             "content": {
@@ -8738,7 +8361,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (call POST /browser/await-control, then retry), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
           },
           "413": {
             "content": {
@@ -8871,7 +8494,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (call POST /browser/await-control, then retry), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
           },
           "413": {
             "content": {
@@ -9004,7 +8627,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (call POST /browser/await-control, then retry), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
           },
           "413": {
             "content": {
@@ -9137,7 +8760,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (call POST /browser/await-control, then retry), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
           },
           "413": {
             "content": {
@@ -9270,7 +8893,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (call POST /browser/await-control, then retry), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
           },
           "413": {
             "content": {
@@ -9403,7 +9026,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (call POST /browser/await-control, then retry), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
           },
           "413": {
             "content": {
@@ -9536,7 +9159,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (call POST /browser/await-control, then retry), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
           },
           "413": {
             "content": {
@@ -9669,7 +9292,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (call POST /browser/await-control, then retry), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
           },
           "413": {
             "content": {
@@ -9802,7 +9425,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (call POST /browser/await-control, then retry), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
           },
           "413": {
             "content": {
@@ -9977,7 +9600,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (call POST /browser/await-control, then retry), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
           },
           "413": {
             "content": {
@@ -10110,7 +9733,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (call POST /browser/await-control, then retry), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
           },
           "413": {
             "content": {

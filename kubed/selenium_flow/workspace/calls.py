@@ -34,8 +34,8 @@ round trip on the held connection lets the events the browser sent before it
 land first.
 
 A call that takes no turn of its own (`open_session`, `end_browser`, and the
-MCP tools `await_control`, `show`, `keep_file` and the flow tools; a
-`run_flow`'s steps take theirs, each a call of its own) runs inside
+MCP tools `show`, `keep_file` and the flow tools; a `run_flow`'s steps take
+theirs, each a call of its own) runs inside
 `Calls.timed` instead, which gives it its span and its ``call.finished`` and
 nothing else: no keep-alive, touch, capture or hint, and no control check.
 `open_session` and `end_browser` make that check themselves, `run_flow`'s

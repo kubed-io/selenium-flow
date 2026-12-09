@@ -191,6 +191,7 @@ CONTEXT_KEYS = (
     "in_frame",
     "window",
     "tabs",
+    "control",
     "grid_timeout",
     "version",
     "store",
@@ -619,16 +620,19 @@ class Workspaces:
         key = self.reading(caller)
         return self.scrubber.resource(key, self._described(caller, key, at))
 
-    def describe_part(self, caller: Caller, part: str) -> dict:
+    def describe_part(
+        self, caller: Caller, part: str, at: str = "workspace://current"
+    ) -> dict:
         """One key of `describe`, as ``{workspace, <part>: value}``: null when
         this workspace's context leaves it out. A part that is no key of the
-        context is a ValueError naming them."""
+        context is a ValueError naming them and ``at``, the address the
+        whole is read at (``session://<name>`` for a named session's)."""
         if part not in CONTEXT_KEYS:
             raise ValueError(
-                f"no part {part!r} in workspace://current; the parts are "
+                f"no part {part!r} in {at}; the parts are "
                 + ", ".join(CONTEXT_KEYS)
             )
-        whole = self.describe(caller)
+        whole = self.describe(caller, at=at if at.startswith("session://") else "")
         return {"workspace": whole["workspace"], part: whole.get(part)}
 
     def _described(self, caller: Caller, key: str, at: str = "") -> dict:
@@ -654,6 +658,13 @@ class Workspaces:
             "in_frame": None,
             "window": None,
             "tabs": [],
+            # Who holds the browser now: a dict read off `Controls`, never
+            # the browser (WS-91).
+            "control": (
+                self.control.holder(key)
+                if self.control is not None
+                else {"holder": "agent"}
+            ),
             "grid_timeout": None,
             "version": None,
             "store": self.kind,
@@ -1661,14 +1672,13 @@ class Workspaces:
     def handed_back(
         self,
         name: str,
-        episode: dict | None,
+        episode: dict,
         *,
         surface: str = "mcp",
         own: str | None = None,
     ) -> dict:
-        """`await_control`'s summary of a hand-back, or of nobody in control
-        (``episode`` None): everything but its sentence, which
-        `live.control.await_control` says.
+        """What a hand-back's notice says (`live.control.back_notice`):
+        everything but its sentence.
 
         ``episode`` is plain values (`live.control.handed`): who and for how
         long, whether the browser ended under it, and the pages the person
@@ -1685,11 +1695,11 @@ class Workspaces:
         restore report it carries names ``name`` when that is another (`act`).
         """
         summary: dict = {
-            "handed_back": episode is not None,
-            "ended": bool(episode and episode["ended"]),
-            "control": dict(episode["control"]) if episode else None,
+            "handed_back": True,
+            "ended": bool(episode["ended"]),
+            "control": dict(episode["control"]),
         }
-        if episode is not None and episode["followed"]:
+        if episode["followed"]:
             pages = episode["pages"]
             summary["visited"] = [
                 {
@@ -1709,7 +1719,7 @@ class Workspaces:
             summary["visited"] = self.scrubber.resource(name, summary["visited"])
         session_id, kind = ("", "") if summary["ended"] else self._live(name)
         if not session_id:
-            summary["ended"] = episode is not None
+            summary["ended"] = True
             return summary
         try:
             read = self._said(
@@ -1717,10 +1727,10 @@ class Workspaces:
                 session_id,
                 kind,
                 self.actions.outline,
-                tool="await_control",
+                tool="outline",
                 surface=surface,
             ).result
-            # Said as `await_control`, cut as the outline it is, after its scrub.
+            # Said as the outline it is, cut as one, after its scrub.
             read = cut_names(read)
         except Exception as exc:  # noqa: BLE001 - the hand-back is said regardless
             # By type: a Grid failure's text quotes the Grid's URL.

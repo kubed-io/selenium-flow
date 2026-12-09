@@ -1,8 +1,8 @@
 """Every MCP tool call is timed (RUN-32, RUN-34): one ``call <tool>`` span and
 one ``selenium_flow.call.duration`` point, whatever the tool and however it
 came out. A call that takes a turn is timed by `Calls.begin` and `Calls.end`;
-one that takes none (`open_session`, `end_browser`, `await_control`, `show`,
-`keep_file` and the flow tools) by `Calls.timed`.
+one that takes none (`open_session`, `end_browser`, `show`, `keep_file` and
+the flow tools) by `Calls.timed`.
 
 The coverage test lists the registered tools, so a tool added later without its
 timing fails it by name."""
@@ -43,7 +43,6 @@ FLOW = [{"tool": "navigate", "args": {"url": "https://example.com/"}}]
 ARGUMENTS: dict[str, dict] = {
     "open_session": {},
     "end_browser": {},
-    "await_control": {},
     "network_body": {"id": "3.7"},
     "save_site_data": {},
     "navigate": {"url": "https://example.com/"},

@@ -386,15 +386,6 @@ class LiveSettings(Section):
         env="LIVE_GRACE",
         arg="--live-grace",
     )
-    # At least 30: two of kubed-mcp's `heartbeat` default of 15 s, and
-    # under Claude Code's two-minute move of a slow call to the background.
-    await_cap: int = Field(
-        90,
-        ge=30,
-        doc='Seconds a blocking await_control waits before it answers "call again".',
-        env="LIVE_AWAIT_CAP",
-        arg="--live-await-cap",
-    )
 
 
 @config("recording")
@@ -826,6 +817,9 @@ RETIRED_ENV = {
         "the workspace keys add :workspace:"
     ),
     "WORKSPACE_STORE": "set STORE_ENGINE (memory or redis)",
+    "LIVE_AWAIT_CAP": (
+        "nothing replaces it: a control read's ?wait= is cut to kubed-mcp's cap"
+    ),
 }
 
 

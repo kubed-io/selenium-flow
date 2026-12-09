@@ -787,6 +787,9 @@ PLACEHOLDER = re.compile(r"[{<][a-z_]+[>}]")
 # Template variables an example in the text names by its own value (`report.csv`,
 # `research-bot-agent`): read with the fixture's. Others keep a literal value.
 IDENTITIES = {"name", "file", "site", "id"}
+# The one query a library address takes, on an item that waits (RES-16, RES-20):
+# `{?wait}` as a template lists it, or `?wait=<duration>` as a text writes it.
+WAIT = re.compile(r"(?:\{\?wait\}|\?wait=[0-9]{1,10}(?:ms|s|m)?)$")
 
 
 @pytest.fixture
@@ -901,8 +904,11 @@ async def _every_address_reads_back(everything):
         folders = {str(r.uri) for r in mine if r.mime_type == "inode/directory"} | {
             t.uri_template for t in templates if t.mime_type == "inode/directory"
         }
+        waiting = {
+            WAIT.sub("", t.uri_template) for t in templates if WAIT.search(t.uri_template)
+        }
         forms = [str(r.uri) for r in mine] + sorted(
-            (t.uri_template for t in templates), key=_literals, reverse=True
+            (WAIT.sub("", t.uri_template) for t in templates), key=_literals, reverse=True
         )
         own = json.loads(await text_of(c, "sf+workspace://network"))
         tester = json.loads(await text_of(c, "sf+session://tester/network"))
@@ -960,9 +966,12 @@ async def _every_address_reads_back(everything):
         ]:
             if strict and not address.startswith("sf+"):
                 wrong.append(f"{where}: {address} is not prefixed")
-            if "?" in address:
+            waits = WAIT.search(address) is not None
+            if "?" in WAIT.sub("", address):
                 wrong.append(f"{where}: {address} holds a query")
-            plain = address.removeprefix("sf+")
+            plain = WAIT.sub("", address.removeprefix("sf+"))
+            if waits and _filled(plain, sorted(waiting), values) is None:
+                wrong.append(f"{where}: {address} waits, and its address does not")
             if plain.endswith(("…", "://")):
                 continue  # a scheme, or every address under one
             filled = _filled(plain, forms, values) if plain not in folders else plain
@@ -973,7 +982,7 @@ async def _every_address_reads_back(everything):
                 wrong.append(f"{where}: {address} is a bare folder")
                 continue
             try:
-                await c.read_resource(f"sf+{filled}")
+                await c.read_resource(f"sf+{filled}" + ("?wait=0" if waits else ""))
             except MCPError as missed:
                 wrong.append(f"{where}: {address} does not read: {missed.error.message}")
     assert not wrong, "\n".join(sorted(set(wrong)))

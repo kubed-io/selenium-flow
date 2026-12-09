@@ -646,8 +646,6 @@ CONTROL_PAGE = SKILLS_DIR / ENTRY_SKILL / "references/CONTROL.md"
     [
         ("has control of this browser since", "HELD"),
         ("asked for control of this browser at", "REQUESTED"),
-        ("control of this browser was handed back", "HANDED_BACK"),
-        ("'s control; call again.", "STILL"),
     ],
 )
 def test_the_control_notice_phrases_are_what_the_server_sends(phrase, sent):
@@ -661,14 +659,30 @@ def test_the_control_notice_phrases_are_what_the_server_sends(phrase, sent):
     assert phrase in re.sub(r"\s+", " ", page)
 
 
-@pytest.mark.parametrize("sent", ["HELD", "STILL"])
-def test_the_control_sentences_the_skill_quotes_whole_are_the_servers(sent):
+def test_the_control_sentences_the_skill_quotes_whole_are_the_servers():
     """A fragment survives a clause dropped from the code's sentence; the
     example quoted whole does not."""
     from kubed.selenium_flow.live import control
 
     page = re.sub(r"\s+", " ", CONTROL_PAGE.read_text())
-    assert getattr(control, sent).format(who="alex", at="14:02") in page
+    address = f"workspace://current/control?wait={control.REFUSAL_WAIT}"
+    held = control.HELD.format(who="alex", at="14:02")
+    assert f"{held} {control.WAIT_FOR.format(address=address)}" in page
+    reached = control.REACHED.format(n="2 pages")
+    back = control.BACK.format(who="alex", at="14:20", held="6m12s", pages=reached)
+    assert f"{back} {control.LOOK}" in page
+
+
+def test_the_wait_cap_the_texts_say_is_kubed_mcps():
+    """Final review N2: the skill and the resource say the cap a ?wait= is
+    really cut to, so a kubed-mcp default change cannot leave them behind."""
+    from kubed.selenium_flow.mcp import resources
+    from kubed.selenium_flow.mcp.libraries import WorkspaceLibrary
+
+    cap = f"{WorkspaceLibrary.wait_cap:g}"
+    page = re.sub(r"\s+", " ", CONTROL_PAGE.read_text())
+    assert f"A wait is cut to {cap} seconds" in page
+    assert f"cut to {cap} s;" in resources.CONTROL_DESCRIPTION
 
 
 # ---- sessions are a list (#248) --------------------------------------------

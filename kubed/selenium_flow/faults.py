@@ -64,11 +64,13 @@ class NotFound(LookupError):
 class Controlled(Exception):
     """A person holds this workspace's browser: a 409.
 
-    Its message names who has control, since when, and `await_control`, after
-    which the same call succeeds."""
+    Its message names who has control and since when. ``key`` is the session
+    it refused, so the MCP surface can name where to wait for the hand-back
+    (`mcp.control.Notices`)."""
 
-    def __init__(self, message: str):
+    def __init__(self, message: str, *, key: str = ""):
         super().__init__(message)
+        self.key = key
 
 
 HELD = "that session is held by another caller"

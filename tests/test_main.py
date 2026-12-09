@@ -25,7 +25,6 @@ from kubed.selenium_flow import main as main_module
 from kubed.selenium_flow import server as server_module
 from kubed.selenium_flow.components import GridComponent, WorkspaceStoreComponent
 from kubed.selenium_flow.http import access_log
-from kubed.selenium_flow.mcp import waiting
 from kubed.selenium_flow.names import DISTRIBUTION
 from kubed.selenium_flow.server import WIRE_LOGGERS
 
@@ -351,7 +350,7 @@ def test_each_boot_builds_its_own_components(tmp_path, listened, monkeypatch):
     assert all(c._bound() is second for c in theirs)
 
 
-def test_cli_composes_the_tasks_component_after_the_grid(monkeypatch):
+def test_cli_composes_the_store_and_the_grid_and_no_tasks(monkeypatch):
     seen = {}
 
     class Recorded:
@@ -366,7 +365,6 @@ def test_cli_composes_the_tasks_component_after_the_grid(monkeypatch):
     assert [type(c) for c in seen["components"]] == [
         WorkspaceStoreComponent,
         GridComponent,
-        waiting.MemoryTasks,
     ]
 
 

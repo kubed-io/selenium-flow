@@ -77,7 +77,12 @@ async def test_the_path_forms_are_served(server):
         "workspace://network/{filter}/{pages}",
         "workspace://network/{id}",
     } <= templates
-    assert not any("{?" in t for t in templates)
+    # Capture narrows by path, never by a query (CAP-44).
+    assert not any(
+        "{?" in t
+        for t in templates
+        if t.startswith(("workspace://console", "workspace://network"))
+    )
 
 
 async def test_each_answers_off_when_capture_is_not_on(server):

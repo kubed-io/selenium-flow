@@ -32,7 +32,7 @@ from kubed.selenium_flow.workspace.workspaces import Caller, Workspaces
 
 from . import fakes
 from .conftest import RecordingActions
-from .fakes import Clock, FakeCatalogue, record_of, shared_of
+from .fakes import Clock, FakeCatalogue, handed, record_of, shared_of
 
 pytestmark = pytest.mark.unit
 
@@ -1323,7 +1323,7 @@ def test_a_hand_back_scrubs_the_tab_moves_it_keeps(ws):
         "opened": [{"tab": "t2", "url": f"{B}/?q=alpha-11"}],
         "closed": ["t3"],
     }
-    summary = ws.handed_back(W, None)
+    summary = ws.handed_back(W, handed())
     shown = json.dumps(summary)
     assert "alpha-11" not in shown
     assert summary["tab"] == "t2" and summary["closed"] == ["t3"]
@@ -1729,7 +1729,7 @@ def test_an_outline_name_is_cut_at_80_with_secrets_off(ws_without_secrets):
 def test_the_hand_backs_outline_is_cut_too(ws_without_secrets):
     ws_without_secrets.actions.outline = ws_without_secrets.actions.do
     ws_without_secrets.actions.result = outlined("n" * 100)
-    summary = ws_without_secrets.handed_back(W, None)
+    summary = ws_without_secrets.handed_back(W, handed())
     assert summary["outline"]["elements"][0]["name"] == "n" * 80 + "…"
 
 
@@ -1738,7 +1738,7 @@ def test_the_hand_backs_outline_is_scrubbed_before_it_is_cut(on_a):
     marker, never a prefix."""
     on_a.actions.outline = on_a.actions.do
     on_a.actions.result = outlined("n" * 60 + LONG + "z" * 10)
-    summary = on_a.handed_back(W, None)
+    summary = on_a.handed_back(W, handed())
     assert summary["outline"]["elements"][0]["name"] == "n" * 60 + LONG_MARK + "z…"
 
 

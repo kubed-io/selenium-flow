@@ -112,6 +112,10 @@ class Hooks:
     result, or None for a step that raised. The step's line and the run's URL
     are scrubbed with them and with every value the run typed. One that raises
     fails closed: the step fails with `faults.SCRUB_FAILED` and the run stops.
+
+    ``refused(exc)`` the words of a step refused because a person holds the
+    browser (`faults.Controlled`): the refusal's own, unless the surface adds
+    where to wait for the hand-back (`mcp.control.refused_step`).
     """
 
     before_step: Callable[[dict, int], None] = _ignored
@@ -121,6 +125,7 @@ class Hooks:
     step_done: Callable[[str, BaseException | None], None] = _ignored
     tabs: Callable[[bool, BaseException | None], dict] = _no_tabs
     in_scope: Callable[[dict | None], Forms] = _nothing_in_scope
+    refused: Callable[[faults.Controlled], str] = faults.message
 
     @classmethod
     def of(cls, **hooks) -> Hooks:
@@ -598,7 +603,12 @@ def _failed(
     outcome.summary = scrub(outcome.summary, forms)
     # An action puts its arguments in its error text. One line, as a single
     # call answers.
-    outcome.error = scrub(faults.message(exc), forms)
+    said = (
+        call.hooks.refused(exc)
+        if isinstance(exc, faults.Controlled)
+        else faults.message(exc)
+    )
+    outcome.error = scrub(said, forms)
     run.landed(outcome, page_state(call.actions, call.session_id), guarded, forms)
     # The report may name the session the step ran in; the log may not.
     log.info(

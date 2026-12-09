@@ -10,6 +10,9 @@ from __future__ import annotations
 
 import re
 
+# `WorkspaceLibrary.wait_cap` is this, inherited: importing it here is circular.
+from kubed.mcp.resources import Library
+
 from ..site_data import snapshot as site_data
 from ..workspace.workspaces import Caller, Workspaces
 
@@ -39,6 +42,10 @@ DESCRIPTION = (
     "config is this workspace's own settings, each with its value and its "
     "source (default or workspace). Only an admin changes them, at config_url "
     "when the server has one.\n\n"
+    "control is who holds the browser now: {holder: agent}, or {holder: "
+    "person, state, who, since} while a person has asked for control "
+    "(requested) or has it (held); a call that would change the page is "
+    "refused until they hand back.\n\n"
     "tags maps each tag in use on this workspace's flows, and the global flows "
     "it is offered, to how many carry it: reuse one when you tag a flow.\n\n"
     "Reading this never opens a browser: live is false when no session is open."
@@ -50,6 +57,17 @@ PART_DESCRIPTION = (
     "is null when the workspace has nothing for that key. A name that is not a "
     "key is refused, and the refusal lists them. Built as workspace://current "
     "is, and reading it never opens a browser."
+)
+
+
+CONTROL_DESCRIPTION = (
+    "Who holds your session's browser now, as {workspace, control}: "
+    "{holder: agent}, or {holder: person, state, who, since} while a person "
+    "has asked for control (requested) or has it (held). With ?wait=60s "
+    "(or 1500ms, 2m, bare seconds) it answers when that changes, or at the "
+    f"wait's end, cut to {Library.wait_cap:g} s; with nobody in control it "
+    "answers at once. "
+    "Reading it never opens a browser."
 )
 
 
@@ -138,6 +156,20 @@ SESSION_DESCRIPTION = (
 )
 
 NOT_FOUND = " A name with no session is not found."
+
+SESSION_CONTROL_DESCRIPTION = (
+    "Who holds one session's browser now, by name, as "
+    "workspace://current/control says it of yours, and waits the same with "
+    "?wait=." + NOT_FOUND
+)
+
+SESSION_PART_DESCRIPTION = (
+    "One key of a session's context, by name, as workspace://current/{part} "
+    "reads yours: session://{name}/url or session://{name}/control. It is "
+    "null when the session has nothing for that key; a name that is not a key "
+    "is refused, and the refusal lists them. Reading it never opens a "
+    "browser." + NOT_FOUND
+)
 
 SESSION_CONSOLE_DESCRIPTION = (
     "One session's console, by name, as workspace://console reads yours: "

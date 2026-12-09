@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, NamedTuple
 from urllib.parse import unquote
 
 import anyio
-from kubed.mcp import NotFoundError, TextContent, ToolResult
+from kubed.mcp import FastMCPError, NotFoundError, TextContent, ToolResult
 from kubed.mcp.request import get_context
 from kubed.mcp.skills import FolderNotFound
 
@@ -56,6 +56,8 @@ def _exactly(form: str, component: str) -> View:
 # it. Every URI the server serves has a row (tests/test_show_inventory.py).
 VIEWS: tuple[View, ...] = (
     _exactly("workspace://current", "context"),
+    # Control is a part like any other, drawn before the row that would take it.
+    _exactly("workspace://current/control", "document"),
     View(
         "workspace://current/{part}",
         re.compile(r"workspace://current/[^/]+"),
@@ -178,6 +180,17 @@ VIEWS: tuple[View, ...] = (
         "file",
         entry=True,
     ),
+    # One key of a named session's context, after every literal path under it.
+    View(
+        "session://{name}/control",
+        re.compile(r"session://[^/?]+/control"),
+        "document",
+    ),
+    View(
+        "session://{name}/{part}",
+        re.compile(r"session://[^/?]+/[^/?]+"),
+        "document",
+    ),
     View("session://{name}", re.compile(r"session://[^/?]+"), "context"),
     # There is no single-secret resource; the app looks closer by itself.
     _exactly("secret://secrets", "secrets"),
@@ -267,6 +280,12 @@ async def _content(uri: str):
         raise ValueError(folder.miss) from None
     except NotFoundError:
         raise ValueError(f"no resource at {nameless(uri)!r}") from None
+    except FastMCPError as missed:
+        # A library's miss with its reason (RES-24), an MCP error carrying its
+        # `error`, quotes the URI as sent, which can name a sub-session (WS-82).
+        if getattr(missed, "error", None) is None:
+            raise
+        raise ValueError(nameless(str(missed))) from None
     item = result.contents[0]
     content = item.content
     kind = getattr(item, "mime_type", None) or ""
