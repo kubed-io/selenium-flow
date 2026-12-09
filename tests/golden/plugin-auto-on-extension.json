@@ -91,7 +91,6 @@
         "io.modelcontextprotocol/skills": {
           "directoryRead": true
         },
-        "io.modelcontextprotocol/tasks": {},
         "io.modelcontextprotocol/ui": {}
       }
     },
