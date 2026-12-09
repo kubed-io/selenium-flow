@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 import re
 from urllib.parse import quote
 
@@ -213,6 +214,32 @@ async def test_a_library_address_with_a_query_is_kubed_mcps_miss(plain, uri):
     assert missed.value.error.message == (
         f"Resource not found: {uri!r}: a library address takes no query"
     )
+
+
+# A caller's mistake on flow:// and secret:// is the miss with the sentence
+# that fixes it, as on main (ERR-18), never an internal error (#280).
+@pytest.mark.parametrize(
+    ("params", "uri", "said"),
+    [
+        (None, "secret://secrets", "name your workspace: add ?workspace=<name>"),
+        ({"workspace": "Bad Name!"}, "secret://secrets", "workspace name"),
+        ({"workspace": "Bad Name!"}, "flow://flows/_index.md", "workspace name"),
+        ({"workspace": "Bad Name!"}, "flow://flows/x", "workspace name"),
+    ],
+    ids=["unnamed-secrets", "bad-secrets", "bad-flows", "bad-flow"],
+)
+async def test_a_callers_mistake_is_a_miss_with_the_fix(
+    secret_and_data_server, caplog, params, uri, said
+):
+    caplog.set_level(logging.DEBUG)
+    async with over_http(secret_and_data_server, None, params) as c:
+        with pytest.raises(MCPError) as missed:
+            await c.read_resource(uri)
+    assert missed.value.error.code == -32602
+    message = missed.value.error.message
+    assert message.startswith(f"Resource not found: {uri!r}: "), message
+    assert said in message
+    assert [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR] == []
 
 
 # ---- workspace:// ------------------------------------------------------------

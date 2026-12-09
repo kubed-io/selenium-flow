@@ -89,8 +89,7 @@ class FlowLibrary(Library):
                 caller.named, lambda: flowapi.catalogue(store, caller.library)
             )
 
-        # In a worker thread: the data directory may be NFS.
-        listing = await anyio.to_thread.run_sync(listed)
+        listing = await _answered(listed)
         return [flow_entry(summary) for summary in listing["flows"]]
 
     @item(
@@ -100,13 +99,9 @@ class FlowLibrary(Library):
         mime_type=JSON,
     )
     async def flow(self, caller, name: str) -> dict:
-        library = clients.caller().library
-        try:
-            return await anyio.to_thread.run_sync(
-                flowapi.read_one, self.store, library, name
-            )
-        except ValueError as exc:  # no store, a bad name, or no such flow
-            raise NotFound(str(exc)) from None
+        caller, store = clients.caller(), self.store
+        # No store, a bad name, no such flow, or a badly named workspace: a miss.
+        return await _answered(lambda: flowapi.read_one(store, caller.library, name))
 
     @item(
         "schema",
@@ -135,17 +130,19 @@ class SecretLibrary(Library):
     async def secrets(self, caller) -> dict:
         if self.catalogue is None:
             raise NotFound(secrets_module.OFF)
-        workspace = clients.caller().name
-        # The directories are read now, as the route reads them.
-        return await anyio.to_thread.run_sync(self.catalogue.listing, workspace)
+        caller, catalogue = clients.caller(), self.catalogue
+        # The directories are read now, as the route reads them; an unnamed
+        # caller is the miss that says how to name one.
+        return await _answered(lambda: catalogue.listing(caller.name))
 
 
 
 async def _answered(read, *args, **kwargs):
     """``read(*args, **kwargs)`` in a worker thread, as FastMCP ran the closures
     it replaces: the store may be NFS. A caller's mistake (a 4xx over HTTP: a
-    bad level, a part that is no key, Files off) is the miss with its reason
-    (Decided 16); anything else is ours, answered as an internal error."""
+    bad level, a part that is no key, Files off, a workspace not named or
+    named badly, so ``read`` asks the caller for it) is the miss with its
+    reason (Decided 16); anything else is ours, answered as an internal error."""
     try:
         return await anyio.to_thread.run_sync(functools.partial(read, *args, **kwargs))
     except NotFound:
