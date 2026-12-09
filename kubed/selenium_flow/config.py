@@ -817,6 +817,9 @@ RETIRED_ENV = {
         "the workspace keys add :workspace:"
     ),
     "WORKSPACE_STORE": "set STORE_ENGINE (memory or redis)",
+    "LIVE_AWAIT_CAP": (
+        "nothing replaces it: a control read's ?wait= is cut to kubed-mcp's cap"
+    ),
 }
 
 

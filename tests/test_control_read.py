@@ -435,6 +435,27 @@ async def test_a_wait_is_cut_to_the_cap(server, named, monkeypatch):
     assert not server.controls._changes
 
 
+async def test_a_wait_answers_at_the_server_stop_with_the_value_as_it_stands(
+    server, named
+):
+    """Final review M2 (Q6): kubed-mcp records the stop at the signal, before
+    the lifespan releases any episode, so a waiting read answers at once with
+    the value as it then stands. Recorded as uvicorn's `handle_exit` does
+    (kubed-mcp's `_stop_hook`): a SIGTERM to a process would need a Grid and a
+    viewer in it to have a person in control."""
+    await hold(server)
+    episode = server.controls._episodes[W1]
+    async with asyncio.timeout(SOON), Client(server.mcp.server) as client:
+        call = asyncio.create_task(timed(read(client, f"{CONTROL}?wait=30s")))
+        await waiting_on(server)
+        server.mcp._stop.record()
+        answer, took = await call
+        assert server.controls._episodes[W1] is episode
+    assert answer["control"]["holder"] == "person"
+    assert answer["control"]["state"] == "held"
+    assert took < SOONER
+
+
 async def test_a_named_session_waits_on_its_own_episode(server, named):
     own = await hold(server)
     theirs = await tester(server)
@@ -525,31 +546,48 @@ async def test_a_wait_holds_no_thread_and_no_turn(server, named, monkeypatch):
             await waiting_on(server)
             # The one thread is free: another read runs while this one waits.
             url, took = await timed(read(client, "workspace://current/url"))
-            assert url["workspace"] == "w1" and took < 0.5
+            assert url["workspace"] == "w1" and took < SOONER
             assert limiter.borrowed_tokens == 0
             hand_back(tunnel)
             answer, took = await timed(waiting)
-        assert answer["control"] == AGENT and took < 0.5
+        assert answer["control"] == AGENT and took < SOONER
     finally:
         release.set()
         turn.join(SOON)
 
 
 @pytest.mark.parametrize("value", ["abc", "-1", "1h", "99999999999", "", "0"])
-async def test_any_wait_value_is_an_answer(server, named, monkeypatch, value):
-    """A value kubed-mcp cannot read is no wait, never an error (DLV-5)."""
-    capped(monkeypatch, 0.2)
+async def test_any_wait_value_is_an_answer(server, named, value):
+    """A value kubed-mcp cannot read is no wait, never an error (DLV-5).
+    Under kubed-mcp's own cap, so one misread as a wait takes far longer."""
     await hold(server)
-    async with asyncio.timeout(SOON), Client(server.mcp.server) as client:
+    async with asyncio.timeout(2 * SOON), Client(server.mcp.server) as client:
         answer, took = await timed(read(client, f"{CONTROL}?wait={value}"))
-    assert answer["control"]["state"] == "held" and took < SOONER
+    assert answer["control"]["state"] == "held" and took < SOON
     await hold(server)  # the client's exit stopped the server, and released it
     async with web(server) as client:
         response, took = await timed(
             client.get(f"/browser?wait={value}", headers={"Sf-Workspace": "w1"})
         )
     assert response.status_code == 200, response.text
-    assert response.json()["control"]["state"] == "held" and took < SOONER
+    assert response.json()["control"]["state"] == "held" and took < SOON
+
+
+async def test_another_subjects_session_answers_its_miss_at_once(server, named):
+    """Final review M6: a wait on a session another subject holds is the
+    403's miss, at once, never a wait on that person's control."""
+    from mcp.shared.exceptions import MCPError
+
+    seated(server.store, "w1", "theirs", session_id="g3", holder="sub-b")
+    server.browser.alive.add("g3")
+    await asyncio.to_thread(held, server.tunnels, "w1/theirs", "alex", "control", "g3")
+    async with asyncio.timeout(2 * SOON), Client(server.mcp.server) as client:
+        start = asyncio.get_running_loop().time()
+        with pytest.raises(MCPError, match="held by another caller"):
+            await read(client, "session://theirs/control?wait=30s")
+        took = asyncio.get_running_loop().time() - start
+    assert took < SOONER
+    assert not server.controls._changes
 
 
 async def test_wait_on_another_part_is_a_miss(server, named):
@@ -619,6 +657,30 @@ def test_the_wait_grammar_is_kubed_mcps(value):
     assert wait.seconds(value) == (theirs(value) or None)
 
 
+@pytest.mark.parametrize(
+    "query",
+    ["wait=5s", "wait=0&wait=60s", "wait=60s&wait=0", "wait=%33s", "wait=",
+     "wait=&wait=5s", "wait=5s&wait"],
+)
+def test_the_wait_selection_is_kubed_mcps(query):
+    """Final review N1: the first ``wait=``, as sent, never percent-decoded."""
+    from kubed.mcp._wait import wait_value as theirs
+
+    from kubed.selenium_flow.http import wait
+
+    assert wait.first(query) == theirs(query)
+
+
+@pytest.mark.parametrize("query", ["wait=0&wait=5s", "wait=%33s"])
+async def test_get_browser_reads_the_wait_kubed_mcp_reads(server, query):
+    await hold(server)
+    async with web(server) as client:
+        response, took = await timed(
+            client.get(f"/browser?{query}", headers={"Sf-Workspace": "w1"})
+        )
+    assert response.json()["control"]["state"] == "held" and took < SOONER
+
+
 def test_no_wait_is_no_wait():
     from kubed.selenium_flow.http import wait
 
@@ -670,6 +732,21 @@ def test_live_await_cap_is_refused_in_a_config_file(tmp_path):
         loaded(["--config-file", str(path)], {})
     with pytest.raises(ValueError, match="--live-await-cap"):
         loaded(["--live-await-cap", "90"], {})
+
+
+def test_live_await_cap_is_refused_in_the_environment():
+    """Final review M4: the variable is refused as the file key and the flag
+    are, never silently ignored."""
+    from kubed.selenium_flow.config import ConfigError
+
+    with pytest.raises(ConfigError) as caught:
+        SeleniumMCP(
+            argv=[],
+            environ={"GRID_URL": "http://grid.invalid:4444", "LIVE_AWAIT_CAP": "90"},
+        )
+    text = str(caught.value)
+    assert "(env LIVE_AWAIT_CAP): no item reads it any more; " in text
+    assert "?wait=" in text
 
 
 # ---- Task 6: no tool runs as an MCP task (PROT-42) ------------------------------

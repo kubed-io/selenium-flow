@@ -161,7 +161,7 @@ def register(
         ``?wait=`` waits, as `workspace://current/control?wait=` does, for its
         ``control`` to change, up to `WorkspaceLibrary.wait_cap`; on the loop,
         holding no worker thread and no turn while it waits."""
-        wait = wait_module.seconds(request.query_params.get("wait"))
+        wait = wait_module.seconds(wait_module.first(request.url.query))
 
         async def status(caller, _body):
             # Named by `request` here, where MCP says `query` or `header`. With

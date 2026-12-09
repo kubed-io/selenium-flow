@@ -673,6 +673,18 @@ def test_the_control_sentences_the_skill_quotes_whole_are_the_servers():
     assert f"{back} {control.LOOK}" in page
 
 
+def test_the_wait_cap_the_texts_say_is_kubed_mcps():
+    """Final review N2: the skill and the resource say the cap a ?wait= is
+    really cut to, so a kubed-mcp default change cannot leave them behind."""
+    from kubed.selenium_flow.mcp import resources
+    from kubed.selenium_flow.mcp.libraries import WorkspaceLibrary
+
+    cap = f"{WorkspaceLibrary.wait_cap:g}"
+    page = re.sub(r"\s+", " ", CONTROL_PAGE.read_text())
+    assert f"A wait is cut to {cap} seconds" in page
+    assert f"cut to {cap} s;" in resources.CONTROL_DESCRIPTION
+
+
 # ---- sessions are a list (#248) --------------------------------------------
 
 REFERENCES = SKILLS_DIR / ENTRY_SKILL / "references"

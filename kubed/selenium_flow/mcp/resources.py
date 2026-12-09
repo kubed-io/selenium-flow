@@ -10,6 +10,9 @@ from __future__ import annotations
 
 import re
 
+# `WorkspaceLibrary.wait_cap` is this, inherited: importing it here is circular.
+from kubed.mcp.resources import Library
+
 from ..site_data import snapshot as site_data
 from ..workspace.workspaces import Caller, Workspaces
 
@@ -62,7 +65,8 @@ CONTROL_DESCRIPTION = (
     "{holder: agent}, or {holder: person, state, who, since} while a person "
     "has asked for control (requested) or has it (held). With ?wait=60s "
     "(or 1500ms, 2m, bare seconds) it answers when that changes, or at the "
-    "wait's end, cut to 30 s; with nobody in control it answers at once. "
+    f"wait's end, cut to {Library.wait_cap:g} s; with nobody in control it "
+    "answers at once. "
     "Reading it never opens a browser."
 )
 

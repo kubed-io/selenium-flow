@@ -26,6 +26,23 @@ def duration(value: str) -> float | None:
     return float(number * 60 if unit == "m" else number)
 
 
+def first(query: str) -> str | None:
+    """The value of ``query``'s first ``wait=``, as sent, never percent-decoded,
+    as kubed-mcp's ``wait_value`` picks it; None with none, or with a ``wait``
+    that has no ``=``. A part with another name is the route's (``workspace=``)
+    and passed over, where the resource's query holds nothing else."""
+    found: str | None = None
+    for part in query.split("&"):
+        name, equals, value = part.partition("=")
+        if name != "wait":
+            continue
+        if not equals:
+            return None
+        if found is None:
+            found = value
+    return found
+
+
 def seconds(value: str | None) -> float | None:
     """How long a read asked to wait: None for no ``wait``, ``0``, or a value
     that does not parse, which answers at once."""
