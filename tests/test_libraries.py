@@ -612,7 +612,7 @@ async def test_a_fault_in_a_hook_is_an_internal_error_logged_without_userinfo(
     logged = _logged(caplog)
     assert not [line for line in logged if "hunter2" in line]
     ours = [line for line in logged if "broke at" in line]
-    assert len(ours) == 1 and "grid.example.com" in ours[0], logged
+    assert len(ours) == 1 and re.search(r"\bgrid\.example\.com\b", ours[0]), logged
     assert "session://tester" not in ours[0]
 
 
