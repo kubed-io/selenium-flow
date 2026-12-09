@@ -608,17 +608,6 @@
           "tags": []
         }
       },
-      "description": "Your own session's downloads; session://{name}/downloads lists another's. They belong to the browser and disappear when it ends or the Grid reaps it; keep_file(uri) copies one into workspace://files before that happens. With no session open, reading it says so.",
-      "mimeType": "application/json",
-      "name": "Downloads",
-      "uri": "session://downloads"
-    },
-    {
-      "_meta": {
-        "fastmcp": {
-          "tags": []
-        }
-      },
       "description": "<description of plugin/skills/building-flows/SKILL.md>",
       "mimeType": "text/markdown",
       "name": "selenium-flow/building-flows/SKILL.md",
@@ -739,6 +728,12 @@
       "mimeType": "inode/directory",
       "name": "Recordings",
       "uri": "workspace://files/recordings"
+    },
+    {
+      "description": "Your own session's downloads; session://{name}/downloads lists another's. They belong to the browser and disappear when it ends or the Grid reaps it; keep_file(uri) copies one into workspace://files before that happens. With no session open, reading it says so.",
+      "mimeType": "inode/directory",
+      "name": "Downloads",
+      "uri": "session://downloads"
     }
   ],
   "resources/read": {
@@ -1565,160 +1560,6 @@
   },
   "resources/templates/list": [
     {
-      "_meta": {
-        "fastmcp": {
-          "tags": []
-        }
-      },
-      "description": "One session of this workspace, by name: the same answer as workspace://current, for that session instead of yours; workspace://current's sessions lists every session, first one first. Its console, network, site data and downloads are session://{name}/console, /network, /site-data and /downloads. A name with no session is not found. Reading this never opens a browser.",
-      "mimeType": "application/json",
-      "name": "Session",
-      "uriTemplate": "session://{name}"
-    },
-    {
-      "_meta": {
-        "fastmcp": {
-          "tags": []
-        }
-      },
-      "description": "One session's console, by name, as workspace://console reads yours: session://{name}/console/error and /console/all/2 narrow it the same, and it needs open_session(session=name, capture=true). A name with no session is not found.",
-      "mimeType": "application/json",
-      "name": "Session Console",
-      "uriTemplate": "session://{name}/console"
-    },
-    {
-      "_meta": {
-        "fastmcp": {
-          "tags": []
-        }
-      },
-      "description": "One session's console, by name, as workspace://console reads yours: session://{name}/console/error and /console/all/2 narrow it the same, and it needs open_session(session=name, capture=true). A name with no session is not found.",
-      "mimeType": "application/json",
-      "name": "Session Console, narrowed",
-      "uriTemplate": "session://{name}/console/{level}"
-    },
-    {
-      "_meta": {
-        "fastmcp": {
-          "tags": []
-        }
-      },
-      "description": "One session's console, by name, as workspace://console reads yours: session://{name}/console/error and /console/all/2 narrow it the same, and it needs open_session(session=name, capture=true). A name with no session is not found.",
-      "mimeType": "application/json",
-      "name": "Session Console, narrowed, pages back",
-      "uriTemplate": "session://{name}/console/{level}/{pages}"
-    },
-    {
-      "_meta": {
-        "fastmcp": {
-          "tags": []
-        }
-      },
-      "description": "One session's requests, by name, as workspace://network lists yours, narrowed the same: session://{name}/network/failed, /xhr and /network/all/2. session://{name}/network/{id} shows one with its headers; network_body(id, session=name) fetches its response body while the browser lives. A name with no session is not found.",
-      "mimeType": "application/json",
-      "name": "Session Network",
-      "uriTemplate": "session://{name}/network"
-    },
-    {
-      "_meta": {
-        "fastmcp": {
-          "tags": []
-        }
-      },
-      "description": "One session's requests, by name, as workspace://network lists yours, narrowed the same: session://{name}/network/failed, /xhr and /network/all/2. session://{name}/network/{id} shows one with its headers; network_body(id, session=name) fetches its response body while the browser lives. A name with no session is not found.",
-      "mimeType": "application/json",
-      "name": "Session Network, failed requests",
-      "uriTemplate": "session://{name}/network/failed"
-    },
-    {
-      "_meta": {
-        "fastmcp": {
-          "tags": []
-        }
-      },
-      "description": "One session's requests, by name, as workspace://network lists yours, narrowed the same: session://{name}/network/failed, /xhr and /network/all/2. session://{name}/network/{id} shows one with its headers; network_body(id, session=name) fetches its response body while the browser lives. A name with no session is not found.",
-      "mimeType": "application/json",
-      "name": "Session Network, XHR and fetch",
-      "uriTemplate": "session://{name}/network/xhr"
-    },
-    {
-      "_meta": {
-        "fastmcp": {
-          "tags": []
-        }
-      },
-      "description": "One session's requests, by name, as workspace://network lists yours, narrowed the same: session://{name}/network/failed, /xhr and /network/all/2. session://{name}/network/{id} shows one with its headers; network_body(id, session=name) fetches its response body while the browser lives. A name with no session is not found.",
-      "mimeType": "application/json",
-      "name": "Session Network, narrowed, pages back",
-      "uriTemplate": "session://{name}/network/{filter}/{pages}"
-    },
-    {
-      "_meta": {
-        "fastmcp": {
-          "tags": []
-        }
-      },
-      "description": "One of a session's captured requests in full, by name, as workspace://network/{id} shows yours. network_body(id, session=name) fetches its response body. A name with no session is not found.",
-      "mimeType": "application/json",
-      "name": "Session Request",
-      "uriTemplate": "session://{name}/network/{id}"
-    },
-    {
-      "_meta": {
-        "fastmcp": {
-          "tags": []
-        }
-      },
-      "description": "What one session's last save_site_data holds, by name, as workspace://site-data lists yours: counts, never a value. session://{name}/site-data/{site} shows one site in full. Reading this never opens a browser. A name with no session is not found.",
-      "mimeType": "application/json",
-      "name": "Session Site Data",
-      "uriTemplate": "session://{name}/site-data"
-    },
-    {
-      "_meta": {
-        "fastmcp": {
-          "tags": []
-        }
-      },
-      "description": "One site of a session's saved data, by name, as workspace://site-data/{site} shows yours; httpOnly values masked. The site is a host from the session://{name}/site-data listing. A name with no session is not found.",
-      "mimeType": "application/json",
-      "name": "Session Site Data for One Site",
-      "uriTemplate": "session://{name}/site-data/{site}"
-    },
-    {
-      "_meta": {
-        "fastmcp": {
-          "tags": []
-        }
-      },
-      "description": "The downloads of one session's browser, by name, as session://downloads lists yours. A name with no session is not found.",
-      "mimeType": "application/json",
-      "name": "Session Downloads",
-      "uriTemplate": "session://{name}/downloads"
-    },
-    {
-      "_meta": {
-        "fastmcp": {
-          "tags": []
-        }
-      },
-      "description": "One download of one session's browser, by name, as bytes: as session://downloads/{name} reads yours. A name with no session is not found.",
-      "mimeType": "application/octet-stream",
-      "name": "Session Download",
-      "uriTemplate": "session://{name}/downloads/{file}"
-    },
-    {
-      "_meta": {
-        "fastmcp": {
-          "tags": []
-        }
-      },
-      "description": "One download, as bytes, from session://downloads — read from the browser itself, so this answers only while it is open. keep_file(uri) copies it somewhere that outlives the browser.",
-      "mimeType": "application/octet-stream",
-      "name": "Download",
-      "uriTemplate": "session://downloads/{name}"
-    },
-    {
       "description": "One saved flow, with its steps. The name comes from the flow://flows listing.",
       "mimeType": "application/json",
       "name": "Saved Flow",
@@ -1777,6 +1618,90 @@
       "mimeType": "application/json",
       "name": "Recording",
       "uriTemplate": "workspace://files/recordings/{name}"
+    },
+    {
+      "description": "One download, as bytes, from session://downloads — read from the browser itself, so this answers only while it is open. keep_file(uri) copies it somewhere that outlives the browser.",
+      "mimeType": "application/octet-stream",
+      "name": "Download",
+      "uriTemplate": "session://downloads/{name}"
+    },
+    {
+      "description": "One session of this workspace, by name: the same answer as workspace://current, for that session instead of yours; workspace://current's sessions lists every session, first one first. Its console, network, site data and downloads are session://{name}/console, /network, /site-data and /downloads. A name with no session is not found. Reading this never opens a browser.",
+      "mimeType": "application/json",
+      "name": "Session",
+      "uriTemplate": "session://{name}"
+    },
+    {
+      "description": "The downloads of one session's browser, by name, as session://downloads lists yours. A name with no session is not found.",
+      "mimeType": "inode/directory",
+      "name": "Session Downloads",
+      "uriTemplate": "session://{name}/downloads"
+    },
+    {
+      "description": "One download of one session's browser, by name, as bytes: as session://downloads/{name} reads yours. A name with no session is not found.",
+      "mimeType": "application/octet-stream",
+      "name": "Session Download",
+      "uriTemplate": "session://{name}/downloads/{file}"
+    },
+    {
+      "description": "What one session's last save_site_data holds, by name, as workspace://site-data lists yours: counts, never a value. session://{name}/site-data/{site} shows one site in full. Reading this never opens a browser. A name with no session is not found.",
+      "mimeType": "application/json",
+      "name": "Session Site Data",
+      "uriTemplate": "session://{name}/site-data"
+    },
+    {
+      "description": "One site of a session's saved data, by name, as workspace://site-data/{site} shows yours; httpOnly values masked. The site is a host from the session://{name}/site-data listing. A name with no session is not found.",
+      "mimeType": "application/json",
+      "name": "Session Site Data for One Site",
+      "uriTemplate": "session://{name}/site-data/{site}"
+    },
+    {
+      "description": "One session's console, by name, as workspace://console reads yours: session://{name}/console/error and /console/all/2 narrow it the same, and it needs open_session(session=name, capture=true). A name with no session is not found.",
+      "mimeType": "application/json",
+      "name": "Session Console",
+      "uriTemplate": "session://{name}/console"
+    },
+    {
+      "description": "One session's console, by name, as workspace://console reads yours: session://{name}/console/error and /console/all/2 narrow it the same, and it needs open_session(session=name, capture=true). A name with no session is not found.",
+      "mimeType": "application/json",
+      "name": "Session Console, narrowed",
+      "uriTemplate": "session://{name}/console/{level}"
+    },
+    {
+      "description": "One session's console, by name, as workspace://console reads yours: session://{name}/console/error and /console/all/2 narrow it the same, and it needs open_session(session=name, capture=true). A name with no session is not found.",
+      "mimeType": "application/json",
+      "name": "Session Console, narrowed, pages back",
+      "uriTemplate": "session://{name}/console/{level}/{pages}"
+    },
+    {
+      "description": "One session's requests, by name, as workspace://network lists yours, narrowed the same: session://{name}/network/failed, /xhr and /network/all/2. session://{name}/network/{id} shows one with its headers; network_body(id, session=name) fetches its response body while the browser lives. A name with no session is not found.",
+      "mimeType": "application/json",
+      "name": "Session Network",
+      "uriTemplate": "session://{name}/network"
+    },
+    {
+      "description": "One session's requests, by name, as workspace://network lists yours, narrowed the same: session://{name}/network/failed, /xhr and /network/all/2. session://{name}/network/{id} shows one with its headers; network_body(id, session=name) fetches its response body while the browser lives. A name with no session is not found.",
+      "mimeType": "application/json",
+      "name": "Session Network, failed requests",
+      "uriTemplate": "session://{name}/network/failed"
+    },
+    {
+      "description": "One session's requests, by name, as workspace://network lists yours, narrowed the same: session://{name}/network/failed, /xhr and /network/all/2. session://{name}/network/{id} shows one with its headers; network_body(id, session=name) fetches its response body while the browser lives. A name with no session is not found.",
+      "mimeType": "application/json",
+      "name": "Session Network, XHR and fetch",
+      "uriTemplate": "session://{name}/network/xhr"
+    },
+    {
+      "description": "One session's requests, by name, as workspace://network lists yours, narrowed the same: session://{name}/network/failed, /xhr and /network/all/2. session://{name}/network/{id} shows one with its headers; network_body(id, session=name) fetches its response body while the browser lives. A name with no session is not found.",
+      "mimeType": "application/json",
+      "name": "Session Network, narrowed, pages back",
+      "uriTemplate": "session://{name}/network/{filter}/{pages}"
+    },
+    {
+      "description": "One of a session's captured requests in full, by name, as workspace://network/{id} shows yours. network_body(id, session=name) fetches its response body. A name with no session is not found.",
+      "mimeType": "application/json",
+      "name": "Session Request",
+      "uriTemplate": "session://{name}/network/{id}"
     }
   ],
   "skills/get": {
