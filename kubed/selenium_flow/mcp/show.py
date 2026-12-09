@@ -16,10 +16,9 @@ from typing import TYPE_CHECKING, NamedTuple
 from urllib.parse import unquote
 
 import anyio
-from kubed.mcp import NotFoundError, TextContent, ToolResult
+from kubed.mcp import FastMCPError, NotFoundError, TextContent, ToolResult
 from kubed.mcp.request import get_context
 from kubed.mcp.skills import FolderNotFound
-from mcp.shared.exceptions import MCPError
 
 from ..core.annotations import reads
 from ..http import files
@@ -281,10 +280,12 @@ async def _content(uri: str):
         raise ValueError(folder.miss) from None
     except NotFoundError:
         raise ValueError(f"no resource at {nameless(uri)!r}") from None
-    except MCPError as missed:
-        # A library's miss with its reason (RES-24) quotes the URI as sent,
-        # which can name a sub-session (WS-82).
-        raise ValueError(nameless(missed.error.message)) from None
+    except FastMCPError as missed:
+        # A library's miss with its reason (RES-24), an MCP error carrying its
+        # `error`, quotes the URI as sent, which can name a sub-session (WS-82).
+        if getattr(missed, "error", None) is None:
+            raise
+        raise ValueError(nameless(str(missed))) from None
     item = result.contents[0]
     content = item.content
     kind = getattr(item, "mime_type", None) or ""
