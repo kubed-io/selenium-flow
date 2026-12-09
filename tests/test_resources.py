@@ -276,7 +276,11 @@ async def test_vs_code_with_the_plugin_installed(reader, mode):  # Review Focus 
 
 async def test_a_gateway_prefix_leaves_the_local_line_alone(reader):  # Review Focus 4
     async with over_http(reader, {"Sf-Via": "local", "Sf-Resource-Prefix": "sf+"}) as c:
-        assert c.instructions == instructions.instructions(True, via="local")
+        # A library's addresses are written in the prefix (DLV-11, #280); the
+        # local line is not touched.
+        assert c.instructions == instructions.instructions(True, via="local").replace(
+            "workspace://", "sf+workspace://"
+        ).replace("session://", "sf+session://")
 
 
 async def test_listing_skills_under_local_keeps_the_local_line(reader):  # Review Focus 5
@@ -348,17 +352,27 @@ async def test_any_other_binary_is_described_not_dumped(reader):
     assert said["binary"] is True and said["bytes"] == len(pdf)
     assert said["mime_type"] == "application/pdf"
     assert said["read"] == (
-        "Not returned: binary content is not text. Read session://downloads for this "
-        "file's link, which any HTTP client can download."
+        "Not returned: binary content is not text. Read session://downloads/_index.md "
+        "for this file's link, which any HTTP client can download."
     )
     assert len(result.content[0].text) < 1_000
 
 
 def test_where_linked_names_the_listing_that_holds_the_link():
     said = "Read {} for this file's link, which any HTTP client can download."
-    assert where_linked("workspace://files/report.pdf") == said.format("workspace://files")
-    assert where_linked("session://downloads/report.pdf") == said.format("session://downloads")
-    assert where_linked("session://tester/downloads/g.pdf") == said.format("session://tester/downloads")
+    # A library folder is read as its index (Decided 11).
+    assert where_linked("workspace://files/report.pdf") == said.format(
+        "workspace://files/_index.md"
+    )
+    assert where_linked("workspace://files/screenshots/s.png") == said.format(
+        "workspace://files/screenshots/_index.md"
+    )
+    assert where_linked("session://downloads/report.pdf") == said.format(
+        "session://downloads/_index.md"
+    )
+    assert where_linked("session://tester/downloads/g.pdf") == said.format(
+        "session://tester/downloads/_index.md"
+    )
     assert where_linked("flow://flows/login") is None
 
 
@@ -495,6 +509,27 @@ async def test_read_resource_refuses_an_old_uri_naming_the_new_one(reader):
 
     with pytest.raises(ToolError, match="`session://current` is now `workspace://current`"):
         await read(reader, "session://current")
+
+
+@pytest.mark.parametrize(
+    "uri",
+    ["session://tester/network?filter=failed", "workspace://console?level=error"],
+)
+async def test_an_own_address_with_a_query_is_refused(reader, uri):
+    """Decided 4 and 19: an old hint with a query is never answered unfiltered,
+    by either way of reading (Review Focus 3): kubed-mcp's miss for a library
+    address."""
+    from mcp.shared.exceptions import MCPError
+
+    async with Client(reader.mcp.server) as c:
+        with pytest.raises(MCPError) as missed:
+            await c.read_resource(uri)
+        with pytest.raises(ToolError) as refused:
+            await c.call_tool("read_resource", {"uri": uri})
+    assert missed.value.error.message == (
+        f"Resource not found: {uri!r}: a library address takes no query"
+    )
+    assert "a library address takes no query" in str(refused.value)
 
 
 # ---- workspace://current/{part} ----------------------------------------------

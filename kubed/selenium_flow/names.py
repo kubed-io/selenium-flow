@@ -15,6 +15,10 @@ import re
 # under: skill://<SERVER_NAME>/<skill>/SKILL.md.
 SERVER_NAME = "selenium-flow"
 
+# The namespace of a resource row's `_meta` keys, `<META>/<name>`: MCP spells one
+# as a reverse domain, and kubed-mcp keeps `io.kubed/` for its own.
+META = f"io.kubed.{SERVER_NAME}"
+
 # The installed distribution, pyproject's [project] name: the version the server
 # reports is read off it.
 DISTRIBUTION = "kubed-selenium-flow"
@@ -203,6 +207,17 @@ MOVED: tuple[tuple[str, str | None], ...] = (
         for root in ("current", "files", "site-data", "console", "network")
     ),
 )
+
+
+def plain_uri(uri) -> str:
+    """``uri`` without the request's gateway prefix (``sf+workspace://…`` is
+    ``workspace://…``): the address a model copied from text the server wrote
+    behind a gateway, given back as an argument. Anything else is ``uri``."""
+    # kubed-mcp's gateway imports FastMCP, which nothing at this layer may.
+    from kubed.mcp import gateway
+
+    text = str(uri or "")
+    return gateway.unprefixed(text, gateway.prefix())
 
 
 def retired_uri(uri) -> None:

@@ -9,18 +9,11 @@ file that tool reads, `where_linked` says where its link is listed.
 from __future__ import annotations
 
 import re
-from dataclasses import replace
 
-from kubed.mcp import QuickMCP
-
-from .. import faults
-from ..capture import CONSOLE_URI, NETWORK_URI
 from ..site_data import snapshot as site_data
 from ..workspace.workspaces import Caller, Workspaces
-from . import clients
 
 RESOURCE_URI = "workspace://current"
-SESSION_URI = "session://{name}"
 
 CAPTURE_KEPT = (
     "What was captured is the workspace's, not the browser's: it stays readable "
@@ -60,15 +53,12 @@ PART_DESCRIPTION = (
 )
 
 
-# Where a binary file's link is listed, by the prefix of its URI.
-LINKED_FROM = (
-    ("workspace://files/", "workspace://files"),
-    ("session://downloads/", "session://downloads"),
+# A file in Files, one of its folders, or a session's downloads: a library
+# folder, read as its index (Decided 11), the one that holds the file.
+IN_FOLDER = re.compile(
+    r"(workspace://files(?:/screenshots|/recordings)?"
+    r"|session://(?:[^/?]+/)?downloads)/[^/?]+"
 )
-
-
-# A named session's downloads: its listing is the URI up to the file.
-NAMED_DOWNLOAD = re.compile(r"(session://[^/?]+/downloads)/[^/]+")
 
 
 def where_linked(uri: str) -> str | None:
@@ -77,222 +67,21 @@ def where_linked(uri: str) -> str | None:
     kubed-mcp's `read_resource` says it after "Not returned: binary content is
     not text." in place of bytes a model cannot use (DLV-6).
     """
-    named = NAMED_DOWNLOAD.fullmatch(uri)
-    linked = ((uri, named.group(1)),) if named else LINKED_FROM
-    for prefix, listing in linked:
-        if uri.startswith(prefix):
-            return (
-                f"Read {listing} for this file's link, which any HTTP "
-                "client can download."
-            )
-    return None
-
-
-def register(mcp: QuickMCP, workspaces: Workspaces) -> None:
-    """Register the workspace status resource."""
-
-    @mcp.resource(
-        RESOURCE_URI,
-        name="Current Workspace",
-        description=DESCRIPTION,
-        mime_type="application/json",
+    found = IN_FOLDER.fullmatch(uri)
+    if found is None:
+        return None
+    return (
+        f"Read {found.group(1)}/_index.md for this file's link, which any HTTP "
+        "client can download."
     )
-    def current_workspace_resource() -> dict:
-        return workspaces.describe(clients.caller())
-
-    @mcp.resource(
-        f"{RESOURCE_URI}/{{part}}",
-        name="Current Workspace, one part",
-        description=PART_DESCRIPTION,
-        mime_type="application/json",
-    )
-    def current_workspace_part_resource(part: str) -> dict:
-        return workspaces.describe_part(clients.caller(), part)
-
-    @mcp.resource(
-        site_data.LIST_URI,
-        name="Site Data",
-        description=SITE_DESCRIPTION,
-        mime_type="application/json",
-    )
-    def site_data_resource() -> dict:
-        return site_listing(workspaces, clients.caller())
-
-    @mcp.resource(
-        f"{site_data.LIST_URI}/{{site}}",
-        name="Site Data for One Site",
-        description=ONE_SITE_DESCRIPTION,
-        mime_type="application/json",
-    )
-    def one_site_resource(site: str) -> dict:
-        return one_site(workspaces, clients.caller(), site)
-
-    @mcp.resource(
-        CONSOLE_URI,
-        name="Console",
-        description=CONSOLE_DESCRIPTION,
-        mime_type="application/json",
-    )
-    def console_resource() -> dict:
-        return workspaces.captured(_key(clients.caller()), "console")
-
-    @mcp.resource(
-        f"{CONSOLE_URI}{{?level,pages}}",
-        name="Console, narrowed",
-        description=CONSOLE_DESCRIPTION,
-        mime_type="application/json",
-    )
-    def console_query_resource(level: str = "all", pages: str = "1") -> dict:
-        return workspaces.captured(
-            _key(clients.caller()), "console", level=level, pages=pages
-        )
-
-    @mcp.resource(
-        NETWORK_URI,
-        name="Network",
-        description=NETWORK_DESCRIPTION,
-        mime_type="application/json",
-    )
-    def network_resource() -> dict:
-        return workspaces.captured(_key(clients.caller()), "network")
-
-    @mcp.resource(
-        f"{NETWORK_URI}{{?filter,pages}}",
-        name="Network, narrowed",
-        description=NETWORK_DESCRIPTION,
-        mime_type="application/json",
-    )
-    def network_query_resource(filter: str = "all", pages: str = "1") -> dict:
-        return workspaces.captured(
-            _key(clients.caller()), "network", filter=filter, pages=pages
-        )
-
-    @mcp.resource(
-        f"{NETWORK_URI}/{{id}}",
-        name="One Request",
-        description=REQUEST_DESCRIPTION,
-        mime_type="application/json",
-    )
-    def request_resource(id: str) -> dict:
-        return workspaces.captured(_key(clients.caller()), "request", id=id)
-
-    def _key(caller: Caller) -> str:
-        """The key of the session ``caller`` reads, never made by reading."""
-        return workspaces.reading(caller)
-
-    def _named(name: str) -> Caller:
-        """The caller, pinned to the session ``name`` of its workspace: a
-        valid name with no session behind it is not found."""
-        caller = replace(clients.caller(), pin=name)
-        try:
-            workspaces.reading(caller)
-        except faults.NoSession:
-            raise faults.NotFound(
-                f"no such session in workspace {caller.name!r}: "
-                f"{RESOURCE_URI} lists them"
-            ) from None
-        return caller
-
-    @mcp.resource(
-        SESSION_URI,
-        name="Session",
-        description=SESSION_DESCRIPTION,
-        mime_type="application/json",
-    )
-    def session_resource(name: str) -> dict:
-        return workspaces.describe(_named(name), at=f"session://{name}")
-
-    # The narrowed template first: FastMCP tries them in order and matches the
-    # plain one with its query dropped.
-    @mcp.resource(
-        f"{SESSION_URI}/console{{?level,pages}}",
-        name="Session Console, narrowed",
-        description=SESSION_CONSOLE_DESCRIPTION,
-        mime_type="application/json",
-    )
-    def session_console_query_resource(
-        name: str, level: str = "all", pages: str = "1"
-    ) -> dict:
-        return workspaces.captured(
-            _key(_named(name)), "console", named=True, level=level, pages=pages
-        )
-
-    @mcp.resource(
-        f"{SESSION_URI}/console",
-        name="Session Console",
-        description=SESSION_CONSOLE_DESCRIPTION,
-        mime_type="application/json",
-    )
-    def session_console_resource(name: str) -> dict:
-        return workspaces.captured(_key(_named(name)), "console", named=True)
-
-    # The narrowed template first: FastMCP tries them in order and matches the
-    # plain one with its query dropped.
-    @mcp.resource(
-        f"{SESSION_URI}/network{{?filter,pages}}",
-        name="Session Network, narrowed",
-        description=SESSION_NETWORK_DESCRIPTION,
-        mime_type="application/json",
-    )
-    def session_network_query_resource(
-        name: str, filter: str = "all", pages: str = "1"
-    ) -> dict:
-        return workspaces.captured(
-            _key(_named(name)), "network", named=True, filter=filter, pages=pages
-        )
-
-    @mcp.resource(
-        f"{SESSION_URI}/network",
-        name="Session Network",
-        description=SESSION_NETWORK_DESCRIPTION,
-        mime_type="application/json",
-    )
-    def session_network_resource(name: str) -> dict:
-        return workspaces.captured(_key(_named(name)), "network", named=True)
-
-    @mcp.resource(
-        f"{SESSION_URI}/network/{{id}}",
-        name="Session Request",
-        description=SESSION_REQUEST_DESCRIPTION,
-        mime_type="application/json",
-    )
-    def session_request_resource(name: str, id: str) -> dict:
-        return workspaces.captured(
-            _key(_named(name)),
-            "request",
-            at=f"session://{name}/network/{id}",
-            named=True,
-            id=id,
-        )
-
-    @mcp.resource(
-        f"{SESSION_URI}/site-data",
-        name="Session Site Data",
-        description=SESSION_SITE_DESCRIPTION,
-        mime_type="application/json",
-    )
-    def session_site_data_resource(name: str) -> dict:
-        return site_listing(
-            workspaces, _named(name), base=f"session://{name}/site-data"
-        )
-
-    @mcp.resource(
-        f"{SESSION_URI}/site-data/{{site}}",
-        name="Session Site Data for One Site",
-        description=SESSION_ONE_SITE_DESCRIPTION,
-        mime_type="application/json",
-    )
-    def session_one_site_resource(name: str, site: str) -> dict:
-        return one_site(
-            workspaces, _named(name), site, base=f"session://{name}/site-data"
-        )
 
 
 CONSOLE_DESCRIPTION = (
     "What the page logged since the last navigation, newest first: errors, "
     "warnings, info, and uncaught exceptions with where they were thrown. "
-    "?level=error or ?level=warn narrows it; ?pages=2 (up to 5) reaches back "
-    "over earlier pages. debug entries are counted, not kept. dropped, when "
+    "workspace://console/error or /warn narrows it; a second segment, as in "
+    "workspace://console/all/2 (up to 5), reaches back over earlier pages. "
+    "debug entries are counted, not kept. dropped, when "
     "present, counts events lost in a flood, so some may be missing. Present "
     "only for a workspace opened with open_session(capture=true); otherwise it "
     "says so. Reading this never opens a browser. " + CAPTURE_KEPT + " This is "
@@ -301,8 +90,9 @@ CONSOLE_DESCRIPTION = (
 
 NETWORK_DESCRIPTION = (
     "Requests the page made since the last navigation, newest first, each with "
-    "an id: method, URL, status, type, size and time. ?filter=failed or "
-    "?filter=xhr narrows it; ?pages=2 (up to 5) reaches back. Successful "
+    "an id: method, URL, status, type, size and time. "
+    "workspace://network/failed or /xhr narrows it; a second segment, as in "
+    "workspace://network/all/2 (up to 5), reaches back. Successful "
     "stylesheets, images, fonts, scripts and media are counted, not kept; "
     "dropped, when present, counts events lost in a flood; unmasked, "
     "credentials too long to mask, which an echo may show. "
@@ -351,13 +141,15 @@ NOT_FOUND = " A name with no session is not found."
 
 SESSION_CONSOLE_DESCRIPTION = (
     "One session's console, by name, as workspace://console reads yours: "
-    "?level= and ?pages= narrow it the same, and it needs "
+    "session://{name}/console/error and /console/all/2 narrow it the same, "
+    "and it needs "
     "open_session(session=name, capture=true)." + NOT_FOUND
 )
 
 SESSION_NETWORK_DESCRIPTION = (
     "One session's requests, by name, as workspace://network lists yours, "
-    "?filter= and ?pages= included. session://{name}/network/{id} shows one "
+    "narrowed the same: session://{name}/network/failed, /xhr and "
+    "/network/all/2. session://{name}/network/{id} shows one "
     "with its headers; network_body(id, session=name) fetches its response "
     "body while the browser lives." + NOT_FOUND
 )

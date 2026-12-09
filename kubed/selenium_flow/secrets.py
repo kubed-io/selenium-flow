@@ -676,27 +676,18 @@ LIST_DESCRIPTION = (
 def register(
     mcp, catalogue, token: str | None, prefix: str = "", configs=None
 ) -> None:
-    """Serve the catalogue as a resource and one endpoint."""
+    """Serve the catalogue's endpoint. Its resource is
+    `mcp.libraries.SecretLibrary`'s: secret:// is a library."""
     from starlette.responses import JSONResponse
 
     from . import errors, faults
     from .http import auth
-    from .mcp import clients
     from .workspace.workspaces import Caller, values_of
 
     def listing(caller) -> dict:
         if catalogue is None:
             raise ValueError(OFF)
         return catalogue.listing(caller.name)
-
-    @mcp.resource(
-        LIST_URI,
-        name="Secrets",
-        description=LIST_DESCRIPTION,
-        mime_type="application/json",
-    )
-    def secrets_resource() -> dict:
-        return listing(clients.caller())
 
     @mcp.custom_route(f"{prefix}/secrets", methods=["GET"], name="secrets")
     async def secrets_route(request):

@@ -62,6 +62,15 @@ async def resource(server, uri: str):
     return json.loads(result.contents[0].content)
 
 
+async def rows(server) -> list[dict]:
+    """The flow folder's rows, as a client reads `flow://flows/_index.json`."""
+    return await resource(server, f"{flowapi.LIST_URI}/_index.json")
+
+
+def shared(row: dict) -> bool:
+    return row["_meta"]["io.kubed.selenium-flow/shared"]
+
+
 def acting_as(monkeypatch, server, workspace):
     """Make every surface agree about who is calling.
 
@@ -94,11 +103,7 @@ async def test_the_reads_are_resources_and_the_writes_are_tools(flow_server):
     assert {flowapi.SAVE_TOOL, flowapi.DELETE_TOOL, flowapi.RUN_TOOL} <= names
     uris = {str(r.uri) for r in await flow_server.mcp.server.list_resources()}
     assert {flowapi.LIST_URI, flowapi.SCHEMA_URI} <= uris
-    assert await resource(flow_server, flowapi.LIST_URI) == {
-        "workspace": "desktop",
-        "count": 0,
-        "flows": [],
-    }
+    assert await rows(flow_server) == []
 
 
 async def test_every_flow_tool_declares_honest_annotations(flow_server):
@@ -174,9 +179,9 @@ async def test_saving_the_same_name_replaces_it(flow_server, store):
 
 async def test_reads_see_the_shared_library(flow_server, store):
     store.save(GLOBAL_WORKSPACE, "cookie-banner", {"steps": GOOD, "description": "shared"})
-    listing = await resource(flow_server, flowapi.LIST_URI)
-    assert [f["name"] for f in listing["flows"]] == ["cookie-banner"]
-    assert listing["flows"][0]["shared"] is True
+    listing = await rows(flow_server)
+    assert [f["name"] for f in listing] == ["cookie-banner"]
+    assert shared(listing[0]) is True
     assert (await resource(flow_server, "flow://flows/cookie-banner"))["shared"]
 
 
@@ -184,10 +189,9 @@ async def test_your_own_flow_wins_a_name_collision(flow_server, store):
     store.save(GLOBAL_WORKSPACE, "login", {"steps": GOOD, "description": "shared"})
     await call(flow_server, flowapi.SAVE_TOOL, name="login", steps=GOOD,
                description="mine")
-    listing = await resource(flow_server, flowapi.LIST_URI)
-    assert listing["count"] == 1
-    assert listing["flows"][0]["description"] == "mine"
-    assert listing["flows"][0]["shared"] is False
+    [row] = await rows(flow_server)
+    assert row["description"] == "mine"
+    assert shared(row) is False
     assert (await resource(flow_server, "flow://flows/login"))["description"] == "mine"
     # Shadowed, not overwritten.
     assert store.get(GLOBAL_WORKSPACE, "login")["description"] == "shared"
@@ -228,8 +232,7 @@ async def test_an_unnamed_caller_still_reads_and_runs_the_shared_library(
     caller is for, and losing it would make this a regression, not a fix."""
     store.save(GLOBAL_WORKSPACE, "login", {"steps": GOOD, "description": "shared"})
     acting_as(monkeypatch, flow_server, None)
-    listing = await resource(flow_server, flowapi.LIST_URI)
-    assert [f["name"] for f in listing["flows"]] == ["login"]
+    assert [f["name"] for f in await rows(flow_server)] == ["login"]
     assert (await resource(flow_server, "flow://flows/login"))["steps"] == GOOD
 
 
@@ -245,8 +248,7 @@ async def test_a_flow_in_the_shared_library_is_marked_shared_to_everyone(
     """
     store.save(GLOBAL_WORKSPACE, "login", {"steps": GOOD})
     acting_as(monkeypatch, flow_server, None)
-    listing = await resource(flow_server, flowapi.LIST_URI)
-    assert listing["flows"][0]["shared"] is True
+    assert shared((await rows(flow_server))[0]) is True
     assert (await resource(flow_server, "flow://flows/login"))["shared"] is True
 
 
@@ -279,9 +281,9 @@ async def test_a_stdio_caller_still_reads_the_shared_library(
     """Its own library is additional to `global`, not instead of it."""
     store.save(GLOBAL_WORKSPACE, "shared", {"steps": GOOD})
     acting_as(monkeypatch, flow_server, STDIO_WORKSPACE)
-    listing = await resource(flow_server, flowapi.LIST_URI)
-    assert [f["name"] for f in listing["flows"]] == ["shared"]
-    assert listing["flows"][0]["shared"] is True
+    listing = await rows(flow_server)
+    assert [f["name"] for f in listing] == ["shared"]
+    assert shared(listing[0]) is True
 
 
 async def test_with_flows_off_an_unnamed_caller_is_told_that_not_to_rename_itself(
@@ -845,6 +847,19 @@ async def test_save_flow_describes_both_places_for_the_model(flow_server):
 async def test_save_flow_says_a_placeless_flow_is_never_named(flow_server):  # ruling 5
     tool = await flow_server.mcp.get_tool(flowapi.SAVE_TOOL)
     assert "a flow with neither is never named" in tool.description
+
+
+async def test_a_missing_flow_points_at_the_index(flow_server):
+    """flow://flows is a folder: the refusal names what a model can read."""
+    from mcp.shared.exceptions import MCPError
+
+    with pytest.raises(MCPError) as missed:
+        await resource(flow_server, "flow://flows/nope")
+    assert "flow://flows/_index.md lists what there is" in str(missed.value)
+    response = TestClient(flow_server.mcp.server.http_app()).get(
+        "/flows/nope", headers={"Authorization": f"Bearer {TOKEN}"}
+    )
+    assert "flow://flows/_index.md lists what there is" in response.json()["error"]
 
 
 def test_a_missing_flow_is_named_before_a_missing_browser():

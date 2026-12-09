@@ -3,7 +3,7 @@ argument-hint: <flow> [step] [symptom]
 description: Fix a saved selenium-flow flow that has stopped working, by looking at the page it fails on.
 arguments:
 - name: flow
-  description: The flow's name, as flow://flows lists it.
+  description: The flow's name, as flow://flows/_index.md lists it.
   required: true
 - name: step
   description: Which step failed, if you know. Leave empty to find out by running it.

@@ -39,7 +39,7 @@
         {#each [
           /* With errors it opens on them: they are why anyone clicks, and a
              chatty page's whole console is more than show draws. */
-          { name: 'Console', uri: (data.captured?.errors ?? 0) > 0 ? root + 'console?level=error' : root + 'console', text: `${data.captured?.errors ?? 0} errors` },
+          { name: 'Console', uri: (data.captured?.errors ?? 0) > 0 ? root + 'console/error' : root + 'console', text: `${data.captured?.errors ?? 0} errors` },
           { name: 'Network', uri: root + 'network', text: `${data.captured?.failed_requests ?? 0} failed` },
         ] as c (c.uri)}
           {#if onshow}

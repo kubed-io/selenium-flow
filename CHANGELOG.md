@@ -25,6 +25,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **BREAKING:** the console and network narrow by path, as `workspace://console/error`, `workspace://network/failed` and `…/all/2`; an address with a query is not found (#280).
+- **BREAKING:** `flow://flows`, `workspace://files` and its two folders, and the downloads are folders: read `<folder>/_index.md`, or `_index.json` for each row's type, size and link (#280).
+- **BREAKING:** a read that finds nothing answers `-32602` `Resource not found: '<uri>': <reason>`, where it was `-32002` (#280).
+- A read the Grid cannot serve just now is not found, with `try again`; any other failed read answers `Internal server error` (#280).
+- Behind a gateway prefix, every `workspace://`, `session://`, `flow://` and `secret://` address the server writes carries it (`sf+workspace://…`), and reads (#280).
+- The server needs kubed-mcp 0.12 (#279, #280).
+- Completing a file, download or flow name now matches the start of the name, case-sensitively, where it matched anywhere in it (#280).
 - The admin page lists a workspace's sessions alike: a chip each with its browser and last use, `main` on the first, End *name* and End all in the toolbar; the admin API's per-session routes require `?session=` (#249).
 - **BREAKING:** `open_session` on a live session you hold joins it and ends nothing (`joined: true`); results and `workspace://current` say `main` where they said `default`, and `label` is gone (#247).
 - When the main session is idle, `open_session` in another session makes that one main, and the old main's next result says so (`main_moved`) (#247).

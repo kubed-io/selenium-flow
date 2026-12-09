@@ -386,9 +386,9 @@ async def test_link_ttl_is_how_long_a_link_opens(tmp_path):
     assert day - 5 <= lasts(kept["url"]) < day + links.EXPIRY_STEP
 
     async with Client(server.mcp.server) as client:
-        listed = await client.read_resource("workspace://files/screenshots")
-    entry = json.loads(listed[0].text)["files"][0]
-    assert day - 5 <= lasts(entry["url"]) < day + links.EXPIRY_STEP
+        listed = await client.read_resource("workspace://files/screenshots/_index.json")
+    (row,) = json.loads(listed[0].text)
+    assert day - 5 <= lasts(row["_meta"]["io.kubed.selenium-flow/link"]) < day + links.EXPIRY_STEP
 
     body = TestClient(server.mcp.server.http_app()).get(
         "/admin/workspaces/stdio/files", headers={"Authorization": "Bearer tok"}

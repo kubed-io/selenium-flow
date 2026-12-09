@@ -102,7 +102,8 @@ async def test_folders_and_indexes_are_unlisted(server):
         rows = await client.list_resources()
         templates = await client.list_resource_templates()
     uris = [str(r.uri) for r in rows]
-    assert not [r for r in rows if r.mime_type == DIRECTORY]
+    # A skill's folders; a resource library's folders are listed (RES-9).
+    assert not [r for r in rows if r.mime_type == DIRECTORY and str(r.uri).startswith("skill://")]
     assert not [u for u in uris if "/_index." in u or u in (ROOT, REFERENCES)]
     assert not [t for t in templates if t.uri_template.startswith("skill://")]
 

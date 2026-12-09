@@ -357,9 +357,9 @@ def register(
           is quicker. It cannot be recorded and nobody can watch it live, and sites'
           bot checks spot it more easily, so leave it off for real sites. Remembered
           like the options above until you pass headless=false.
-        - record=true films this browser's whole life as a video; it appears under
-          workspace://files/recordings shortly after it ends. A person watches it,
-          so only when one will — it costs the Grid. capture=true keeps what the
+        - record=true films this browser's whole life as a video; it appears in
+          workspace://files/recordings/_index.md shortly after it ends. A person watches
+          it, so only when one will — it costs the Grid. capture=true keeps what the
           page logs and fetches — workspace://console and workspace://network,
           session://<name>/console and /network for a named session — and a call
           that caused a page error says so in its result. A new browser opened
@@ -632,9 +632,10 @@ def register(
         """Attach a file to a file input (selector). Give exactly one source:
 
         - text, for anything you wrote (JSON, CSV, markdown), with a filename;
-        - file, by its uri: a file in workspace://files or its folders, or a
-          download from session://downloads (the session this call acts in) or
-          session://<name>/downloads — without its bytes passing through you;
+        - file, by the uri an index lists: workspace://files/_index.md or its
+          folders' own for a file, session://downloads/_index.md (the session this
+          call acts in) or session://<name>/downloads/_index.md for a download —
+          without its bytes passing through you;
         - content, base64, for other binary.
 
         The page reads the type from the filename's extension, so name it

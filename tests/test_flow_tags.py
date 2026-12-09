@@ -53,6 +53,14 @@ async def resource(server, uri: str):
     return json.loads(result.contents[0].content)
 
 
+TAGS = "io.kubed.selenium-flow/tags"
+
+
+async def rows(server) -> list[dict]:
+    """The flow folder's rows, as a client reads `flow://flows/_index.json`."""
+    return await resource(server, f"{flowapi.LIST_URI}/_index.json")
+
+
 def admin(name: str = "", suffix: str = "", key: str = NAMED) -> str:
     base = f"/admin/workspaces/{quote(key, safe='')}/flows"
     return f"{base}/{quote(name, safe='')}{suffix}" if name else base
@@ -147,18 +155,23 @@ async def test_a_listing_entry_carries_its_tags_when_it_has_any(server):
     server.flows.save(NAMED, "tagged", flow("smoke", "auth:ldap"))
     server.flows.save(NAMED, "plain", flow())
     server.flows.save(GLOBAL_WORKSPACE, "shared", flow("smoke"))
-    listing = await resource(server, flowapi.LIST_URI)
+    by_name = {row["name"]: row["_meta"] for row in await rows(server)}
+    assert by_name["tagged"][TAGS] == ["smoke", "auth:ldap"]
+    assert by_name["shared"][TAGS] == ["smoke"]
+    assert TAGS not in by_name["plain"]
+    listing = TestClient(server.mcp.server.http_app(), headers=AUTH).get(
+        "/flows", params={"workspace": NAMED}
+    ).json()
     by_name = {entry["name"]: entry for entry in listing["flows"]}
     assert by_name["tagged"]["tags"] == ["smoke", "auth:ldap"]
-    assert by_name["shared"]["tags"] == ["smoke"]
     assert "tags" not in by_name["plain"]
     assert list(by_name["tagged"])[:4] == ["name", "workspace", "description", "tags"]
 
 
 async def test_a_hand_edit_is_listed_with_its_tags_as_read(server):
     server.flows.write_text(NAMED, "odd", "name: odd\ntags: [Smoke, smoke]\nsteps: []\n")
-    [entry] = (await resource(server, flowapi.LIST_URI))["flows"]
-    assert entry["tags"] == ["smoke"]
+    [row] = await rows(server)
+    assert row["_meta"][TAGS] == ["smoke"]
 
 
 async def test_a_flow_whose_tags_cannot_be_read_is_listed_without_them_and_runs(
@@ -169,8 +182,8 @@ async def test_a_flow_whose_tags_cannot_be_read_is_listed_without_them_and_runs(
         "name: odd\ntags: [not a tag]\nsteps:\n- tool: navigate\n"
         "  args: {url: 'https://example.test/'}\n",
     )
-    [entry] = (await resource(server, flowapi.LIST_URI))["flows"]
-    assert entry["name"] == "odd" and "tags" not in entry
+    [row] = await rows(server)
+    assert row["name"] == "odd" and TAGS not in row["_meta"]
     assert (await current(server))["tags"] == {}
 
     monkeypatch.setattr(
@@ -261,7 +274,7 @@ def hiding(server, monkeypatch):
 
 
 async def test_a_global_flow_not_offered_is_missing_from_the_listing(hiding):
-    names = [e["name"] for e in (await resource(hiding, flowapi.LIST_URI))["flows"]]
+    names = [e["name"] for e in await rows(hiding)]
     assert names == ["open"]
 
 
@@ -288,7 +301,7 @@ async def test_a_global_flow_not_offered_does_not_run(hiding, monkeypatch):
 
 async def test_the_shared_library_itself_is_offered_everything(hiding, monkeypatch):
     calling_as(monkeypatch, None)
-    names = [e["name"] for e in (await resource(hiding, flowapi.LIST_URI))["flows"]]
+    names = [e["name"] for e in await rows(hiding)]
     assert names == ["open", "secret"]
 
 

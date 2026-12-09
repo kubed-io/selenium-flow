@@ -104,8 +104,8 @@ way to a page deep in the site, with `save_flow`. Set `sites` and `paths` so
 say what it does.
 
 Never overwrite a flow you did not save in this run. Before each save, read
-`flow://flows`: a name listed there, in the workspace's library or the shared
-one, is taken unless you saved it in this run. Pick another.
+`flow://flows/_index.md`: a name listed there, in the workspace's library or the
+shared one, is taken unless you saved it in this run. Pick another.
 
 ## Steps that change the site
 

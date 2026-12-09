@@ -8,20 +8,27 @@ read_resource has no app: it would draw a UI on every read the model makes.
 
 from __future__ import annotations
 
+import functools
 import json
 import re
-from typing import NamedTuple
+from collections.abc import Callable, Mapping
+from typing import TYPE_CHECKING, NamedTuple
 from urllib.parse import unquote
 
+import anyio
 from kubed.mcp import NotFoundError, TextContent, ToolResult
 from kubed.mcp.request import get_context
 from kubed.mcp.skills import FolderNotFound
 
 from ..core.annotations import reads
 from ..http import files
-from ..names import SERVER_NAME, retired_uri
-from . import timing
+from ..names import SERVER_NAME, plain_uri, retired_uri
+from . import clients, timing
 from .failures import nameless
+from .scrubbed import owner
+
+if TYPE_CHECKING:
+    from ..workspace.workspaces import Caller
 
 TOOL = "show"
 
@@ -82,30 +89,73 @@ VIEWS: tuple[View, ...] = (
     _exactly("flow://flows", "flows"),
     View("flow://flows/{name}", re.compile(r"flow://flows/[^/]+"), "flow"),
     _exactly("flow://schema", "document"),
-    # The request row sits before the listing's, which takes a query string.
-    View("workspace://console", re.compile(r"workspace://console(\?.*)?"), "console"),
+    # The console and network narrow by path (CAP-44); the fixed network forms
+    # sit before the request row, which would take `failed` for an id.
+    _exactly("workspace://console", "console"),
+    View(
+        "workspace://console/{level}",
+        re.compile(r"workspace://console/[^/?]+"),
+        "console",
+    ),
+    View(
+        "workspace://console/{level}/{pages}",
+        re.compile(r"workspace://console/[^/?]+/[^/?]+"),
+        "console",
+    ),
+    _exactly("workspace://network", "network"),
+    _exactly("workspace://network/failed", "network"),
+    _exactly("workspace://network/xhr", "network"),
+    View(
+        "workspace://network/{filter}/{pages}",
+        re.compile(r"workspace://network/[^/?]+/[^/?]+"),
+        "network",
+    ),
     View(
         "workspace://network/{id}",
         re.compile(r"workspace://network/[^/?]+"),
         "request",
     ),
-    View("workspace://network", re.compile(r"workspace://network(\?.*)?"), "network"),
     # A named session, its capture, site data and downloads, as the caller's
     # own are drawn.
     View(
         "session://{name}/console",
-        re.compile(r"session://[^/?]+/console(\?.*)?"),
+        re.compile(r"session://[^/?]+/console"),
         "console",
+    ),
+    View(
+        "session://{name}/console/{level}",
+        re.compile(r"session://[^/?]+/console/[^/?]+"),
+        "console",
+    ),
+    View(
+        "session://{name}/console/{level}/{pages}",
+        re.compile(r"session://[^/?]+/console/[^/?]+/[^/?]+"),
+        "console",
+    ),
+    View(
+        "session://{name}/network",
+        re.compile(r"session://[^/?]+/network"),
+        "network",
+    ),
+    View(
+        "session://{name}/network/failed",
+        re.compile(r"session://[^/?]+/network/failed"),
+        "network",
+    ),
+    View(
+        "session://{name}/network/xhr",
+        re.compile(r"session://[^/?]+/network/xhr"),
+        "network",
+    ),
+    View(
+        "session://{name}/network/{filter}/{pages}",
+        re.compile(r"session://[^/?]+/network/[^/?]+/[^/?]+"),
+        "network",
     ),
     View(
         "session://{name}/network/{id}",
         re.compile(r"session://[^/?]+/network/[^/?]+"),
         "request",
-    ),
-    View(
-        "session://{name}/network",
-        re.compile(r"session://[^/?]+/network(\?.*)?"),
-        "network",
     ),
     View(
         "session://{name}/site-data",
@@ -253,12 +303,13 @@ def newest(data, key: str):
     return data if len(kept) == len(rows) else {**data, key: kept}
 
 
-async def _entry(uri: str) -> dict:
+async def _entry(uri: str, read=_content) -> dict:
     """One file, as its folder's listing describes it: never its bytes. The
     listing never opens a browser, and a download's costs the Grid call the
-    Downloads view already makes."""
+    Downloads view already makes. ``read`` reads the listing: a library
+    folder's comes from its data, since it reads only as its index."""
     listing_uri, _, leaf = uri.rpartition("/")
-    listing = await _content(listing_uri)
+    listing = await read(listing_uri)
     name = unquote(leaf)
     files = listing.get("files", []) if isinstance(listing, dict) else []
     found = next(
@@ -271,8 +322,60 @@ async def _entry(uri: str) -> dict:
     return found
 
 
-def register(mcp, app_config, workspaces) -> set[str]:
-    """Register `show`, timed as a call on ``workspaces`` (RUN-32)."""
+async def _drawn(workspaces, uri: str, data: Callable[[Caller], dict]) -> dict:
+    """A folder's data for the caller, checked for secrets as a read of
+    ``uri`` is: with the secrets of the session it names (`scrubbed.owner`),
+    so a named session's downloads are scrubbed as that session's. A folder
+    reads only as its `_index.md`, whose rows are not what its view draws, so
+    the view gets the data the index was made from."""
+    caller = clients.caller()  # on the request, before the thread
+
+    def drawn() -> dict:
+        name = owner(workspaces, caller, uri)
+        return workspaces.scrubbed(name, functools.partial(data, caller))
+
+    return await anyio.to_thread.run_sync(drawn)
+
+
+# A folder `show` draws from its data: its address, or a pattern whose named
+# groups are arguments of the data (`session://<name>/downloads`).
+Folders = Mapping["str | re.Pattern[str]", Callable[..., dict]]
+
+
+def _folder_of(folders: Folders, uri: str) -> Callable[[Caller], dict] | None:
+    """The data `show` draws for the folder at ``uri``, or None for a URI
+    that is no library folder. A group is decoded, as a library's hook gets
+    its variables."""
+    if uri in folders:
+        return folders[uri]
+    for key, data in folders.items():
+        found = key.fullmatch(uri) if isinstance(key, re.Pattern) else None
+        if found:
+            named = {k: unquote(v) for k, v in found.groupdict().items()}
+            return functools.partial(data, **named)
+    return None
+
+
+def register(
+    mcp,
+    app_config,
+    workspaces,
+    folders: Folders | None = None,
+) -> set[str]:
+    """Register `show`, timed as a call on ``workspaces`` (RUN-32).
+
+    ``folders`` is keyed by folder address, or by a pattern of one, the data
+    `show` draws for it: a library folder reads only as its index
+    (`flow://flows`).
+    """
+    folders = dict(folders or {})
+
+    async def read(uri: str):
+        """What ``uri`` holds: a folder's data, or the resource's content."""
+        data = _folder_of(folders, uri)
+        if data is not None:
+            return await _drawn(workspaces, uri, data)
+        return await _content(uri)
 
     @mcp.tool(
         name=TOOL,
@@ -282,9 +385,15 @@ def register(mcp, app_config, workspaces) -> set[str]:
     )
     @timing.timed(workspaces, TOOL)
     async def show(uri: str) -> ToolResult:
+        # Copied from text written behind a gateway, it may carry the prefix:
+        # drawn, and answered in `structured_content`, as the plain address.
+        uri = plain_uri(uri)
         view = row_for(uri)
         component = view.component
-        data = await (_entry(uri) if view.entry else _content(uri))
+        if _folder_of(folders, uri) is not None:
+            data = await read(uri)
+        else:
+            data = await (_entry(uri, read) if view.entry else _content(uri))
         if component in ROWS:
             data = newest(data, ROWS[component])
         payload = {"component": component, "uri": uri, "data": data}

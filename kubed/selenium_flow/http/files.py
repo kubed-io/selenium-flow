@@ -39,20 +39,30 @@ from __future__ import annotations
 import json
 import logging
 import mimetypes
+import re
 import stat
-from dataclasses import replace
-from typing import Annotated
+from dataclasses import dataclass, replace
+from typing import Annotated, Any
 from urllib.parse import quote, unquote
 
-from kubed.mcp import ResourceContent, ResourceResult
+from kubed.mcp import ResourceContent
+from kubed.mcp.resources import Entry
+from kubed.mcp.resources import NotFound as LibraryNotFound
 from pydantic import Field
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from ..core.annotations import hints
-from ..faults import NoSession, NotFound
+from ..faults import Held, NoSession, NotFound
 from ..mcp import clients, timing
-from ..names import RESERVED_IN_FILES, candidates, retired_uri, valid_file_name
+from ..names import (
+    META,
+    RESERVED_IN_FILES,
+    candidates,
+    plain_uri,
+    retired_uri,
+    valid_file_name,
+)
 from ..workspace import sessions
 from . import answer as answer_module
 from . import links
@@ -64,7 +74,6 @@ FILES, SCREENSHOTS, DOWNLOADS, RECORDINGS = (
 )
 RESERVED = RESERVED_IN_FILES
 ROOT_URI = "workspace://files"
-FILE_URI = "workspace://files/{name}"
 FOLDER_URI = {
     SCREENSHOTS: f"{ROOT_URI}/{SCREENSHOTS}",
     RECORDINGS: f"{ROOT_URI}/{RECORDINGS}",
@@ -72,6 +81,12 @@ FOLDER_URI = {
     DOWNLOADS: "session://downloads",
 }
 ITEM_URI = {k: v + "/{name}" for k, v in FOLDER_URI.items()}
+# What text names a folder by: a bare folder is a miss that names its index
+# (Decided 11). A structured `uri` keeps the folder's own address.
+INDEX = "_index.md"
+ROOT_INDEX = f"{ROOT_URI}/{INDEX}"
+FOLDER_INDEX = {k: f"{v}/{INDEX}" for k, v in FOLDER_URI.items()}
+NAMED_INDEX = f"session://{{name}}/downloads/{INDEX}"
 KEEP_TOOL = "keep_file"
 
 LIST_URI = ROOT_URI
@@ -81,9 +96,9 @@ Session = Annotated[
     str | None,
     Field(
         description=(
-            "Which session's downloads a session://downloads uri is read from, by "
-            "name. Leave it out for your own, named after you. A "
-            "session://<name>/downloads uri already names its session."
+            "Which session's downloads a session://downloads/<name> uri is read "
+            "from, by name. Leave it out for your own, named after you. A "
+            "session://<name>/downloads/<file> uri already names its session."
         )
     ),
 ]
@@ -140,9 +155,10 @@ NO_DOWNLOADS = (
 
 DESCRIPTION = (
     "The files in Files: prints, and anything kept with keep_file. Also names "
-    "two folders — workspace://files/screenshots and workspace://files/recordings "
-    "— each with its own listing. Your session's downloads are "
-    "session://downloads, a named session's session://{name}/downloads.\n\n"
+    "two folders, each with its own listing: "
+    f"{FOLDER_INDEX[SCREENSHOTS]} and {FOLDER_INDEX[RECORDINGS]}. "
+    f"{FOLDER_INDEX[DOWNLOADS]} lists your session's downloads, and "
+    f"{NAMED_INDEX} a named session's.\n\n"
     "Every entry carries its own uri, to keep with keep_file(uri), and a URL "
     "that opens in a browser for a while, so an image can be shown to someone "
     "rather than described to them."
@@ -172,6 +188,11 @@ def uri_of(folder: str, name: str, at: str = "") -> str:
 def downloads_of(name: str) -> str:
     """``session://<name>/downloads``: one session's downloads, by name."""
     return f"session://{name}/{DOWNLOADS}"
+
+
+# The address `downloads_of` makes, its name the listing's ``named``.
+# `downloads` names no session: `session://downloads/downloads` is a file.
+NAMED_FOLDER = re.compile(rf"session://(?P<named>(?!{DOWNLOADS}/)[^/?#]+)/{DOWNLOADS}")
 
 
 def named_in(uri) -> str | None:
@@ -474,7 +495,9 @@ def keep(
     if folder_of == FILES:
         entry = next((e for e in store.files(workspace) if e["name"] == leaf), None)
         if entry is None:
-            raise ValueError(f"no file called {leaf!r} in Files. {ROOT_URI} lists them")
+            raise ValueError(
+                f"no file called {leaf!r} in Files. {ROOT_INDEX} lists them"
+            )
         landed = entry
         log.info("keep %s: already in Files", uri)
     elif folder_of == SCREENSHOTS:
@@ -483,7 +506,7 @@ def keep(
         except FileNotFoundError:
             raise ValueError(
                 f"no screenshot called {leaf!r}: it may be kept already or cleared. "
-                f"{FOLDER_URI[SCREENSHOTS]} lists what there is"
+                f"{FOLDER_INDEX[SCREENSHOTS]} lists what there is"
             ) from None
         landed = _claim(store, workspace, leaf, data, FILES)
         try:
@@ -513,7 +536,7 @@ def keep(
                 )
             raise ValueError(
                 f"no screenshot called {leaf!r}: it may be kept already or cleared. "
-                f"{FOLDER_URI[SCREENSHOTS]} lists what there is"
+                f"{FOLDER_INDEX[SCREENSHOTS]} lists what there is"
             )
         log.info("kept %s as %s/%s", uri, workspace, landed["name"])
     elif folder_of == RECORDINGS:
@@ -530,7 +553,7 @@ def keep(
         except FileNotFoundError:
             raise ValueError(
                 f"no recording called {leaf!r}: it may be kept already or cleared. "
-                f"{FOLDER_URI[RECORDINGS]} lists what there is"
+                f"{FOLDER_INDEX[RECORDINGS]} lists what there is"
             ) from None
         log.info("kept %s as %s/%s", uri, workspace, landed["name"])
     else:
@@ -614,7 +637,11 @@ def read_file(
     A session the URI names is resolved for ``caller`` (the request's when
     None) as ``session://{name}/downloads`` reads it: one another subject
     holds is `faults.Held`, and one with no record `NoSession` (WS-84).
+
+    ``uri`` may carry the request's gateway prefix, as the text it was copied
+    from did (`names.plain_uri`).
     """
+    uri = plain_uri(uri)
     folder_of, leaf = parse_uri(uri)
     named = named_in(uri) if folder_of == DOWNLOADS else None
     if named:
@@ -631,7 +658,9 @@ def read_file(
     try:
         return leaf, store.read_file(workspace, leaf, folder_of)
     except FileNotFoundError:
-        raise ValueError(f"no file at {uri}. {ROOT_URI} lists what there is") from None
+        raise ValueError(
+            f"no file at {uri}. {ROOT_INDEX} lists what there is"
+        ) from None
 
 
 def clear_screenshots(store, workspace: str) -> dict:
@@ -666,234 +695,254 @@ FOLDER_NAME = {
 FOLDER_DESCRIPTION = {
     SCREENSHOTS: (
         "This workspace's saved screenshots, not yet kept. "
-        f"{KEEP_TOOL}(uri) moves one into {ROOT_URI}, where it stays until a "
+        f"{KEEP_TOOL}(uri) moves one into Files, where it stays until a "
         "person deletes it. Prints land in Files directly, not here."
     ),
     RECORDINGS: (
         "This workspace's recordings: one video per browser opened with "
         "open_session(record=true), filed shortly after that browser ends. "
-        f"{KEEP_TOOL}(uri) moves one into {ROOT_URI}. Each entry's url plays it; "
+        f"{KEEP_TOOL}(uri) moves one into Files. Each entry's url plays it; "
         "reading one by its uri answers that entry, not the video."
     ),
     DOWNLOADS: (
-        "Your own session's downloads; session://{name}/downloads lists "
-        "another's. They belong to the browser and "
+        f"Your own session's downloads; {NAMED_INDEX} lists another's. They "
+        "belong to the browser and "
         f"disappear when it ends or the Grid reaps it; {KEEP_TOOL}(uri) copies "
-        f"one into {ROOT_URI} before that happens. With no session open, "
+        "one into Files before that happens. With no session open, "
         "reading it says so."
     ),
 }
 
+NAMED_FOLDER_DESCRIPTION = (
+    "The downloads of one session's browser, by name, as "
+    f"{FOLDER_INDEX[DOWNLOADS]} lists yours. A name with no session is not found."
+)
+
+NAMED_ITEM_DESCRIPTION = (
+    "One download of one session's browser, by name, as bytes: as "
+    f"{ITEM_URI[DOWNLOADS]} reads yours. A name with no session is not found."
+)
+
 ITEM_DESCRIPTION = {
     FILES: (
         "One file from Files, as bytes, carrying its own media type. The name "
-        f"comes from the {ROOT_URI} listing. A video (a kept recording) answers "
+        f"comes from {ROOT_INDEX}. A video (a kept recording) answers "
         "its entry instead, as JSON: its url plays it."
     ),
     SCREENSHOTS: (
-        f"One screenshot, as bytes, from {FOLDER_URI[SCREENSHOTS]}. It answers "
-        "after the browser that took it has gone, because a screenshot is "
+        f"One screenshot, as bytes, as {FOLDER_INDEX[SCREENSHOTS]} lists it. It "
+        "answers after the browser that took it has gone, because a screenshot is "
         "already ours (§F1.10)."
     ),
     DOWNLOADS: (
-        f"One download, as bytes, from {FOLDER_URI[DOWNLOADS]} — read from the "
-        f"browser itself, so this answers only while it is open. {KEEP_TOOL}(uri) "
-        "copies it somewhere that outlives the browser."
+        f"One download, as bytes, as {FOLDER_INDEX[DOWNLOADS]} lists it — read "
+        "from the browser itself, so this answers only while it is open. "
+        f"{KEEP_TOOL}(uri) copies it somewhere that outlives the browser."
+    ),
+    RECORDINGS: (
+        f"One recording, as {FOLDER_INDEX[RECORDINGS]} lists it, described: its "
+        "url plays it. Not the video's bytes — a model cannot watch one, and a "
+        "resource would carry it as base64."
     ),
 }
 
 
-def register(
-    mcp,
-    actions,
-    workspaces,
-    store,
-    token,
-    base="",
-    prefix: str = "",
-    ttl: int = links.DEFAULT_TTL,
-) -> set[str]:
-    """Register the file resources and ``keep_file``.
+@dataclass(frozen=True)
+class FileSources:
+    """Every file listing and file read, for every surface that serves one.
 
-    Returns no tool names: ``keep_file`` is a capability with no resource behind
-    it, so it is visible to every client, and `show` draws the listings.
+    Built once by the server with what a listing needs: the store, the token
+    that signs a link, and where the server is reachable. ``caller`` is asked
+    for its name only after the checks that do not need it, so Files off or a
+    URI that is not a file is said before "name your workspace". ``named`` is
+    a session named by its address (``session://<name>/downloads``).
     """
 
-    @mcp.resource(
-        ROOT_URI,
-        name="Workspace Files",
-        description=DESCRIPTION,
-        mime_type="application/json",
-    )
-    def files_resource() -> dict:
-        return root(
-            actions, workspaces, store, token, clients.caller().name,
-            base=base, mount=prefix, ttl=ttl,
-        )
+    actions: Any
+    workspaces: Any
+    store: Any
+    token: str | None
+    base: str = ""
+    mount: str = ""
+    ttl: int = links.DEFAULT_TTL
 
-    def _session(caller, which: str, named: str | None = None) -> str | None:
+    def session(self, caller, which: str, named: str | None = None) -> str | None:
         """The key of the session whose downloads ``caller`` reads, made by no
-        read (`Workspaces.reading`); None for the other
-        sections, which are the workspace's."""
+        read (`Workspaces.reading`); None for the other sections, which are the
+        workspace's. ``named`` is the session a call names by argument."""
         if which != DOWNLOADS and not named:
             return None
-        return workspaces.reading(caller, named)
+        return self.workspaces.reading(caller, named)
 
-    def _listed(which: str) -> dict:
-        caller = clients.caller()
-        return folder(
-            actions, workspaces, store, token, caller.name, which,
-            base=base, mount=prefix, ttl=ttl, session=_session(caller, which),
-        )
-
-    def _folder_resource(which: str):
-        def read() -> dict:
-            return _listed(which)
-
-        return read
-
-    @mcp.resource(
-        "session://{name}/downloads",
-        name="Session Downloads",
-        description=(
-            "The downloads of one session's browser, by name, as "
-            f"{FOLDER_URI[DOWNLOADS]} lists yours. A name with no session is "
-            "not found."
-        ),
-        mime_type="application/json",
-    )
-    def session_downloads_resource(name: str) -> dict:
-        caller, key = _named(name)
-        return folder(
-            actions, workspaces, store, token, caller.name, DOWNLOADS,
-            base=base, mount=prefix, ttl=ttl, session=key, at=downloads_of(name),
-        )
-
-    def _named(name: str):
+    def named(self, caller, name: str):
         """``(caller, key)`` for the session ``name`` of the caller's
         workspace, read as `session://{name}` reads it: a valid name with no
         session behind it is not found."""
-        caller = replace(clients.caller(), pin=name)
+        caller = replace(caller, pin=name)
         try:
-            return caller, workspaces.reading(caller)
+            return caller, self.workspaces.reading(caller)
         except NoSession:
             raise NotFound(
                 f"no such session in workspace {caller.name!r}: "
                 "workspace://current lists them"
             ) from None
 
-    @mcp.resource(
-        "session://{name}/downloads/{file}",
-        name="Session Download",
-        description=(
-            "One download of one session's browser, by name, as bytes: as "
-            f"{ITEM_URI[DOWNLOADS]} reads yours. A name with no session is not "
-            "found."
-        ),
-        mime_type="application/octet-stream",
-    )
-    def session_download_resource(name: str, file: str) -> ResourceResult:
-        caller, key = _named(name)
-        leaf, data = read_file(
-            actions, workspaces, store, uri_of(DOWNLOADS, file), caller.name,
-            session=key,
-        )
-        return ResourceResult([ResourceContent(data, mime_type=content_type(leaf))])
+    def _folder(
+        self, caller, which: str, named: str | None = None, scrubbed: bool = False
+    ) -> dict:
+        """One section's own listing (`folder`), read where it is addressed.
+        ``scrubbed`` checks it for secrets as a read of its folder is
+        (`scrubbed.owner`): a download's with its session's, the rest with the
+        workspace's."""
+        if named:
+            caller, key = self.named(caller, named)
+            at = downloads_of(named)
+        else:
+            key, at = self.session(caller, which), ""
 
-    for which in (SCREENSHOTS, RECORDINGS, DOWNLOADS):
-        mcp.resource(
-            FOLDER_URI[which],
-            name=FOLDER_NAME[which],
-            description=FOLDER_DESCRIPTION[which],
-            mime_type="application/json",
-        )(_folder_resource(which))
+        def listed() -> dict:
+            return folder(
+                self.actions, self.workspaces, self.store, self.token, caller.name,
+                which, base=self.base, mount=self.mount, ttl=self.ttl, session=key,
+                at=at,
+            )
 
-    def _entry(which: str, name: str) -> dict | None:
-        """One stored file's entry, described and signed, or None."""
-        listing = _listed(which)
-        return next((f for f in listing["files"] if f["name"] == unquote(name)), None)
+        if not scrubbed:
+            return listed()
+        return self.workspaces.scrubbed(key or caller.name, listed)
 
-    def _item_resource(which: str):
-        def read(name: str) -> ResourceResult:
-            # The caller is named last: with Files off, or a URI that is not
-            # one, naming the workspace would not fix the call.
-            folder_of, leaf = parse_uri(uri_of(which, name))
-            if folder_of != DOWNLOADS and store is None:
-                raise ValueError(OFF)
-            if folder_of == FILES and content_type(leaf).startswith("video/"):
-                # A kept recording answers its entry, as a recording does.
-                entry = _entry(FILES, name)
-                if entry is None:
-                    raise ValueError(
-                        f"no file at {uri_of(which, name)}. {ROOT_URI} lists what "
-                        "there is"
+    def listing(self, caller, which: str, named: str | None = None) -> dict:
+        """``workspace://files`` (`root`, with its two folders) or one
+        section's listing (`folder`), as JSON."""
+        if which == FILES and not named:
+            return root(
+                self.actions, self.workspaces, self.store, self.token,
+                caller.name, base=self.base, mount=self.mount, ttl=self.ttl,
+            )
+        return self._folder(caller, which, named)
+
+    def entries(self, caller, which: str, named: str | None = None) -> list[Entry]:
+        """One row per file in a section, for its library folder: its type,
+        size and link said and carried in ``_meta``. A file named as kubed-mcp
+        names its own (``_index.md``) is left out; its link stays in the
+        admin page. A section that cannot be listed is `resources.NotFound`
+        with the reason: Files off, or no session behind the downloads.
+
+        Scrubbed here, at the source: a site names a download, and the rows
+        reach a directory read and a completion too, which are not reads."""
+        if which != DOWNLOADS and self.store is None:
+            raise LibraryNotFound(OFF)
+        try:
+            listed = self._folder(caller, which, named, scrubbed=True)
+        except (ValueError, NotFound, Held) as exc:  # no session, or unnamed
+            raise LibraryNotFound(str(exc)) from None
+        rows = []
+        for described in listed["files"]:
+            kind, size, link = (
+                described["content_type"], described["size"], described["url"]
+            )
+            try:
+                rows.append(
+                    Entry(
+                        described["uri"].split("://", 1)[1],
+                        name=described["name"],
+                        description=f"{kind}, {size} bytes. Link: {link}",
+                        mime_type=kind,
+                        meta={
+                            f"{META}/content_type": kind,
+                            f"{META}/size": size,
+                            f"{META}/link": link,
+                        },
                     )
-                return ResourceResult(
-                    [ResourceContent(json.dumps(entry), mime_type="application/json")]
                 )
-            caller = clients.caller()
+            except ValueError:
+                # Not by name: a site names a download, and may put a secret in it.
+                log.debug("a file in %s is named as kubed-mcp names its own", which)
+        return rows
+
+    def entry(self, caller, which: str, name: str) -> dict | None:
+        """One stored file's entry, described and signed, or None."""
+        listed = self.listing(caller, which)
+        return next((f for f in listed["files"] if f["name"] == unquote(name)), None)
+
+    def read(
+        self, caller, which: str, name: str, named: str | None = None
+    ) -> ResourceContent | dict:
+        """One file: its bytes with its own type, or, for a recording or a
+        kept video, its entry, whose url plays it."""
+        if which == RECORDINGS:
+            if self.store is None:
+                raise ValueError(OFF)
+            entry = self.entry(caller, RECORDINGS, name)
+            if entry is None:
+                raise ValueError(
+                    f"no recording called {name!r}. "
+                    f"{FOLDER_INDEX[RECORDINGS]} lists them"
+                )
+            return entry
+        if named:
+            caller, key = self.named(caller, named)
             leaf, data = read_file(
-                actions, workspaces, store, uri_of(which, name), caller.name,
-                session=_session(caller, folder_of),
+                self.actions, self.workspaces, self.store, uri_of(DOWNLOADS, name),
+                caller.name, session=key,
             )
-            return ResourceResult([ResourceContent(data, mime_type=content_type(leaf))])
-
-        return read
-
-    item_name = {
-        FILES: "Workspace File", SCREENSHOTS: "Screenshot", DOWNLOADS: "Download",
-    }
-    item_uri = {FILES: FILE_URI, **ITEM_URI}
-    for which in (FILES, SCREENSHOTS, DOWNLOADS):
-        mcp.resource(
-            item_uri[which],
-            name=item_name[which],
-            description=ITEM_DESCRIPTION[which],
-            mime_type="application/octet-stream",
-        )(_item_resource(which))
-
-    @mcp.resource(
-        ITEM_URI[RECORDINGS],
-        name="Recording",
-        description=(
-            f"One recording from {FOLDER_URI[RECORDINGS]}, described: its url plays "
-            "it. Not the video's bytes — a model cannot watch one, and a resource "
-            "would carry it as base64."
-        ),
-        mime_type="application/json",
-    )
-    def recording_resource(name: str) -> dict:
-        if store is None:
+            return ResourceContent(data, mime_type=content_type(leaf))
+        # The caller is named last: with Files off, or a URI that is not one,
+        # naming the workspace would not fix the call.
+        folder_of, leaf = parse_uri(uri_of(which, name))
+        if folder_of != DOWNLOADS and self.store is None:
             raise ValueError(OFF)
-        entry = _entry(RECORDINGS, name)
-        if entry is None:
-            raise ValueError(
-                f"no recording called {name!r}. {FOLDER_URI[RECORDINGS]} lists them"
-            )
-        return entry
+        if folder_of == FILES and content_type(leaf).startswith("video/"):
+            # A kept recording answers its entry, as a recording does.
+            entry = self.entry(caller, FILES, name)
+            if entry is None:
+                raise ValueError(
+                    f"no file at {uri_of(which, name)}. "
+                    f"{ROOT_INDEX} lists what there is"
+                )
+            return ResourceContent(json.dumps(entry), mime_type="application/json")
+        leaf, data = read_file(
+            self.actions, self.workspaces, self.store, uri_of(which, name),
+            caller.name, session=self.session(caller, folder_of),
+        )
+        return ResourceContent(data, mime_type=content_type(leaf))
+
+
+def register(mcp, sources: FileSources) -> set[str]:
+    """Register ``keep_file`` and the routes. Files and its folders are
+    `workspace://`, and the downloads `session://`: libraries (`mcp.libraries`).
+
+    Returns no tool names: ``keep_file`` is a capability with no resource behind
+    it, so it is visible to every client, and `show` draws the listings.
+    """
+    actions, workspaces, store = sources.actions, sources.workspaces, sources.store
 
     @mcp.tool(
         name=KEEP_TOOL,
         description=(
             "Keep one file in Files, where it stays until a person deletes it.\n\n"
-            "uri is as workspace://files, its folders, session://downloads and "
-            "session://<name>/downloads list it. A screenshot "
+            f"uri is as an index lists it: {ROOT_INDEX}, its folders' own, "
+            f"{FOLDER_INDEX[DOWNLOADS]} or session://<name>/downloads/{INDEX}. "
+            "A screenshot "
             "or a recording moves out of its folder and lands beside a "
             "same-named file as name (1); a download is copied, since the "
             "browser keeps its own until it ends, and REPLACES a same-named "
             "file in Files. The result is the file's new uri. "
             "upload_file(file=uri) puts any file back into a page.\n\n"
-            "A session://downloads uri is your session's download, or the one "
-            "session names; a session://<name>/downloads uri already names its "
-            "session. Every session has a browser, and so downloads, of its own."
+            "A session://downloads/<name> uri is your session's download, or the "
+            "one session names; a session://<name>/downloads/<file> uri already "
+            "names its session. Every session has a browser, and so downloads, of "
+            "its own."
         ),
         annotations=hints("Keep a file in Files", destructive=True, idempotent=False),
     )
     @timing.timed(workspaces, KEEP_TOOL)
     def keep_file(uri: str, session: Session = None) -> dict:
-        # The caller is named last, for the reason `_item_resource` gives.
+        # The caller is named last, for the reason `FileSources.read` gives.
         if store is None:
             raise ValueError(OFF)
+        # Copied from text written behind a gateway, it may carry the prefix.
+        uri = plain_uri(uri)
         folder_of, _ = parse_uri(uri)
         named = named_in(uri)
         if named and session and sessions.valid_session_name(session) != named:
@@ -901,7 +950,11 @@ def register(
         caller = clients.caller()
         name = caller.name
         # A named one is read as `session://{name}/downloads` reads it.
-        key = _named(named)[1] if named else _session(caller, folder_of, session)
+        key = (
+            sources.named(caller, named)[1]
+            if named
+            else sources.session(caller, folder_of, session)
+        )
         at = (
             kept_from(workspaces, caller, key, named or session)
             if folder_of == DOWNLOADS
@@ -914,7 +967,10 @@ def register(
             lambda: keep(actions, workspaces, store, uri, name, session=key, at=at),
         )
 
-    _routes(mcp, actions, workspaces, store, token, base, prefix, ttl, _session)
+    _routes(
+        mcp, actions, workspaces, store, sources.token, sources.base, sources.mount,
+        sources.ttl, sources.session,
+    )
     return set()
 
 
