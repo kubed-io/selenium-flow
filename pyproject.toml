@@ -29,10 +29,8 @@ maintainers = [{ name = "kubed-io" }]
 dependencies = [
   # The platform this server shares with mcp-kb (kubed.mcp, a namespace package
   # beside kubed.selenium_flow). Every FastMCP name comes through its facade, and
-  # it owns the FastMCP pin (>=4.2.7,<5). Pinned to quick-mcp main d2f5cd2,
-  # with Epic 11 (resource libraries), until that release; the three pins then read
-  # >=X.Y.0,<X.(Y+1) (#280).
-  "kubed-mcp[tasks] @ git+https://github.com/kubed-io/quick-mcp@252729946c6c5b2dd943455f9feb38d19046d142",
+  # it owns the FastMCP pin (>=4.2.7,<5). 0.12 brings Epic 11, resource libraries (#280).
+  "kubed-mcp[tasks]>=0.12.0,<0.13",
   "selenium>=4.48.0,<5",
   "requests>=2.32.0",
   "pyyaml>=6.0",
@@ -72,14 +70,14 @@ dependencies = [
 # Kept for `pip install kubed-selenium-flow[redis]`: kubed-mcp's store extra, which `[tasks]`
 # already pulls in.
 redis = [
-  "kubed-mcp[store] @ git+https://github.com/kubed-io/quick-mcp@252729946c6c5b2dd943455f9feb38d19046d142",
+  "kubed-mcp[store]>=0.12.0,<0.13",
 ]
 # Profiles, traces and metrics (kubed-mcp's telemetry). The image installs it so
 # turning one on is a config change, not a rebuild; a plain install leaves it out,
 # and a signal switched on without it logs a warning and the server still serves.
 # Its range is the kubed-mcp dependency's (test_packaging holds them equal).
 telemetry = [
-  "kubed-mcp[telemetry] @ git+https://github.com/kubed-io/quick-mcp@252729946c6c5b2dd943455f9feb38d19046d142",
+  "kubed-mcp[telemetry]>=0.12.0,<0.13",
 ]
 build = [
   "setuptools_scm",
