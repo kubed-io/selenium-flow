@@ -244,6 +244,6 @@ take that long, give it a `timeout`; if not, the step before is where it stuck.
 `save_flow` and `delete_flow` refuse it. Only an admin moves a flow into
 `global` (the `using-the-admin-ui` skill, row "a flow moved into or out of the
 shared library"). Saving a name you read from `global` writes a copy into your own
-library. Where a name is in both, yours wins, and `flow://flows` marks each entry
-`shared: true` or `false`. A flow name is 1 to 64 letters, digits, `.`, `-` and
+library. Where a name is in both, yours wins, and `flow://flows/_index.md` ends a
+shared flow's line with `Shared.` A flow name is 1 to 64 letters, digits, `.`, `-` and
 `_`, starting with a letter or digit.

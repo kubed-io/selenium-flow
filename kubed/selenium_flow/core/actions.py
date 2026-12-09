@@ -1431,8 +1431,9 @@ class Actions:
         if not sources:
             raise ValueError(
                 "the file is required: pass text for a text file, content for "
-                "base64 bytes, or file for any file this workspace has, by its "
-                "workspace://files or session://downloads uri"
+                "base64 bytes, or file for any file this workspace has, by the "
+                "uri workspace://files/_index.md or session://downloads/_index.md "
+                "lists"
             )
         if len(sources) > 1:
             raise ValueError(

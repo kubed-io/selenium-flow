@@ -81,6 +81,12 @@ FOLDER_URI = {
     DOWNLOADS: "session://downloads",
 }
 ITEM_URI = {k: v + "/{name}" for k, v in FOLDER_URI.items()}
+# What text names a folder by: a bare folder is a miss that names its index
+# (Decided 11). A structured `uri` keeps the folder's own address.
+INDEX = "_index.md"
+ROOT_INDEX = f"{ROOT_URI}/{INDEX}"
+FOLDER_INDEX = {k: f"{v}/{INDEX}" for k, v in FOLDER_URI.items()}
+NAMED_INDEX = f"session://{{name}}/downloads/{INDEX}"
 KEEP_TOOL = "keep_file"
 
 LIST_URI = ROOT_URI
@@ -90,9 +96,9 @@ Session = Annotated[
     str | None,
     Field(
         description=(
-            "Which session's downloads a session://downloads uri is read from, by "
-            "name. Leave it out for your own, named after you. A "
-            "session://<name>/downloads uri already names its session."
+            "Which session's downloads a session://downloads/<name> uri is read "
+            "from, by name. Leave it out for your own, named after you. A "
+            "session://<name>/downloads/<file> uri already names its session."
         )
     ),
 ]
@@ -149,9 +155,10 @@ NO_DOWNLOADS = (
 
 DESCRIPTION = (
     "The files in Files: prints, and anything kept with keep_file. Also names "
-    "two folders — workspace://files/screenshots and workspace://files/recordings "
-    "— each with its own listing. Your session's downloads are "
-    "session://downloads, a named session's session://{name}/downloads.\n\n"
+    "two folders, each with its own listing: "
+    f"{FOLDER_INDEX[SCREENSHOTS]} and {FOLDER_INDEX[RECORDINGS]}. "
+    f"{FOLDER_INDEX[DOWNLOADS]} lists your session's downloads, and "
+    f"{NAMED_INDEX} a named session's.\n\n"
     "Every entry carries its own uri, to keep with keep_file(uri), and a URL "
     "that opens in a browser for a while, so an image can be shown to someone "
     "rather than described to them."
@@ -487,7 +494,9 @@ def keep(
     if folder_of == FILES:
         entry = next((e for e in store.files(workspace) if e["name"] == leaf), None)
         if entry is None:
-            raise ValueError(f"no file called {leaf!r} in Files. {ROOT_URI} lists them")
+            raise ValueError(
+                f"no file called {leaf!r} in Files. {ROOT_INDEX} lists them"
+            )
         landed = entry
         log.info("keep %s: already in Files", uri)
     elif folder_of == SCREENSHOTS:
@@ -496,7 +505,7 @@ def keep(
         except FileNotFoundError:
             raise ValueError(
                 f"no screenshot called {leaf!r}: it may be kept already or cleared. "
-                f"{FOLDER_URI[SCREENSHOTS]} lists what there is"
+                f"{FOLDER_INDEX[SCREENSHOTS]} lists what there is"
             ) from None
         landed = _claim(store, workspace, leaf, data, FILES)
         try:
@@ -526,7 +535,7 @@ def keep(
                 )
             raise ValueError(
                 f"no screenshot called {leaf!r}: it may be kept already or cleared. "
-                f"{FOLDER_URI[SCREENSHOTS]} lists what there is"
+                f"{FOLDER_INDEX[SCREENSHOTS]} lists what there is"
             )
         log.info("kept %s as %s/%s", uri, workspace, landed["name"])
     elif folder_of == RECORDINGS:
@@ -543,7 +552,7 @@ def keep(
         except FileNotFoundError:
             raise ValueError(
                 f"no recording called {leaf!r}: it may be kept already or cleared. "
-                f"{FOLDER_URI[RECORDINGS]} lists what there is"
+                f"{FOLDER_INDEX[RECORDINGS]} lists what there is"
             ) from None
         log.info("kept %s as %s/%s", uri, workspace, landed["name"])
     else:
@@ -648,7 +657,9 @@ def read_file(
     try:
         return leaf, store.read_file(workspace, leaf, folder_of)
     except FileNotFoundError:
-        raise ValueError(f"no file at {uri}. {ROOT_URI} lists what there is") from None
+        raise ValueError(
+            f"no file at {uri}. {ROOT_INDEX} lists what there is"
+        ) from None
 
 
 def clear_screenshots(store, workspace: str) -> dict:
@@ -683,27 +694,27 @@ FOLDER_NAME = {
 FOLDER_DESCRIPTION = {
     SCREENSHOTS: (
         "This workspace's saved screenshots, not yet kept. "
-        f"{KEEP_TOOL}(uri) moves one into {ROOT_URI}, where it stays until a "
+        f"{KEEP_TOOL}(uri) moves one into Files, where it stays until a "
         "person deletes it. Prints land in Files directly, not here."
     ),
     RECORDINGS: (
         "This workspace's recordings: one video per browser opened with "
         "open_session(record=true), filed shortly after that browser ends. "
-        f"{KEEP_TOOL}(uri) moves one into {ROOT_URI}. Each entry's url plays it; "
+        f"{KEEP_TOOL}(uri) moves one into Files. Each entry's url plays it; "
         "reading one by its uri answers that entry, not the video."
     ),
     DOWNLOADS: (
-        "Your own session's downloads; session://{name}/downloads lists "
-        "another's. They belong to the browser and "
+        f"Your own session's downloads; {NAMED_INDEX} lists another's. They "
+        "belong to the browser and "
         f"disappear when it ends or the Grid reaps it; {KEEP_TOOL}(uri) copies "
-        f"one into {ROOT_URI} before that happens. With no session open, "
+        "one into Files before that happens. With no session open, "
         "reading it says so."
     ),
 }
 
 NAMED_FOLDER_DESCRIPTION = (
     "The downloads of one session's browser, by name, as "
-    f"{FOLDER_URI[DOWNLOADS]} lists yours. A name with no session is not found."
+    f"{FOLDER_INDEX[DOWNLOADS]} lists yours. A name with no session is not found."
 )
 
 NAMED_ITEM_DESCRIPTION = (
@@ -714,23 +725,23 @@ NAMED_ITEM_DESCRIPTION = (
 ITEM_DESCRIPTION = {
     FILES: (
         "One file from Files, as bytes, carrying its own media type. The name "
-        f"comes from the {ROOT_URI} listing. A video (a kept recording) answers "
+        f"comes from {ROOT_INDEX}. A video (a kept recording) answers "
         "its entry instead, as JSON: its url plays it."
     ),
     SCREENSHOTS: (
-        f"One screenshot, as bytes, from {FOLDER_URI[SCREENSHOTS]}. It answers "
-        "after the browser that took it has gone, because a screenshot is "
+        f"One screenshot, as bytes, as {FOLDER_INDEX[SCREENSHOTS]} lists it. It "
+        "answers after the browser that took it has gone, because a screenshot is "
         "already ours (§F1.10)."
     ),
     DOWNLOADS: (
-        f"One download, as bytes, from {FOLDER_URI[DOWNLOADS]} — read from the "
-        f"browser itself, so this answers only while it is open. {KEEP_TOOL}(uri) "
-        "copies it somewhere that outlives the browser."
+        f"One download, as bytes, as {FOLDER_INDEX[DOWNLOADS]} lists it — read "
+        "from the browser itself, so this answers only while it is open. "
+        f"{KEEP_TOOL}(uri) copies it somewhere that outlives the browser."
     ),
     RECORDINGS: (
-        f"One recording from {FOLDER_URI[RECORDINGS]}, described: its url plays "
-        "it. Not the video's bytes — a model cannot watch one, and a resource "
-        "would carry it as base64."
+        f"One recording, as {FOLDER_INDEX[RECORDINGS]} lists it, described: its "
+        "url plays it. Not the video's bytes — a model cannot watch one, and a "
+        "resource would carry it as base64."
     ),
 }
 
@@ -850,7 +861,8 @@ class FileSources:
             entry = self.entry(caller, RECORDINGS, name)
             if entry is None:
                 raise ValueError(
-                    f"no recording called {name!r}. {FOLDER_URI[RECORDINGS]} lists them"
+                    f"no recording called {name!r}. "
+                    f"{FOLDER_INDEX[RECORDINGS]} lists them"
                 )
             return entry
         if named:
@@ -870,7 +882,8 @@ class FileSources:
             entry = self.entry(caller, FILES, name)
             if entry is None:
                 raise ValueError(
-                    f"no file at {uri_of(which, name)}. {ROOT_URI} lists what there is"
+                    f"no file at {uri_of(which, name)}. "
+                    f"{ROOT_INDEX} lists what there is"
                 )
             return ResourceContent(json.dumps(entry), mime_type="application/json")
         leaf, data = read_file(
@@ -893,16 +906,18 @@ def register(mcp, sources: FileSources) -> set[str]:
         name=KEEP_TOOL,
         description=(
             "Keep one file in Files, where it stays until a person deletes it.\n\n"
-            "uri is as workspace://files, its folders, session://downloads and "
-            "session://<name>/downloads list it. A screenshot "
+            f"uri is as an index lists it: {ROOT_INDEX}, its folders' own, "
+            f"{FOLDER_INDEX[DOWNLOADS]} or session://<name>/downloads/{INDEX}. "
+            "A screenshot "
             "or a recording moves out of its folder and lands beside a "
             "same-named file as name (1); a download is copied, since the "
             "browser keeps its own until it ends, and REPLACES a same-named "
             "file in Files. The result is the file's new uri. "
             "upload_file(file=uri) puts any file back into a page.\n\n"
-            "A session://downloads uri is your session's download, or the one "
-            "session names; a session://<name>/downloads uri already names its "
-            "session. Every session has a browser, and so downloads, of its own."
+            "A session://downloads/<name> uri is your session's download, or the "
+            "one session names; a session://<name>/downloads/<file> uri already "
+            "names its session. Every session has a browser, and so downloads, of "
+            "its own."
         ),
         annotations=hints("Keep a file in Files", destructive=True, idempotent=False),
     )

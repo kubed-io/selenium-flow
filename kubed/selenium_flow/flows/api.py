@@ -107,7 +107,7 @@ LIST_DESCRIPTION = (
     "library is also listed, and a flow of your own with the same name wins."
 )
 FLOW_DESCRIPTION = (
-    f"One saved flow, with its steps. The name comes from the {LIST_URI} listing."
+    f"One saved flow, with its steps. The name comes from {LIST_URI}/_index.md."
 )
 SCHEMA_DESCRIPTION = (
     "The shape of a flow document: every tool that may be a step and the "
@@ -431,7 +431,8 @@ def register(
             "you already hold. Call open_session first, and open Firefox to run "
             "the same flow there. session runs it in one of your workspace's "
             "sessions: every step runs there, and a step names no session.\n\n"
-            "params supplies what the flow declares; flow://flows lists them. "
+            "params supplies what the flow declares; flow://flows/_index.md lists "
+            "them. "
             "The result has a line per step and the final page, and "
             "verbose=true adds every step's full result. It stops at the first "
             "failing step unless that step says onError: continue, and says "

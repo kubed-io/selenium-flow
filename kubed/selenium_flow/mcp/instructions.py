@@ -85,7 +85,7 @@ before your first call.
 # For a client whose model cannot read resources: it is told how to read a URI.
 READING_POINTER = """
 Everything this server has to read is a URI — workspace://current, \
-session://downloads, flow://flows, secret://secrets and the like, wherever a \
+flow://flows/_index.md, secret://secrets and the like, wherever a \
 hint or an error names one. Read one with read_resource(uri); list_resources \
 shows where to start.
 """

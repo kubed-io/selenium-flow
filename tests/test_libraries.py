@@ -652,3 +652,204 @@ async def test_a_hint_carries_the_prefix_in_text_only(sessioned):
     text = "".join(block.text for block in landed.content)
     assert "sf+flow://flows/probe" in text
     assert landed.structured_content["flows_here"][0]["uri"] == "flow://flows/probe"
+
+
+# ---- every address the server writes reads back --------------------------------
+
+# An address in text: up to the first character no address of ours holds.
+ADDRESS = re.compile(r"(?:sf\+)?(?:workspace|session|flow|secret)://[^\s`'\"()\[\],;|]*")
+# A placeholder a text writes for a path segment: `{name}` or `<name>`.
+PLACEHOLDER = re.compile(r"[{<][a-z_]+[>}]")
+# Template variables an example in the text names by its own value (`report.csv`,
+# `research-bot-agent`): read with the fixture's. Others keep a literal value.
+IDENTITIES = {"name", "file", "site", "id"}
+
+
+@pytest.fixture
+def secret_and_data_server(tmp_path):
+    """`data_server` with a secret too, so `secret://secrets` reads."""
+    from kubed.selenium_flow.server import SeleniumMCP
+
+    from .conftest import TOKEN
+    from .fakes import untabbed
+
+    demo = tmp_path / "secrets" / "demo"
+    demo.mkdir(parents=True)
+    (demo / "username").write_text("user-7f3a")
+    return untabbed(SeleniumMCP({
+        "grid": {"url": "http://grid.invalid:4444"},
+        "auth": {"token": TOKEN},
+        "data": {"dir": str(tmp_path / "data")},
+        "secrets": {"dirs": str(tmp_path / "secrets")},
+    }))
+
+
+@pytest.fixture
+def everything(sessioned):
+    """`sessioned` on a server with secrets, with a flow, a kept file, a
+    screenshot, a recording, and the token's own session captured with a saved
+    site, so every template has something to read."""
+    from kubed.selenium_flow.workspace import sessions
+
+    from .capture_events import done, nav_started, req
+    from .fakes import TOKEN_SESSION
+    from .test_session_pointers import JAR
+
+    sessioned.flows.save(NAMED, "probe", PROBE)
+    sessioned.flows.write_file(NAMED, "a.txt", b"abc")
+    sessioned.flows.create_file(NAMED, "s.png", b"\x89PNG", "screenshots")
+    sessioned.flows.create_file(NAMED, "r.mp4", b"\x00", "recordings")
+    own = sessions.key_of(NAMED, TOKEN_SESSION)
+    sessioned.workspaces.store.update(own, lambda r: r.with_site_data(JAR))
+    capture = sessioned.capture
+    capture.attached(own, "g-default", "chrome", "top-1", again=False)
+    for method, params in (
+        nav_started("https://b.example.test/"),
+        req("r1", "https://b.example.test/api", initiator="fetch"),
+        done("r1", 500),
+    ):
+        capture.ingest(own, "g-default", method, params)
+    return sessioned
+
+
+def _literals(template: str) -> int:
+    return len(re.sub(r"\{[^}]+\}", "", template))
+
+
+def _filled(plain: str, forms: list[str], values: dict) -> str | None:
+    """``plain`` with each variable segment the value the fixture has for it,
+    by the first form (fixed, then most literal) it matches; None if none."""
+    segments = plain.split("/")
+    for form in forms:
+        parts = form.split("/")
+        if len(parts) != len(segments):
+            continue
+        out = []
+        for part, segment in zip(parts, segments, strict=True):
+            variable = re.fullmatch(r"\{([a-z_]+)\}", part)
+            if variable is None:
+                if part != segment:
+                    break
+                out.append(segment)
+                continue
+            name = variable[1]
+            if name in IDENTITIES or PLACEHOLDER.fullmatch(segment):
+                out.append(values.get((form, name), values.get(name, segment)))
+            else:
+                out.append(segment)
+        else:
+            return "/".join(out)
+    return None
+
+
+class TestEveryAddress:
+    """On a server with secrets: `sessioned` builds on this `data_server`."""
+
+    @pytest.fixture
+    def data_server(self, secret_and_data_server):
+        return secret_and_data_server
+
+    async def test_every_address_the_server_writes_reads_back_behind_a_prefix(
+        self, everything
+    ):
+        await _every_address_reads_back(everything)
+
+
+async def _every_address_reads_back(everything):
+    """PLG-74, SURF-18, Decided 11: every address the server writes behind a
+    gateway carries the prefix, reads, names no bare folder and holds no query.
+    A folder is named by its `_index.md`."""
+    from pathlib import Path
+
+    from .fakes import request
+
+    written: list[tuple[str, str]] = []  # (where, address)
+    described: list[tuple[str, str]] = []  # in a listing's own text
+
+    def found(where: str, text: str | None, into=written) -> None:
+        for address in ADDRESS.findall(text or ""):
+            into.append((where, address.rstrip(".:")))
+
+    async with over_http(everything, PREFIX, {"workspace": NAMED}) as c:
+        resources = await c.list_resources()
+        templates = await c.list_resource_templates()
+        mine = [r for r in resources if not str(r.uri).startswith(("skill:", "ui:"))]
+        folders = {str(r.uri) for r in mine if r.mime_type == "inode/directory"} | {
+            t.uri_template for t in templates if t.mime_type == "inode/directory"
+        }
+        forms = [str(r.uri) for r in mine] + sorted(
+            (t.uri_template for t in templates), key=_literals, reverse=True
+        )
+        own = json.loads(await text_of(c, "sf+workspace://network"))
+        tester = json.loads(await text_of(c, "sf+session://tester/network"))
+        values = {
+            "name": "tester",
+            "level": "error",
+            "filter": "failed",
+            "pages": "2",
+            "part": "url",
+            "site": "b.example.test",
+            ("flow://flows/{name}", "name"): "probe",
+            ("workspace://files/{name}", "name"): "a.txt",
+            ("workspace://files/screenshots/{name}", "name"): "s.png",
+            ("workspace://files/recordings/{name}", "name"): "r.mp4",
+            ("session://downloads/{name}", "name"): "g-default.pdf",
+            ("session://{name}/downloads/{file}", "file"): "g-tester.pdf",
+            ("workspace://network/{id}", "id"): own["requests"][0]["id"],
+            ("session://{name}/network/{id}", "id"): tester["requests"][0]["id"],
+        }
+
+        result = c.initialize_result or c.session.discover_result
+        found("instructions", result.instructions)
+        for tool in await c.list_tools():
+            found(f"tool {tool.name}", tool.description)
+        for row in mine:
+            # A gateway relays a listing's rows prefixed; their text is not written.
+            index = "/_index.md" if str(row.uri) in folders else ""
+            written.append((f"listed {row.uri}", f"sf+{row.uri}{index}"))
+            found(f"listed {row.uri}", row.description, described)
+        for row in templates:
+            found(f"listed {row.uri_template}", row.description, described)
+        skills = Path(__file__).parent.parent / "plugin" / "skills"
+        for path in sorted(skills.rglob("*.md")):
+            name = path.relative_to(skills).as_posix()
+            found(f"skill {name}", await text_of(c, f"skill://sf/selenium-flow/{name}"))
+        for folder in sorted(folders):
+            plain = _filled(folder, forms, values)
+            for line in (await text_of(c, f"sf+{plain}/_index.md")).splitlines():
+                row, _, said = line.partition(": ")
+                # A row of a folder in a folder is its own address (SKL-18).
+                written.append((f"index {plain}", row + ("/_index.md" if row[3:] in folders else "")))
+                found(f"index {plain}", said)
+        for name, args in (
+            ("build_flow", {"task": "t", "url": "https://example.com/", "name": "probe"}),
+            ("repair_flow", {"flow": "probe", "step": "1", "symptom": "s"}),
+        ):
+            prompt = await c.get_prompt(name, args)
+            found(f"prompt {name}", "\n".join(m.content.text for m in prompt.messages))
+        agent = await request(c, "agents/get", name="explorer")
+        found("agent explorer", agent["instructions"])
+
+        wrong: list[str] = []
+        for (where, address), strict in [(w, True) for w in written] + [
+            (d, False) for d in described
+        ]:
+            if strict and not address.startswith("sf+"):
+                wrong.append(f"{where}: {address} is not prefixed")
+            if "?" in address:
+                wrong.append(f"{where}: {address} holds a query")
+            plain = address.removeprefix("sf+")
+            if plain.endswith(("…", "://")):
+                continue  # a scheme, or every address under one
+            filled = _filled(plain, forms, values) if plain not in folders else plain
+            if filled is None:
+                wrong.append(f"{where}: {address} matches no address the server serves")
+                continue
+            if filled in folders or _filled(plain, sorted(folders), values) == filled:
+                wrong.append(f"{where}: {address} is a bare folder")
+                continue
+            try:
+                await c.read_resource(f"sf+{filled}")
+            except MCPError as missed:
+                wrong.append(f"{where}: {address} does not read: {missed.error.message}")
+    assert not wrong, "\n".join(sorted(set(wrong)))

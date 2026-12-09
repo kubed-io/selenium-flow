@@ -6,17 +6,21 @@ resources only when its agent definition's `tools:` lists `ReadMcpResourceTool`
 and `ToolSearch`. A client that cannot read resources gets the tools
 `read_resource(uri)` and `list_resources()`.
 
+A folder is read by its index: `_index.md` is a line per entry, its address and what it
+is; `_index.json` is the same rows as JSON, each with its detail under `_meta`. The folder's
+own address is not found. A URI takes no query: narrow the console and the network by path.
+
 | URI | Is |
 |---|---|
 | `workspace://current` | your own session: page, browser, window, `live`, `in_frame`, `tabs`, and `sessions` |
 | `workspace://current/{part}` | one key of that, for instance `url` or `grid_timeout`; null when there is none |
-| `workspace://files` | Files, each file with a link, and the two folders below |
+| `workspace://files/_index.md` | Files, each file with a link, and the two folders below |
 | `workspace://files/{name}` | one file in Files |
-| `workspace://files/screenshots` | screenshots not kept yet |
+| `workspace://files/screenshots/_index.md` | screenshots not kept yet |
 | `workspace://files/screenshots/{name}` | one of those |
-| `workspace://files/recordings` | recordings not kept yet, each with a link that plays it |
+| `workspace://files/recordings/_index.md` | recordings not kept yet, each with a link that plays it |
 | `workspace://files/recordings/{name}` | one of those |
-| `session://downloads` | your own session's downloads |
+| `session://downloads/_index.md` | your own session's downloads |
 | `session://downloads/{name}` | one of those |
 | `workspace://site-data` | your own session's sites with saved site data, never a value |
 | `workspace://site-data/{site}` | one site of your own session's saved data; httpOnly values masked |
@@ -39,10 +43,10 @@ and `ToolSearch`. A client that cannot read resources gets the tools
 | `session://{name}/network/{id}` | one of that session's requests in full |
 | `session://{name}/site-data` | that session's saved site data, never a value |
 | `session://{name}/site-data/{site}` | one site of it; httpOnly values masked |
-| `session://{name}/downloads` | that session's downloads, to `keep_file` or `upload_file` |
+| `session://{name}/downloads/_index.md` | that session's downloads, to `keep_file` or `upload_file` |
 | `session://{name}/downloads/{file}` | one of those |
 | `secret://secrets` | the secrets you may type, never their values |
-| `flow://flows` | the flows you can run |
+| `flow://flows/_index.md` | the flows you can run |
 | `flow://flows/{name}` | one flow's parameters and steps |
 | `flow://schema` | what a flow and its steps may contain |
 
