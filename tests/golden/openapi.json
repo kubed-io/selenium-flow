@@ -7303,7 +7303,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view. Call POST /browser/await-control, then retry."
+            "description": "A person holds this workspace's browser in the live view. Read control from GET /browser, with ?wait=, then decide again."
           },
           "413": {
             "content": {
@@ -7494,7 +7494,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view. Call POST /browser/await-control, then retry."
+            "description": "A person holds this workspace's browser in the live view. Read control from GET /browser, with ?wait=, then decide again."
           },
           "413": {
             "content": {
@@ -7617,7 +7617,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (call POST /browser/await-control, then retry), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
           },
           "413": {
             "content": {
@@ -7863,7 +7863,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (call POST /browser/await-control, then retry), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
           },
           "413": {
             "content": {
@@ -8099,7 +8099,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (call POST /browser/await-control, then retry), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
           },
           "413": {
             "content": {
@@ -8232,7 +8232,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (call POST /browser/await-control, then retry), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
           },
           "413": {
             "content": {
@@ -8365,7 +8365,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (call POST /browser/await-control, then retry), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
           },
           "413": {
             "content": {
@@ -8514,7 +8514,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (call POST /browser/await-control, then retry), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
           },
           "413": {
             "content": {
@@ -8647,7 +8647,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (call POST /browser/await-control, then retry), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
           },
           "413": {
             "content": {
@@ -8780,7 +8780,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (call POST /browser/await-control, then retry), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
           },
           "413": {
             "content": {
@@ -8913,7 +8913,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (call POST /browser/await-control, then retry), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
           },
           "413": {
             "content": {
@@ -9046,7 +9046,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (call POST /browser/await-control, then retry), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
           },
           "413": {
             "content": {
@@ -9179,7 +9179,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (call POST /browser/await-control, then retry), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
           },
           "413": {
             "content": {
@@ -9312,7 +9312,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (call POST /browser/await-control, then retry), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
           },
           "413": {
             "content": {
@@ -9445,7 +9445,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (call POST /browser/await-control, then retry), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
           },
           "413": {
             "content": {
@@ -9578,7 +9578,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (call POST /browser/await-control, then retry), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
           },
           "413": {
             "content": {
@@ -9711,7 +9711,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (call POST /browser/await-control, then retry), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
           },
           "413": {
             "content": {
@@ -9844,7 +9844,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (call POST /browser/await-control, then retry), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
           },
           "413": {
             "content": {
@@ -10019,7 +10019,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (call POST /browser/await-control, then retry), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
           },
           "413": {
             "content": {
@@ -10152,7 +10152,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (call POST /browser/await-control, then retry), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
           },
           "413": {
             "content": {
