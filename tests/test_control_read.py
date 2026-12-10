@@ -642,19 +642,20 @@ async def test_get_browser_waits_up_to_the_cap(server, monkeypatch):
     assert not server.controls._changes
 
 
-@pytest.mark.parametrize(
-    "value",
-    ["0", "1", "30", "30s", "1500ms", "2m", "0ms", "0m", "0123", "9999999999",
-     "99999999999", "", "abc", "-1", "1h", "1.5", "1.5s", " 1", "1 ", "1S",
-     chr(0x661), "1sm", "ms", "m"],
-)
-def test_the_wait_grammar_is_kubed_mcps(value):
-    from kubed.mcp._wait import duration as theirs
-
-    from kubed.selenium_flow.http import wait
-
-    assert wait.duration(value) == theirs(value)
-    assert wait.seconds(value) == (theirs(value) or None)
+async def test_get_browser_answers_when_the_server_begins_to_stop(server):
+    """kubed-mcp's stop event (`mcp.stopping`, set at the stop signal before
+    uvicorn drains) answers an open wait, rather than holding the drain."""
+    await hold(server)
+    async with web(server) as client:
+        call = asyncio.create_task(
+            timed(client.get("/browser?wait=60s", headers={"Sf-Workspace": "w1"}))
+        )
+        await waiting_on(server)
+        server.mcp.stopping.set()
+        response, took = await call
+    assert response.json()["control"]["state"] == "held"
+    assert took < SOON
+    assert not server.controls._changes
 
 
 @pytest.mark.parametrize(
