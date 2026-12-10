@@ -14,7 +14,7 @@ from kubed.selenium_flow.mcp import apps, clients, show
 from kubed.selenium_flow.server import SeleniumMCP
 from kubed.selenium_flow.workspace.store import Session
 
-from .conftest import TOKEN
+from .conftest import TOKEN, over_http
 from .fakes import seated, visits
 
 pytestmark = pytest.mark.unit
@@ -284,6 +284,14 @@ async def test_show_is_listed_only_for_a_client_that_renders_apps(built_ui, serv
         tools = {t.name: t for t in await server.mcp.server.list_tools()}
     assert "show" in tools
     assert "session_files" not in tools
+
+
+async def test_sf_show_lists_show_to_a_client_that_cannot_render_apps(built_ui, server):
+    """kubed-mcp's Show input in this server's spelling (SURF-13)."""
+    async with over_http(server, {"Sf-Show": "show"}) as c:
+        assert "show" in {t.name for t in await c.list_tools()}
+    async with over_http(server) as c:
+        assert "show" not in {t.name for t in await c.list_tools()}
 
 
 async def test_the_app_may_call_show_itself(built_ui, server):

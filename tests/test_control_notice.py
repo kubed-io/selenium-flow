@@ -625,8 +625,8 @@ async def test_a_hand_back_with_no_tab_move_says_none(live):
 async def test_behind_a_prefix_the_refusal_and_the_notice_name_a_reading_address(
     live, monkeypatch
 ):
-    """Review Focus 1: the gateway's writer prefixes the refusal, and the
-    address it names reads."""
+    """Review Focus 1: the gateway's writer prefixes the refusal, a failed
+    call's notice and a result's, and the address it names reads."""
 
     await hold(live)
     async with over_http(
@@ -635,12 +635,18 @@ async def test_behind_a_prefix_the_refusal_and_the_notice_name_a_reading_address
         refused = await c.call_tool(
             "navigate", {"url": "https://example.test/"}, raise_on_error=False
         )
+        failed = await c.call_tool(
+            "keep_file", {"uri": "workspace://files/recordings/nope.mp4"},
+            raise_on_error=False,
+        )
         noticed = await c.call_tool("keep_file", {"uri": URI})
         [said] = texts(refused)
         address = re.search(r"Read (\S+) for the hand-back\.$", said).group(1)
         read = await c.read_resource(address.replace("?wait=60s", "?wait=0"))
     assert refused.is_error
     assert address == "sf+workspace://current/control?wait=60s"
+    assert failed.is_error
+    assert texts(failed)[-1].endswith(" UTC. Read sf+workspace://current/control.")
     assert noticed.content[-1].text.endswith(
         " UTC. Read sf+workspace://current/control."
     )

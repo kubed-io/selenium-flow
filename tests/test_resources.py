@@ -53,6 +53,7 @@ async def test_the_handshake_reports_the_default_delivery(reader, mode):
     async with over_http(reader, mode=mode) as c:
         assert await delivery_meta(c) == {
             "resources": "on", "listed": ["skills"], "via": "mcp", "prefix": None, "max": 100,
+            "show": [],
         }
 
 
@@ -221,7 +222,7 @@ async def test_via_fits_the_instructions_and_the_listings(reader, mode, via, sen
         else:
             assert prompts >= PLUGIN_PROMPTS
         assert await delivery_meta(c) == {
-            "resources": "on", "listed": [], "via": via, "prefix": None, "max": 100,
+            "resources": "on", "listed": [], "via": via, "prefix": None, "max": 100, "show": [],
         }
 
 
@@ -243,6 +244,7 @@ async def test_the_handshake_reports_the_prefix_and_off(reader):
     async with over_http(reader, {"Sf-Resources": "off", "Sf-Resource-Prefix": "sf+"}) as c:
         assert await delivery_meta(c) == {
             "resources": "off", "listed": ["skills"], "via": "mcp", "prefix": "sf+", "max": 100,
+            "show": [],
         }
 
 

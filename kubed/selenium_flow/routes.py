@@ -17,7 +17,6 @@ sessions a call acts in is the body's ``session``, as on the tool, or the pin.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import inspect
 import logging
 from dataclasses import replace
@@ -159,8 +158,9 @@ def register(
         """What this workspace is and whether it holds a browser. Opens nothing.
 
         ``?wait=`` waits, as `workspace://current/control?wait=` does, for its
-        ``control`` to change, up to `WorkspaceLibrary.wait_cap`; on the loop,
-        holding no worker thread and no turn while it waits."""
+        ``control`` to change, up to `WorkspaceLibrary.wait_cap` or until the
+        server stops; on the loop, holding no worker thread and no turn while
+        it waits."""
         wait = wait_module.seconds(wait_module.first(request.url.query))
 
         async def status(caller, _body):
@@ -171,7 +171,7 @@ def register(
                 caller, named_by="request", principal=ADMIN if token else None
             )
             if wait is not None:
-                await _control_changed(workspaces, caller, wait)
+                await _control_changed(workspaces, caller, wait, mcp.stopping)
             return await run_in_threadpool(workspaces.describe, caller)
 
         return await answer_module.answer(
@@ -215,10 +215,13 @@ def register(
         )
 
 
-async def _control_changed(workspaces: Workspaces, caller, wait: float) -> None:
+async def _control_changed(
+    workspaces: Workspaces, caller, wait: float, stopping: asyncio.Event
+) -> None:
     """Return when the caller's session's ``control`` changes, ``wait``
-    seconds pass, cut to the cap, or at once when nobody holds or asks for
-    it. A session it cannot resolve waits for nothing: `describe` says why."""
+    seconds pass, cut to the cap, the server begins to stop (``mcp.stopping``,
+    before uvicorn drains), or at once when nobody holds or asks for it. A
+    session it cannot resolve waits for nothing: `describe` says why."""
     controls = workspaces.control
     if controls is None:
         return
@@ -229,9 +232,18 @@ async def _control_changed(workspaces: Workspaces, caller, wait: float) -> None:
     pending = controls.changed(key)
     if pending is None:
         return
-    with contextlib.suppress(TimeoutError):
-        async with asyncio.timeout(min(wait, WorkspaceLibrary.wait_cap)):
-            await pending
+    waits = [asyncio.ensure_future(pending), asyncio.ensure_future(stopping.wait())]
+    try:
+        await asyncio.wait(
+            waits,
+            timeout=min(wait, WorkspaceLibrary.wait_cap),
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+    finally:
+        # The change's waiter is dropped with its task (`Controls.changed`).
+        for task in waits:
+            task.cancel()
+        await asyncio.wait(waits)
 
 
 def _bind(mcp, token, route, http_method, name, what, call, configs) -> None:

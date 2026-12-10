@@ -78,6 +78,7 @@
         "max": 100,
         "prefix": null,
         "resources": "on",
+        "show": [],
         "via": "mcp"
       }
     },

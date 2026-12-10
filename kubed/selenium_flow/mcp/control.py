@@ -14,10 +14,9 @@ names no workspace hears nothing.
   `Read <address>?wait=60s for the hand-back.` So does a flow step's
   (`refused_step`), which `run_flow` answers in its report.
 
-A refusal, and a failed call that gains a notice, answer an ``is_error``
-result rather than raising: kubed-mcp's gateway writer, outside this, writes
-a returned result's text with the request's prefix and passes a raised error
-unwritten, so the address it names would not read behind a prefix.
+A refusal, and a failed call that gains a notice, raise a ``ToolError``:
+kubed-mcp's gateway writer, outside this, writes its text with the request's
+prefix, as it does a result's, so the address it names reads behind one.
 """
 
 from __future__ import annotations
@@ -55,11 +54,6 @@ def refused_step(own: str | None):
         return f"{faults.message(refused)} {wait_for(refused, own)}"
 
     return said
-
-
-def _failed(text: str) -> ToolResult:
-    """A failed call's answer, as FastMCP would send its error."""
-    return ToolResult(content=[TextContent(type="text", text=text)], is_error=True)
 
 
 class Notices(Middleware):
@@ -110,7 +104,7 @@ class Notices(Middleware):
 
         return await anyio.to_thread.run_sync(whose)
 
-    async def _refused(self, context, exc: ToolError) -> ToolResult:
+    async def _refused(self, context, exc: ToolError) -> str:
         """The refusal, and the address that waits for its hand-back."""
         refused: Controlled = exc.__cause__
         own = None
@@ -119,7 +113,7 @@ class Notices(Middleware):
             own = await anyio.to_thread.run_sync(
                 self.own_for, caller, named, refused.key
             )
-        return _failed(f"{exc} {wait_for(refused, own)}")
+        return f"{exc} {wait_for(refused, own)}"
 
     async def _notice(self, context, *, failed: bool = False) -> dict | None:
         # Read at the call's end, so a call in flight when a person asked
@@ -176,11 +170,11 @@ class Notices(Middleware):
             result = await call_next(context)
         except ToolError as exc:
             if isinstance(exc.__cause__, Controlled):
-                return await self._refused(context, exc)
+                raise ToolError(await self._refused(context, exc)) from exc.__cause__
             notice = await self._notice(context, failed=True)
             if notice is None:
                 raise
-            return _failed(f"{exc}\n\n{notice['hint']}")
+            raise ToolError(f"{exc}\n\n{notice['hint']}") from exc.__cause__
         if not isinstance(result, ToolResult):
             return result  # not a result: nothing to say it on
         notice = await self._notice(context)
