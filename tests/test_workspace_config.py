@@ -18,6 +18,7 @@ from kubed.selenium_flow.flows.store import LocalFlowStore
 from kubed.selenium_flow.names import InvalidName
 from kubed.selenium_flow.workspace import config as config_module
 from kubed.selenium_flow.workspace.config import CONFIG_FILE, Configs
+from kubed.selenium_flow.workspace.keepers import ConfigKeeper, Keepers
 from kubed.selenium_flow.workspace.store import MemoryStore, RedisStore, Workspace
 
 from .conftest import TOKEN, log_lines
@@ -271,7 +272,7 @@ def _kept_stores(tmp_path, configs):
     fake = FakeRedis()
     redis = RedisStore(fake, prefix="p:", ttl=60)
     for store in (memory, redis):
-        store.kept = configs.kept
+        store.keepers = Keepers([ConfigKeeper(configs)])
     return memory, memory_now, redis, fake
 
 

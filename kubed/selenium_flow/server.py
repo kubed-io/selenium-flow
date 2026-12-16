@@ -71,6 +71,7 @@ from .workspace import config as workspace_config
 from .workspace import locks
 from .workspace import settings as workspace_settings
 from .workspace import store as store_module
+from .workspace.keepers import ConfigKeeper, FilesKeeper, FlowsKeeper, Keepers
 from .workspace.sessions import DEFAULT, key_of
 from .workspace.store import WORKSPACE_NAMESPACE, WorkspaceStore
 from .workspace.workspaces import Workspaces, acting
@@ -316,7 +317,17 @@ class SeleniumMCP:
         self.configs = workspace_config.Configs(
             self.flows, admin=base + self.prefix if base else ""
         )
-        self.store.kept = self.configs.kept
+        self.keepers = Keepers(
+            [
+                ConfigKeeper(self.configs),
+                *(
+                    [FlowsKeeper(self.flows), FilesKeeper(self.flows)]
+                    if self.flows is not None
+                    else []
+                ),
+            ]
+        )
+        self.store.keepers = self.keepers
         # A store that predates `retain` follows at its next write instead.
         self.configs.retained = getattr(self.store, "retain", self.configs.retained)
         if self.flows is not None:

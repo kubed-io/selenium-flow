@@ -5,12 +5,14 @@ in the list (WS-7, WS-81, WS-87, WS-88)."""
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import dataclass
 
 import pytest
 
 from kubed.selenium_flow.principal import ADMIN, Principal
 from kubed.selenium_flow.workspace import sessions
+from kubed.selenium_flow.workspace.keepers import Keep, Keepers
 from kubed.selenium_flow.workspace.store import (
     MemoryStore,
     RedisStore,
@@ -75,6 +77,16 @@ def backend(request) -> Backend:
     return Backend(RedisStore(fake, ttl=100, sub_ttl=10), clock, fake)
 
 
+def fixed(keep: Keep):
+    """A keeper that always answers ``keep``."""
+
+    def keeper(name: str) -> Keep:
+        return keep
+
+    keeper.kind = keep.kind
+    return keeper
+
+
 def _listed(b: Backend, *names: str) -> None:
     """``shop`` listing ``names``, each with a record, written at 0 s."""
     b.at(0)
@@ -99,9 +111,9 @@ def test_the_head_lives_as_the_workspace_does(backend):
 def test_a_kept_workspaces_head_never_expires_and_the_others_do(backend):
     b = backend
     asked = []
-    b.store.kept = lambda workspace: asked.append(workspace) or True
+    b.store.keepers = Keepers([lambda workspace: asked.append(workspace) or Keep("config", 1)])
     _listed(b, "a", "b")
-    assert set(asked) == {"shop"}, "kept is asked with the workspace's name"
+    assert set(asked) == {"shop"}, "keepers are asked with the workspace's name"
     if b.fake is not None:
         assert (b.ttl("shop"), b.ttl("shop/a"), b.ttl("shop/b")) == (None, None, 10)
         return
@@ -113,7 +125,7 @@ def test_a_kept_workspaces_head_never_expires_and_the_others_do(backend):
 def test_retain_applies_to_the_workspace_and_its_head(backend):
     b = backend
     _listed(b, "a", "b")
-    b.store.kept = lambda workspace: True
+    b.store.keepers = Keepers([lambda workspace: Keep("config", 1)])
     b.store.retain("shop")
     if b.fake is not None:
         assert (b.ttl("shop"), b.ttl("shop/a"), b.ttl("shop/b")) == (None, None, 10)
@@ -121,7 +133,7 @@ def test_retain_applies_to_the_workspace_and_its_head(backend):
         assert b.at(1000).store.get("shop") is not None
         assert b.store.get("shop/a") is not None
         assert b.store.get("shop/b") is None
-    b.store.kept = lambda workspace: False
+    b.store.keepers = Keepers()
     b.store.retain("shop")
     if b.fake is not None:
         assert (b.ttl("shop"), b.ttl("shop/a")) == (100, 100)
@@ -130,6 +142,19 @@ def test_retain_applies_to_the_workspace_and_its_head(backend):
     assert b.store.get("shop") is not None
     assert b.at(1100).store.get("shop/a") is None
     assert b.store.get("shop") is None
+
+
+def test_a_workspace_kept_until_a_time_lasts_until_then(backend):
+    b = backend
+    now = 0.0 if b.fake is None else time.time()
+    b.store.keepers = Keepers([fixed(Keep("temp_secrets", 1, now + 500))])
+    _listed(b, "a", "b")
+    if b.fake is not None:
+        assert 499 <= b.ttl("shop") <= 500 and b.ttl("shop/a") == b.ttl("shop")
+        assert b.ttl("shop/b") == 10
+        return
+    assert b.at(499).store.get("shop/a") is not None
+    assert b.at(500).store.get("shop") is None
 
 
 def test_a_session_that_becomes_head_takes_its_lifetime_at_its_next_write(backend):

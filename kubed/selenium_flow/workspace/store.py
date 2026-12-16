@@ -40,6 +40,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from ..core.session_caps import SOURCES
 from ..urls import origin_of, page_of
 from . import sessions as session_keys
+from .keepers import Keepers
 from .settings import CALLER, SET_BY
 
 if TYPE_CHECKING:
@@ -678,10 +679,6 @@ def _visits(raw) -> list[dict]:
     ]
 
 
-def _never(_key: str) -> bool:
-    return False
-
-
 class WorkspaceStore(Protocol):
     """Maps a key to its record: a workspace's name to its `Workspace`, and a
     session's key, ``<workspace>/<name>``, to its `Session` (`record_type`)."""
@@ -693,10 +690,9 @@ class WorkspaceStore(Protocol):
     # How long a session not at the head of its workspace's list is kept after
     # its last use (WS-87).
     sub_ttl: int
-    # Whether a workspace's record, and its head's, are written with no
-    # expiry: it has a config (`workspace.config.Configs.kept`). Asked with
-    # the workspace's name, once per write.
-    kept: Callable[[str], bool]
+    # What keeps a workspace, so how long its record, and its head's, last:
+    # asked with the workspace's name, once per write.
+    keepers: Keepers
 
     def get(self, key: str) -> Record | None: ...
 
@@ -728,7 +724,7 @@ class WorkspaceStore(Protocol):
 
     def delete(self, key: str) -> None: ...
 
-    # Apply the expiry `kept` says now to a workspace's record and its head's,
+    # Apply the expiry `keepers` say now to a workspace's record and its head's,
     # each if it has one, without writing either: a config saved or removed
     # changes it at once. A session's key gets its own.
     def retain(self, workspace: str) -> None: ...
@@ -756,7 +752,10 @@ class _Writes:
 
     ttl: int
     sub_ttl: int
-    kept: Callable[[str], bool]
+    keepers: Keepers
+
+    def _now(self) -> float:
+        return time.time()
 
     def get(self, key: str) -> Record | None:
         raise NotImplementedError
@@ -786,13 +785,13 @@ class _Writes:
 
     def _lifetime(self, key: str) -> int | None:
         """Seconds ``key``'s record lasts from a write, None for no expiry: a
-        workspace's, and its head's, last ``ttl``, or for ever when it is kept;
+        workspace's, and its head's, last ``ttl`` unless ``keepers`` say longer;
         every other session's ``sub_ttl`` (WS-87). A session that has become
         head takes the head's at its next write."""
         workspace, name = session_keys.split(key)
         shared = self.get(workspace) if name else None
         if not name or (shared is not None and shared.head == name):
-            return None if self.kept(workspace) else self.ttl
+            return self.keepers.lifetime(workspace, self.ttl, self._now())
         return self.sub_ttl
 
     @staticmethod
@@ -825,11 +824,14 @@ class MemoryStore(_Writes):
         self._ttl = ttl
         self._sub_ttl = sub_ttl
         self._clock = clock
-        self.kept: Callable[[str], bool] = _never
+        self.keepers = Keepers()
         # One lock per key, held only while someone is using it, so a workspace
         # named once does not keep a lock for the life of the process.
         self._guard = threading.Lock()
         self._locks: dict[str, list] = {}
+
+    def _now(self) -> float:
+        return self._clock()
 
     @property
     def ttl(self) -> int:
@@ -971,7 +973,7 @@ class RedisStore(_Writes):
         self._prefix = prefix
         self._ttl = ttl
         self._sub_ttl = sub_ttl
-        self.kept: Callable[[str], bool] = _never
+        self.keepers = Keepers()
 
     @property
     def sub_ttl(self) -> int:
