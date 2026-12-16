@@ -28,7 +28,7 @@ import uuid
 from collections import Counter
 from collections.abc import Callable, Iterable
 from pathlib import Path
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Literal, NamedTuple
 
 import yaml
 from cachetools import LRUCache
@@ -68,6 +68,40 @@ HINT_URI = "flow://flows/{name}"
 HINT_CAP = 10  # most flows one result names
 LIBRARIES = 256  # libraries whose placed flows are kept
 _NO_LINK = frozenset({errno.EXDEV, errno.EPERM, errno.ENOTSUP, errno.EMLINK})
+# What a buried workspace's folder is renamed to, beside the workspaces, before
+# it is removed: a leading dot, so `valid_name` refuses it and no listing reads it.
+TRASH_PREFIX = ".gone-"
+
+
+def _usable(name: str) -> bool:
+    """Whether a folder's ``name`` is a workspace's: exactly as `valid_name`
+    returns it, since one it would trim addresses another folder."""
+    try:
+        return valid_name(name) == name
+    except InvalidName:
+        return False
+
+
+def _touched_since(folder: Path, since: float) -> bool:
+    """Whether ``folder``, or anything below it, was modified at or after
+    ``since``. Stops at the first; never follows a link. An entry gone while
+    walked is skipped; any other `OSError` goes up, since a folder that cannot
+    be read cannot be shown to be untouched."""
+
+    def raised(exc: OSError) -> None:
+        if not isinstance(exc, FileNotFoundError):
+            raise exc
+
+    if folder.lstat().st_mtime >= since:
+        return True
+    for parent, dirs, files in os.walk(folder, onerror=raised, followlinks=False):
+        for name in (*dirs, *files):
+            try:
+                if Path(parent, name).lstat().st_mtime >= since:
+                    return True
+            except FileNotFoundError:
+                continue
+    return False
 
 
 def valid_folder(folder) -> str:
@@ -264,10 +298,83 @@ class WorkspaceLayout:
         return True
 
     def workspaces(self) -> list[str]:
-        """Every workspace with a directory, for the admin view."""
+        """Every workspace with a directory, for the admin view. A folder whose
+        name no workspace can have is never one: the trash `bury_folder`
+        leaves (``.gone-*``), or one made by hand."""
         if not self.root.is_dir():
             return []
-        return sorted(p.name for p in self.root.iterdir() if p.is_dir())
+        return sorted(
+            p.name for p in self.root.iterdir() if p.is_dir() and _usable(p.name)
+        )
+
+    def bury_folder(
+        self,
+        workspace: str,
+        untouched_for: float,
+        now: float,
+        *,
+        gone: Callable[[], bool] = lambda: True,
+    ) -> Literal["absent", "touched", "kept", "buried"]:
+        """Delete ``workspace``'s folder, unless it, or anything in it, was
+        modified in the ``untouched_for`` seconds before ``now`` (WS-98).
+
+        The guard spares what a record cannot show: a memory store's workspace
+        after a restart, a recording still owed (`recordings/.pending/`), a
+        first use under way. ``gone`` is asked last, just before the rename,
+        and answers whether the workspace is still gone, dropping its leftover
+        records when it is; False keeps the folder ("kept"). It runs before
+        the rename because a concurrent first open seats its records only
+        after it sees the folder gone or renamed, so a drop after the rename
+        could delete that open's records.
+
+        The folder is renamed into the trash first, a name no listing reads,
+        so nothing is ever seen half deleted. A rename that finds the folder
+        gone answers "absent": another burial won it. Only after a rename is
+        the trash emptied, so trash a crash or a failed removal left waits
+        for the next burial, never listed meanwhile.
+
+        Raises `InvalidName` for a bad name or a folder that is a link, which
+        is never followed, and `OSError` when the folder cannot be read or
+        renamed.
+        """
+        path = self._workspace_dir(workspace)
+        try:
+            path.lstat()
+        except FileNotFoundError:
+            return "absent"
+        if _touched_since(path, now - untouched_for):
+            return "touched"
+        if not gone():
+            return "kept"
+        try:
+            path.rename(path.with_name(f"{TRASH_PREFIX}{uuid.uuid4().hex}"))
+        except FileNotFoundError:
+            return "absent"
+        self._empty_trash()
+        return "buried"
+
+    def _empty_trash(self) -> None:
+        """Remove every folder `bury_folder` renamed away. One that fails is
+        logged and left for the next burial."""
+        try:
+            entries = list(os.scandir(self.root))
+        except FileNotFoundError:
+            return
+        for entry in entries:
+            # A link is not trash this store made: never followed or removed.
+            if not entry.name.startswith(TRASH_PREFIX) or not entry.is_dir(
+                follow_symlinks=False
+            ):
+                continue
+            try:
+                shutil.rmtree(entry.path)
+            except FileNotFoundError:
+                continue
+            except OSError as exc:
+                log.warning(
+                    "a deleted workspace's folder could not be removed: %s",
+                    type(exc).__name__,
+                )
 
 
 class Placed(NamedTuple):

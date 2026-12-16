@@ -61,7 +61,7 @@ from ..core.browser import in_frame
 from ..core.coerce import as_bool
 from ..core.defaults import DEFAULT_BROWSER, normalize_browser
 from ..monitor.monitor import ATTACH_FAILED, DEFAULT_TIMEOUT, KEEPALIVE
-from ..names import GLOBAL_WORKSPACE, valid_workspace_name
+from ..names import GLOBAL_WORKSPACE, InvalidName, valid_name, valid_workspace_name
 from ..principal import Principal, subject_of
 from ..redaction import Forms
 from ..site_data import snapshot as site_data_module
@@ -569,7 +569,7 @@ class Workspaces:
         # list's `kept_by` and for an open of a workspace with no record.
         self.keepers = keepers if keepers is not None else Keepers()
         # The folders the flows and files live in, or None with no data
-        # directory: the walk that finds a kept workspace with no record.
+        # directory: where `bury` deletes a gone workspace's folder from.
         self.layout = layout
         # The time the list's states and an open are judged by; a test sets it.
         self.clock = clock
@@ -1039,6 +1039,58 @@ class Workspaces:
             )
         return record
 
+    def bury(self, name: str) -> bool:
+        """Delete the folder of ``name`` when nothing keeps it (WS-98): true
+        when a folder was deleted.
+
+        Stops for the shared library, a name no folder can have, a live record
+        and any keeper; then `WorkspaceLayout.bury_folder` stops for a folder
+        touched within the store's ``ttl``, or one that is a link. Just before
+        the rename it asks again for a record and a keeper, and only when there
+        is neither forgets the records left under the name. The forget comes
+        before the rename because a concurrent first open of the same name
+        seats its records only after it sees the folder gone or renamed: a
+        forget after the rename could delete what that open has just written.
+        So a bury that buries nothing forgets nothing, and leftover records
+        with no folder lapse by their own TTL. A rename that fails after the
+        forget leaves the folder with no records, and the next list retries.
+
+        Never runs inside a store write: it reads the store and the disk.
+        """
+        if name == GLOBAL_WORKSPACE or self.layout is None:
+            return False
+        try:
+            if valid_name(name) != name:
+                return False
+        except InvalidName:
+            return False
+        if self.store.get(name) is not None or self.keepers.keeps(name):
+            return False
+        ttl = getattr(self.store, "ttl", DEFAULT_TTL_SECONDS)
+
+        def gone() -> bool:
+            if self.store.get(name) is not None or self.keepers.keeps(name):
+                return False
+            self.forget(name)
+            return True
+
+        try:
+            outcome = self.layout.bury_folder(name, ttl, self.clock(), gone=gone)
+        except InvalidName:
+            return False
+        except OSError as exc:
+            log.warning(
+                "workspace %s: its folder was not deleted: %s",
+                sessions.logged(name), type(exc).__name__,
+            )
+            return False
+        if outcome != "buried":
+            return False
+        log.info(
+            "workspace %s: gone, its folder was deleted", sessions.logged(name)
+        )
+        return True
+
     def migrate_all(self) -> int:
         """Move every record in the shape before WS-81 (`migrated`), once at
         boot, and answer how many moved. A workspace that fails is logged by
@@ -1108,6 +1160,10 @@ class Workspaces:
         # (`listed`). Listed again after, in case a listing pruned it in
         # between. Listed before its record is made, so its first write
         # already has its place's lifetime (WS-87).
+        if self.store.get(workspace) is None:
+            # An old folder nothing keeps goes before the new record starts,
+            # so the new workspace never shows the gone one's files (WS-98).
+            self.bury(workspace)
         self.change_shared(workspace, listed, create=True)
         _, note = self.store.change(key, seat, create=True)
         if note == "held":

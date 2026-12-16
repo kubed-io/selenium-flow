@@ -590,7 +590,8 @@ def mount(
         ]
         # A workspace kept by something with no record is listed as one that has
         # never opened a browser (WS-96). One walk of the folders; a name
-        # nothing keeps is not a row.
+        # nothing keeps is not a row, and its folder is deleted (WS-98).
+        bury = getattr(workspaces, "bury", None)
         if flow_store is not None:
             for name in flow_store.workspaces():
                 if name in records or name == GLOBAL_WORKSPACE:
@@ -598,6 +599,15 @@ def mount(
                 keeps = keepers.keeps(name)
                 if keeps:
                     entries.append((name, Workspace(), Session(), keeps))
+                elif bury is not None:
+                    try:
+                        bury(name)
+                    except Exception as exc:  # noqa: BLE001 - the list goes on
+                        # The type only: a store's error text can carry its address.
+                        log.warning(
+                            "workspace %s: its folder was not deleted: %s",
+                            sessions.logged(name), type(exc).__name__,
+                        )
 
         rows = []
         for key, shared, record, keeps in entries:
