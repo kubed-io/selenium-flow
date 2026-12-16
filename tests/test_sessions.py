@@ -490,3 +490,16 @@ def test_an_own_name_nothing_valid_names_is_refused():
 def test_the_token_and_no_principal_are_admin_and_default():
     assert sessions.own_name(ADMIN) == "admin"
     assert sessions.own_name(None) == "default"
+
+
+def test_last_use_is_stamped_by_a_visit_and_an_old_record_reads_one():
+    used = Workspace().visited("https://a.example.com/", now=50.0)
+    assert used.used_at == 50.0
+    assert Workspace.from_json(used.to_json()).used_at == 50.0
+    assert "used_at" not in json.loads(Workspace().to_json())
+    old = Workspace.from_json(json.dumps({"sessions": ["default"], "used_at": "x",
+        "history": [{"origin": "https://a.example.com", "url": "https://a.example.com/",
+                     "at": 40.0, "session": "default"}]}))
+    assert old.used(Session(opened_at=45.0)) == 45.0
+    assert old.used(None) == 40.0
+    assert Workspace().used(None) == 0.0

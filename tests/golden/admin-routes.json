@@ -175,6 +175,11 @@
     "admin_request_body"
   ],
   [
+    "POST",
+    "/admin/workspaces/{key}/open",
+    "admin_open_workspace"
+  ],
+  [
     "PUT",
     "/admin/workspaces/{key}/config",
     "admin_config"

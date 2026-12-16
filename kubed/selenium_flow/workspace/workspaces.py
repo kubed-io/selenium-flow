@@ -46,7 +46,7 @@ import time
 from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
-from typing import Literal, NamedTuple
+from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from .. import faults
 from ..capture import NAMED_OFF as CAPTURE_NAMED_OFF
@@ -76,6 +76,7 @@ from . import locks, sessions
 from . import settings as settings_module
 from .calls import Calls, Timing, told
 from .config import Configs
+from .keepers import Keepers
 from .origins import OriginChanged, Origins
 from .scrub import Scrubber
 from .store import (
@@ -87,6 +88,9 @@ from .store import (
     Workspace,
     WorkspaceStore,
 )
+
+if TYPE_CHECKING:
+    from ..flows.store import WorkspaceLayout
 
 log = logging.getLogger(__name__)
 
@@ -522,6 +526,9 @@ class Workspaces:
         configs: Configs | None = None,
         tags: Callable[[str], dict[str, int]] | None = None,
         unnamed: str = sessions.DEFAULT,
+        keepers: Keepers | None = None,
+        layout: WorkspaceLayout | None = None,
+        clock: Callable[[], float] = time.time,
     ):
         self.actions = actions
         self.store = store if store is not None else MemoryStore()
@@ -558,6 +565,14 @@ class Workspaces:
         # (`FlowStore.flows_here`), or None with no flow store: then nothing
         # is hinted. Asked only by `_hint`, never inside a store write.
         self.hints = hints
+        # What keeps a workspace (`workspace.keepers`): asked for the admin
+        # list's `kept_by` and for an open of a workspace with no record.
+        self.keepers = keepers if keepers is not None else Keepers()
+        # The folders the flows and files live in, or None with no data
+        # directory: the walk that finds a kept workspace with no record.
+        self.layout = layout
+        # The time the list's states and an open are judged by; a test sets it.
+        self.clock = clock
         # Each workspace's own config (`workspace.config`): none without one.
         self.configs = configs if configs is not None else Configs(None)
         # The tags in use in a workspace's flows (`FlowStore.tags_in_use`), or
@@ -1006,6 +1021,23 @@ class Workspaces:
         stored, note = self.store.change(workspace, run, create=create)
         # Written old again since: nothing is written, and the next read moves it.
         return stored, None if note is _OLD else note
+
+    def wake(self, name: str) -> Workspace:
+        """Make ``name`` active now (WS-97): stamp its last use, making its
+        record when absent and a keeper keeps it. Raises `faults.NotFound` for a
+        workspace with no record and no keeper."""
+        keeps = self.keepers.keeps(name)
+        now = self.clock()
+
+        def stamp(r: Workspace | None):
+            return replace(r or Workspace(), used_at=now), None
+
+        record, _ = self.change_shared(name, stamp, create=bool(keeps))
+        if record is None:
+            raise faults.NotFound(
+                f"no workspace called {name}: it has no record and nothing keeps it"
+            )
+        return record
 
     def migrate_all(self) -> int:
         """Move every record in the shape before WS-81 (`migrated`), once at

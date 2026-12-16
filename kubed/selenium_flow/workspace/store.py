@@ -323,6 +323,9 @@ class Workspace:
     # once (`told`), and dropped when its name leaves the list or heads it
     # again.
     main_moved: dict = field(default_factory=dict)
+    # When a call last reached this workspace (WS-95): epoch seconds, 0.0 before
+    # any. Stamped by `visited`, which every call on a session writes.
+    used_at: float = 0.0
 
     @property
     def head(self) -> str | None:
@@ -409,7 +412,20 @@ class Workspace:
         data: dict = {"sessions": list(self.sessions), "history": self.history}
         if self.main_moved:
             data["main_moved"] = self.main_moved
+        if self.used_at:
+            data["used_at"] = self.used_at
         return json.dumps(data)
+
+    def used(self, head: Session | None = None) -> float:
+        """When the workspace was last used (WS-95): ``used_at``, or for a record
+        without it (one an old pod wrote) the later of its newest history entry
+        and ``head``'s last use, else 0.0."""
+        if self.used_at:
+            return self.used_at
+        seen = [_seconds(v.get("at")) for v in self.history]
+        if head is not None:
+            seen.append(head.last_used)
+        return max(seen, default=0.0)
 
     @classmethod
     def from_json(cls, raw: str | bytes) -> Workspace | None:
@@ -428,6 +444,7 @@ class Workspace:
                 sessions=names,
                 history=history,
                 main_moved=_moves(data.get("main_moved"), names),
+                used_at=_seconds(data.get("used_at")),
             )
         # The shape before WS-81: the default's fields inline, beside an owner
         # and the sub-sessions' names.
@@ -440,7 +457,9 @@ class Workspace:
             owner if isinstance(owner, str) and owner else None,
             _names(data.get("subs")),
         )
-        return cls(sessions=[], history=history, old=old)
+        return cls(
+            sessions=[], history=history, old=old, used_at=_seconds(data.get("used_at"))
+        )
 
     def visited(
         self,
@@ -470,7 +489,7 @@ class Workspace:
                         if (v["origin"], _tag(v)) != (origin, session)
                     ),
                 ]
-        return replace(self, history=history).pruned(now, ttl, sub_ttl)
+        return replace(self, history=history, used_at=now).pruned(now, ttl, sub_ttl)
 
     def pruned(
         self, now: float, ttl: float, sub_ttl: float = DEFAULT_SUB_TTL_SECONDS

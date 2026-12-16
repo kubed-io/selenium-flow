@@ -429,6 +429,8 @@ class SeleniumMCP:
             hints=self.flows.flows_here if self.flows is not None else None,
             catalogue=self.secrets,
             configs=self.configs,
+            keepers=self.keepers,
+            layout=self.flows,
             tags=self.flows.tags_in_use if self.flows is not None else None,
             # Who a moved record with no owner is held by (WS-90): whoever's
             # unnamed calls reached the old default.

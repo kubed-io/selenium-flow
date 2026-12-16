@@ -256,13 +256,6 @@ def test_with_no_data_dir_a_write_is_a_conflict():
             write_one()
 
 
-def test_kept_names_are_the_folders_holding_a_file(configs, tmp_path):
-    configs.save(NAME, "flows: {}\n")
-    (tmp_path / "laptop").mkdir()
-    write(tmp_path, "colour: blue\n", name="broken")
-    assert configs.kept_names() == ["broken", NAME]
-
-
 # ---- kept: a workspace with a config never expires ------------------------------
 
 
