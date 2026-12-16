@@ -119,6 +119,12 @@ Changelog = "https://github.com/kubed-io/selenium-flow/blob/main/CHANGELOG.md"
 [project.scripts]
 selenium-flow = "kubed.selenium_flow.main:cli"
 
+# Where secrets come from (secrets.py, SEC-74). Entry points are installed
+# metadata: a checkout runs `pip install -e .` again after this table changes.
+[project.entry-points."secrets.selenium_flow.kubed.io"]
+filesystem = "kubed.selenium_flow.secrets:FilesystemSource"
+config = "kubed.selenium_flow.secrets:ConfigEntries"
+
 [tool.setuptools_scm]
 
 [tool.setuptools]

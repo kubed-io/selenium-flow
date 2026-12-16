@@ -43,10 +43,13 @@ from __future__ import annotations
 import logging
 import os
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Protocol
+from typing import Any, ClassVar, Literal, Protocol
 from urllib.parse import urlsplit
+
+from kubed.mcp.entrypoints import Group
+from pydantic import BaseModel
 
 from .config import (
     FromEnv,
@@ -56,7 +59,7 @@ from .config import (
     SecretEntry,
     SecretsSettings,
 )
-from .names import InvalidName, valid_name
+from .names import DISTRIBUTION, InvalidName, valid_name
 from .redaction import Forms
 from .urls import host_of, scope_origin, scope_origin_of
 from .workspace import locks
@@ -141,6 +144,34 @@ def _usable(entry: dict) -> bool:
     return bool(entry.get("restricted")) and not entry.get("refused")
 
 
+GROUP = "secrets.selenium_flow.kubed.io"
+ROLES: tuple[str, ...] = ("source", "overlay")
+
+
+class SecretKind:
+    """One place secrets come from, registered in the `GROUP` entry-point group.
+
+    A source's secrets are whole and the first match wins; an overlay applies
+    over every source's secrets. `build` reads the kind's part of
+    `SecretsSettings` and returns what it makes, which may be nothing. `config`
+    is for a kind's own settings model, later.
+    """
+
+    kind: ClassVar[str]
+    role: ClassVar[Literal["source", "overlay"]]
+    order: ClassVar[int] = 100
+    config: ClassVar[type[BaseModel] | None] = None
+
+    @classmethod
+    def build(cls, settings: SecretsSettings, *, config_file: str | None) -> list[Any]:
+        raise NotImplementedError
+
+
+SECRET_KINDS = Group(
+    GROUP, base=SecretKind, name_attr="kind", required=True, distribution=DISTRIBUTION
+)
+
+
 class SecretSource(Protocol):
     """Somewhere secrets come from."""
 
@@ -153,10 +184,15 @@ class SecretSource(Protocol):
     def value(self, name: str, key: str) -> str | None: ...
 
 
-class FilesystemSource:
+class FilesystemSource(SecretKind):
     """One directory of secrets, in the shape Kubernetes mounts them."""
 
     kind = "filesystem"
+    role = "source"
+
+    @classmethod
+    def build(cls, settings: SecretsSettings, *, config_file: str | None) -> list[Any]:
+        return [cls(path) for path in settings.dirs]
 
     def __init__(self, root: str | Path):
         self.root = Path(root)
@@ -295,16 +331,50 @@ class FilesystemSource:
         return None if path is None else self._read(path)
 
 
-class ConfigEntries:
+class SecretOverlay(Protocol):
+    """Something that edits the collected secrets after the sources.
+
+    `apply` edits `entries` and `owners` in place and returns the names whose
+    leash it declared, so a refusal names the overlay as the place to fix it.
+    """
+
+    def apply(self, entries: dict[str, dict], owners: dict[str, dict]) -> set[str]: ...
+
+
+class ConfigKey:
+    """One key defined by `secrets.entries`, owned the way a source owns a key,
+    so the catalogue reads it and stamps it without knowing its type."""
+
+    def __init__(self, overlay: ConfigEntries, ref: FromFile | FromEnv | FromValue):
+        self.overlay = overlay
+        self.ref = ref
+
+    def value(self, name: str, key: str) -> str | None:
+        return self.overlay.value(self.ref)
+
+    def stamp(self, name: str) -> tuple:
+        return self.overlay.stamp(self.ref)
+
+
+class ConfigEntries(SecretKind):
     """`secrets.entries` from the config file: policy over collected secrets,
     and whole new ones.
 
     A key's value is read at the moment it is bound, like a directory's: an
     env reference reads the environment then, and a file reference reads the
     file then. Only presence is checked when the listing is built.
+
+    It is an overlay: the catalogue applies it after its sources. Each key it
+    defines is owned by a `ConfigKey`, an owner with `value(name, key)` and
+    `stamp(name)` like any source.
     """
 
     kind = "config"
+    role = "overlay"
+
+    @classmethod
+    def build(cls, settings: SecretsSettings, *, config_file: str | None) -> list[Any]:
+        return [cls(settings.entries, config_file)] if settings.entries else []
 
     def __init__(
         self, entries: dict[str, SecretEntry], location: str | None, environ=None
@@ -358,25 +428,88 @@ class ConfigEntries:
                 return None
         return ref.value.get_secret_value()
 
+    def apply(self, entries: dict[str, dict], owners: dict[str, dict]) -> set[str]:
+        """Merge `secrets.entries` into the collected secrets, in place.
+
+        Returns the names whose leash this overlay declared.
+        """
+        from_config: set[str] = set()
+        for name, conf in self.entries.items():
+            base = entries.get(name)
+            entry = dict(base) if base else {
+                "name": name, "keys": [], "description": "", "allowed_urls": [],
+                "restricted": False, "origins": [], "key_sources": {},
+            }
+            entry["origins"] = [
+                *entry["origins"],
+                {"source": "config", "location": self.location},
+            ]
+            if conf.description is not None:
+                entry["description"] = conf.description
+            if conf.allowed_urls is not None:
+                # Replaces the directory's leash entirely, a broken one included:
+                # the config was validated at boot, so this one parses.
+                entry["allowed_urls"] = list(conf.allowed_urls)
+                entry["restricted"] = True
+                entry.pop("allowed_urls_rejected", None)
+                from_config.add(name)
+            key_owners = dict(owners.get(name, {}))
+            key_sources = dict(entry["key_sources"])
+            unresolved = []
+            for key, ref in sorted(conf.keys.items()):
+                if not isinstance(ref, KeySettings):
+                    key_owners[key] = ConfigKey(self, ref)
+                    key_sources[key] = self.describe(ref)
+                elif key not in key_owners:
+                    unresolved.append({"key": key, "reason": NO_SUCH_KEY})
+                    continue
+                if not ref.masked:
+                    key_sources[key] = {**key_sources[key], "masked": False}
+                reason = self.unresolved(ref)
+                if reason:
+                    unresolved.append({"key": key, "reason": reason})
+            entry["keys"] = sorted(key_owners)
+            entry["key_sources"] = key_sources
+            inline = sorted(
+                k for k, ref in conf.keys.items() if isinstance(ref, FromValue)
+            )
+            if unresolved:
+                entry["keys_unresolved"] = unresolved
+            if inline:
+                entry["inline_keys"] = inline
+            entries[name] = entry
+            owners[name] = key_owners
+        return from_config
+
 
 class Catalogue:
     """Every source, as one list of secrets.
 
     Sources are consulted in order and the first match wins, the way PATH
     resolves a command. The entry says which source and directory it came from.
+    Overlays come after the sources and edit what they collected. An owner of a
+    key is anything with `value(name, key)` and, optionally, `stamp(name)`.
 
     Filesystem secrets are visible to every workspace: a directory carries no
     labels to scope it by.
     """
 
     def __init__(self, sources: list[SecretSource], ttl: int = CACHE_SECONDS,
-                 clock=time.monotonic, config: ConfigEntries | None = None):
+                 clock=time.monotonic, config: ConfigEntries | None = None,
+                 overlays: Sequence[SecretOverlay] = ()):
         self.sources = list(sources)
         self._ttl = ttl
         self._clock = clock
-        self.config = config
+        self.overlays: list[SecretOverlay] = [
+            *overlays, *([config] if config is not None else [])
+        ]
         self._cache: tuple[float, dict, dict, int] | None = None
         self._warned: set[str] = set()  # refused names already logged
+
+    @property
+    def config(self) -> ConfigEntries | None:
+        """The `secrets.entries` overlay, for a caller that reaches into it."""
+        return next((o for o in self.overlays if isinstance(o, ConfigEntries)), None)
 
     @staticmethod
     def _refusal(entry: dict, leash_from_config: bool) -> str | None:
@@ -410,7 +543,7 @@ class Catalogue:
             return self._cache[1], self._cache[2], self._cache[3]
         entries: dict[str, dict] = {}
         owners: dict[str, dict] = {}
-        from_config: set[str] = set()  # leash declared by `secrets.entries`
+        from_config: set[str] = set()  # leash declared by an overlay
         for source in self.sources:
             for name in source.names():
                 if name in entries:
@@ -419,52 +552,8 @@ class Catalogue:
                 if entry is not None:
                     entries[name] = entry
                     owners[name] = dict.fromkeys(entry["keys"], source)
-        if self.config is not None:
-            for name, conf in self.config.entries.items():
-                base = entries.get(name)
-                entry = dict(base) if base else {
-                    "name": name, "keys": [], "description": "", "allowed_urls": [],
-                    "restricted": False, "origins": [], "key_sources": {},
-                }
-                entry["origins"] = [
-                    *entry["origins"],
-                    {"source": "config", "location": self.config.location},
-                ]
-                if conf.description is not None:
-                    entry["description"] = conf.description
-                if conf.allowed_urls is not None:
-                    # Replaces the directory's leash entirely, a broken one included:
-                    # the config was validated at boot, so this one parses.
-                    entry["allowed_urls"] = list(conf.allowed_urls)
-                    entry["restricted"] = True
-                    entry.pop("allowed_urls_rejected", None)
-                    from_config.add(name)
-                key_owners = dict(owners.get(name, {}))
-                key_sources = dict(entry["key_sources"])
-                unresolved = []
-                for key, ref in sorted(conf.keys.items()):
-                    if not isinstance(ref, KeySettings):
-                        key_owners[key] = ref
-                        key_sources[key] = self.config.describe(ref)
-                    elif key not in key_owners:
-                        unresolved.append({"key": key, "reason": NO_SUCH_KEY})
-                        continue
-                    if not ref.masked:
-                        key_sources[key] = {**key_sources[key], "masked": False}
-                    reason = self.config.unresolved(ref)
-                    if reason:
-                        unresolved.append({"key": key, "reason": reason})
-                entry["keys"] = sorted(key_owners)
-                entry["key_sources"] = key_sources
-                inline = sorted(
-                    k for k, ref in conf.keys.items() if isinstance(ref, FromValue)
-                )
-                if unresolved:
-                    entry["keys_unresolved"] = unresolved
-                if inline:
-                    entry["inline_keys"] = inline
-                entries[name] = entry
-                owners[name] = key_owners
+        for overlay in self.overlays:
+            from_config |= overlay.apply(entries, owners)
         for name, entry in entries.items():
             refused = self._refusal(entry, name in from_config)
             if refused:
@@ -499,15 +588,11 @@ class Catalogue:
                 continue
             seen = set()
             for owner in owners[name].values():
-                if isinstance(owner, (FromFile, FromEnv, FromValue)):
-                    # A config ref is only an owner when `self.config` exists.
-                    stamp = self.config.stamp(owner)
-                elif id(owner) in seen:
+                if id(owner) in seen:
                     continue
-                else:
-                    seen.add(id(owner))
-                    # A source without `stamp` stamps `()`: it never notices a rotation.
-                    stamp = getattr(owner, "stamp", lambda _name: ())(name)
+                seen.add(id(owner))
+                # An owner without `stamp` stamps `()`: it never notices a rotation.
+                stamp = getattr(owner, "stamp", lambda _name: ())(name)
                 stamps.append((name, stamp))
         return stamps
 
@@ -536,8 +621,6 @@ class Catalogue:
         owner = owners.get(name, {}).get(key)
         if owner is None:
             return None
-        if isinstance(owner, (FromFile, FromEnv, FromValue)):
-            return self.config.value(owner)
         return owner.value(name, key)
 
     def unresolved(self, name: str, key: str) -> str | None:
@@ -612,17 +695,35 @@ class Catalogue:
         return self._forms(lambda entry: True)
 
 
+def kinds() -> list[type[SecretKind]]:
+    """The registered kinds in the order they are applied: sources, then
+    overlays, each by `order` and then name."""
+    found = list(SECRET_KINDS.discover().values())
+    for kind in found:
+        if kind.role not in ROLES:
+            raise TypeError(
+                f"{GROUP}: {kind.kind!r} has role {kind.role!r}; "
+                f"a kind is one of {', '.join(ROLES)}"
+            )
+    return sorted(found, key=lambda k: (ROLES.index(k.role), k.order, k.kind))
+
+
 def from_settings(
     conf: SecretsSettings, config_file: str | None = None
 ) -> Catalogue | None:
-    """The catalogue the config asks for, or None when there are no secrets."""
-    if not conf.dirs and not conf.entries:
+    """The catalogue built from the registered kinds, or None when none of them
+    made anything."""
+    sources: list[Any] = []
+    overlays: list[Any] = []
+    for kind in kinds():
+        made = kind.build(conf, config_file=config_file)
+        (sources if kind.role == "source" else overlays).extend(made)
+    if not sources and not overlays:
         log.info("secrets: off (set secrets.dirs or secrets.entries to enable them)")
         return None
-    overlay = ConfigEntries(conf.entries, config_file) if conf.entries else None
     log.info("secrets: %s director%s, %s from config", len(conf.dirs),
               "y" if len(conf.dirs) == 1 else "ies", len(conf.entries))
-    return Catalogue([FilesystemSource(path) for path in conf.dirs], config=overlay)
+    return Catalogue(sources, overlays=overlays)
 
 
 # ---------------------------------------------------------------------------

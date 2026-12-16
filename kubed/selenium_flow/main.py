@@ -21,7 +21,7 @@ from kubed.mcp.store import StoreUnavailable
 
 from . import config
 from .components import GridComponent, WorkspaceStoreComponent
-from .config import SECTIONS
+from .config import SECTIONS, SecretsSettings
 from .names import DISTRIBUTION
 from .server import SeleniumQuickMCP, create_app
 from .urls import without_userinfo
@@ -29,12 +29,11 @@ from .urls import without_userinfo
 log = logging.getLogger(__name__)
 
 
-def _secrets_summary(catalogue) -> str:
+def _secrets_summary(catalogue, conf: SecretsSettings) -> str:
     """"off", or how many directories and how many config entries feed it."""
     if catalogue is None:
         return "off"
-    dirs = len(catalogue.sources)
-    entries = len(catalogue.config.entries) if catalogue.config else 0
+    dirs, entries = len(conf.dirs), len(conf.entries)
     return f"{dirs} dir{'s' if dirs != 1 else ''}, {entries} from config"
 
 
@@ -73,7 +72,7 @@ def build(loaded: LoadedConfig, components: Sequence[Component]) -> QuickMCP:
         server.workspaces.kind,
         ", ".join(server.plugin.skills) or "none",
         server.flows.kind if server.flows else "off",
-        _secrets_summary(server.secrets),
+        _secrets_summary(server.secrets, settings.secrets),
         "on" if server.collector else "off",
         _telemetry_summary(settings.telemetry),
     )
