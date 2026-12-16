@@ -1777,6 +1777,23 @@ def test_forms_for_never_reads_a_refused_secret(tmp_path, monkeypatch):
     assert set(read) == {"a"}
 
 
+def test_config_keys_that_never_rotate_keep_the_revision(tmp_path):
+    from kubed.selenium_flow.config import FromEnv, FromFile, FromValue, SecretEntry
+
+    keyfile = tmp_path / "cert"
+    keyfile.write_text("one")
+    clock = [0.0]
+    conf = ConfigEntries({"a": SecretEntry(
+        allowed_urls=["https://a.test"],
+        keys={"token": FromEnv(env="A_TOKEN"), "pin": FromValue(value="4321"),
+              "cert": FromFile(file=str(keyfile))},
+    )}, None, environ={"A_TOKEN": "tok-123456"})
+    catalogue = Catalogue([], clock=lambda: clock[0], config=conf)
+    before = catalogue.revision()
+    clock[0] += secrets.CACHE_SECONDS + 1
+    assert catalogue.revision() == before
+
+
 def test_config_keys_stamp_only_a_file(tmp_path):
     from kubed.selenium_flow.config import FromFile, FromValue
 
