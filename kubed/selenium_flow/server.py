@@ -312,8 +312,9 @@ class SeleniumMCP:
             recording_dir(settings) if settings.recording.enabled else None,
         )
 
-        # Each workspace's own config, read from its folder. A workspace
-        # that has one is kept: its record is written with no expiry.
+        # Each workspace's own config, read from its folder. Its keepers (a
+        # config, saved flows, files in Files) keep a workspace: its record's
+        # lifetime is asked of them (WS-94).
         self.configs = workspace_config.Configs(
             self.flows, admin=base + self.prefix if base else ""
         )

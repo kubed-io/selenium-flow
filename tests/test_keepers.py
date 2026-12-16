@@ -4,6 +4,9 @@
 from __future__ import annotations
 
 import logging
+import os
+
+import pytest
 
 from kubed.selenium_flow.flows.store import LocalFlowStore
 from kubed.selenium_flow.names import (
@@ -69,6 +72,12 @@ def test_a_keep_for_ever_beats_an_until():
     assert keepers(Keep("temp_secrets", 1, 500.0), Keep("flows", 2)).lifetime("shop", 100, 0) is None
 
 
+def test_the_lifetime_stops_at_the_first_keep_for_ever():
+    asked = []
+    assert Keepers([Fixed(Keep("config", 1)), Recording(asked)]).lifetime("shop", 100, 0) is None
+    assert asked == []
+
+
 def test_the_latest_until_wins_and_a_past_one_falls_back_to_the_ttl():
     k = keepers(Keep("temp_secrets", 1, 250.0), Keep("temp_secrets", 1, 400.5))
     assert k.lifetime("shop", 100, now=0) == 401
@@ -107,6 +116,18 @@ def test_the_built_in_keepers_count_what_their_listings_show(tmp_path):
     assert FilesKeeper(store)("shop") == Keep("files", 2)
     assert FlowsKeeper(store)("empty") is None
     assert ConfigKeeper(Configs(store))("shop") is None
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads an unreadable folder")
+def test_a_flows_folder_that_cannot_be_read_keeps_for_ever(tmp_path):
+    store = LocalFlowStore(tmp_path)
+    store.save("shop", "login", {"steps": []})
+    flows = tmp_path / "shop" / "flows"
+    flows.chmod(0)
+    try:
+        assert Keepers([FlowsKeeper(store)]).lifetime("shop", 100, now=0) is None
+    finally:
+        flows.chmod(0o755)
 
 
 # ---- writes that can add or remove a keeper retain the record (WS-94) -------

@@ -108,7 +108,14 @@ def test_opening_a_dormant_workspace_makes_it_active(data_server, client):
 
 
 def test_opening_refuses_global_an_unknown_name_and_no_credentials(data_server, client):
-    assert client.post("/admin/workspaces/global/open").status_code == 400
+    refused = client.post("/admin/workspaces/global/open")
+    assert refused.status_code == 400
+    assert refused.json()["error"] == (
+        "the shared library is not a workspace: there is nothing to open"
+    )
+    data_server.flows.save("kept", "login", FLOW)
+    assert client.post("/admin/workspaces/%20kept/open").status_code == 400
+    assert data_server.store.get(" kept") is None
     missing = client.post("/admin/workspaces/nobody/open")
     assert missing.status_code == 404
     assert "nothing keeps it" in missing.json()["error"]
@@ -166,6 +173,21 @@ def test_bury_forgets_the_leftover_records(data_server, tmp_path):
     data_server.workspaces.clock = lambda: T0 + TTL + 1
     assert data_server.workspaces.bury("stale") is True
     assert data_server.store.get("stale/x") is None
+
+
+def test_bury_forgets_before_it_renames_the_folder(data_server, tmp_path):
+    folder = stale(tmp_path)
+    forget, seen = data_server.workspaces.forget, []
+
+    def recorded(name):
+        seen.append(folder.exists())
+        forget(name)
+
+    data_server.workspaces.forget = recorded
+    data_server.workspaces.clock = lambda: T0 + TTL + 1
+    assert data_server.workspaces.bury("stale") is True
+    assert seen == [True]
+    assert not folder.exists()
 
 
 def test_a_bury_that_buries_nothing_forgets_nothing(data_server):

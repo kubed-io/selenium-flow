@@ -500,6 +500,17 @@ def values_of(request) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
     return params, headers
 
 
+def _exact(name: str) -> str:
+    """``name``, when `valid_name` returns it unchanged, else raise
+    `InvalidName`: one it would trim addresses another workspace's folder."""
+    if valid_name(name, "workspace name") != name:
+        raise InvalidName(
+            f"{name!r} is not a workspace name as written: drop the surrounding "
+            "spaces"
+        )
+    return name
+
+
 class Workspaces:
     """Resolves a named workspace to the browser it holds, through a ``WorkspaceStore``.
 
@@ -1025,7 +1036,9 @@ class Workspaces:
     def wake(self, name: str) -> Workspace:
         """Make ``name`` active now (WS-97): stamp its last use, making its
         record when absent and a keeper keeps it. Raises `faults.NotFound` for a
-        workspace with no record and no keeper."""
+        workspace with no record and no keeper, and `InvalidName` for a name
+        `valid_name` would change."""
+        _exact(name)
         keeps = self.keepers.keeps(name)
         now = self.clock()
 
@@ -1046,22 +1059,22 @@ class Workspaces:
         Stops for the shared library, a name no folder can have, a live record
         and any keeper; then `WorkspaceLayout.bury_folder` stops for a folder
         touched within the store's ``ttl``, or one that is a link. Just before
-        the rename it asks again for a record and a keeper, and only when there
-        is neither forgets the records left under the name. The forget comes
-        before the rename because a concurrent first open of the same name
-        seats its records only after it sees the folder gone or renamed: a
-        forget after the rename could delete what that open has just written.
-        So a bury that buries nothing forgets nothing, and leftover records
-        with no folder lapse by their own TTL. A rename that fails after the
-        forget leaves the folder with no records, and the next list retries.
+        the rename it asks again for a keeper and, last, a record, and only
+        when there is neither forgets the records left under the name. The
+        forget comes before the rename because a concurrent first open of the
+        same name seats its records only after it sees the folder gone or
+        renamed: a forget after the rename could delete what that open has just
+        written. So a bury that stops before the rename forgets nothing, and
+        leftover records with no folder lapse by their own TTL. A rename that
+        fails after the forget leaves the folder with no records, and the next
+        list retries.
 
         Never runs inside a store write: it reads the store and the disk.
         """
         if name == GLOBAL_WORKSPACE or self.layout is None:
             return False
         try:
-            if valid_name(name) != name:
-                return False
+            _exact(name)
         except InvalidName:
             return False
         if self.store.get(name) is not None or self.keepers.keeps(name):
@@ -1069,7 +1082,9 @@ class Workspaces:
         ttl = getattr(self.store, "ttl", DEFAULT_TTL_SECONDS)
 
         def gone() -> bool:
-            if self.store.get(name) is not None or self.keepers.keeps(name):
+            # The record last, so only a record seated between it and the
+            # forget is lost: nothing locks one workspace.
+            if self.keepers.keeps(name) or self.store.get(name) is not None:
                 return False
             self.forget(name)
             return True
@@ -1155,15 +1170,15 @@ class Workspaces:
                 return None, None
             return None, "held"
 
+        if self.store.get(workspace) is None:
+            # An old folder nothing keeps goes before the new record starts,
+            # so the new workspace never shows the gone one's files (WS-98).
+            self.bury(workspace)
         # The name first, so a record whose write fails is never one no
         # listing shows: the name with no record is what a listing prunes
         # (`listed`). Listed again after, in case a listing pruned it in
         # between. Listed before its record is made, so its first write
         # already has its place's lifetime (WS-87).
-        if self.store.get(workspace) is None:
-            # An old folder nothing keeps goes before the new record starts,
-            # so the new workspace never shows the gone one's files (WS-98).
-            self.bury(workspace)
         self.change_shared(workspace, listed, create=True)
         _, note = self.store.change(key, seat, create=True)
         if note == "held":

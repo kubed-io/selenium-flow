@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **BREAKING:** a workspace folder nothing keeps (no config, saved flow or kept file), unused and untouched for `workspace.ttl`, is now deleted with its screenshots and recordings, from the first admin list read or open after the upgrade: keep what you need into Files first (#291).
+- **Workspaces with saved flows or kept files stay on the admin list**, dormant once unused; `POST /admin/workspaces/{key}/open` makes one active (#291).
 - **BREAKING:** `await_control` and `POST /browser/await-control` are gone; read `workspace://current/control?wait=` instead (#281).
 - **BREAKING:** `live.await_cap` is gone, and a config that sets it is refused (#281).
 - **BREAKING:** no tool runs as an MCP task, and `initialize` no longer offers `io.modelcontextprotocol/tasks` (#281).

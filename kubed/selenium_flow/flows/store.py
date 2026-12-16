@@ -85,8 +85,9 @@ def _usable(name: str) -> bool:
 def _touched_since(folder: Path, since: float) -> bool:
     """Whether ``folder``, or anything below it, was modified at or after
     ``since``. Stops at the first; never follows a link. An entry gone while
-    walked is skipped; any other `OSError` goes up, since a folder that cannot
-    be read cannot be shown to be untouched."""
+    walked is skipped; ``folder`` itself gone raises `FileNotFoundError`. Any
+    other `OSError` goes up, since a folder that cannot be read cannot be shown
+    to be untouched."""
 
     def raised(exc: OSError) -> None:
         if not isinstance(exc, FileNotFoundError):
@@ -320,12 +321,14 @@ class WorkspaceLayout:
 
         The guard spares what a record cannot show: a memory store's workspace
         after a restart, a recording still owed (`recordings/.pending/`), a
-        first use under way. ``gone`` is asked last, just before the rename,
-        and answers whether the workspace is still gone, dropping its leftover
-        records when it is; False keeps the folder ("kept"). It runs before
-        the rename because a concurrent first open seats its records only
-        after it sees the folder gone or renamed, so a drop after the rename
-        could delete that open's records.
+        first use under way. A folder gone before or during the guard, or by
+        the check after it, answers "absent": another burial won it. ``gone``
+        is asked last, just before the rename, and answers whether the
+        workspace is still gone, dropping its leftover records when it is;
+        False keeps the folder ("kept"). It runs before the rename because a
+        concurrent first open seats its records only after it sees the folder
+        gone or renamed, so a drop after the rename could delete that open's
+        records.
 
         The folder is renamed into the trash first, a name no listing reads,
         so nothing is ever seen half deleted. A rename that finds the folder
@@ -342,8 +345,13 @@ class WorkspaceLayout:
             path.lstat()
         except FileNotFoundError:
             return "absent"
-        if _touched_since(path, now - untouched_for):
-            return "touched"
+        try:
+            if _touched_since(path, now - untouched_for):
+                return "touched"
+            # Another burial may have renamed it while the guard walked.
+            path.lstat()
+        except FileNotFoundError:
+            return "absent"
         if not gone():
             return "kept"
         try:
