@@ -150,6 +150,11 @@ argument is safe; renaming, retyping or removing one is not.
   resource or non-admin route is covered there, or goes on its exemption list with a reason. A new
   way out goes through one of the choke points in
   [secrets-and-scope.md](docs/superpowers/specs/secrets-and-scope.md).
+- A place secrets come from is a kind in the `secrets.selenium_flow.kubed.io` entry-point group
+  ([SEC-74](docs/superpowers/specs/secrets-and-scope.md)), registered in `pyproject.toml`. Entry
+  points are installed metadata: after that table changes, run `pip install -e ".[test]"` again.
+  A stale install boots without the kinds it lacks, and one with none installed fails every boot
+  naming that fix.
 - The admin API is unscrubbed, so widening the admin door widens what an agent can read.
 
 ### Workspaces and state

@@ -332,7 +332,11 @@ class FilesystemSource(SecretKind):
 
 
 class SecretOverlay(Protocol):
-    """Something that edits the collected secrets after the sources."""
+    """Something that edits the collected secrets after the sources.
+
+    `apply` edits `entries` and `owners` in place and returns the names whose
+    leash it declared, so a refusal names the overlay as the place to fix it.
+    """
 
     def apply(self, entries: dict[str, dict], owners: dict[str, dict]) -> set[str]: ...
 
