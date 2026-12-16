@@ -61,11 +61,13 @@ async def test_the_context_carries_every_setting_with_its_source(tmp_path, monke
     server = built(tmp_path)
     calling_as(monkeypatch, NAMED)
     assert (await current(server))["config"] == {
-        "flows.global": {"value": None, "source": "default"}
+        "flows.global": {"value": None, "source": "default"},
+        "secrets.entries": {"value": None, "source": "default"},
     }
     put_file(tmp_path, "flows:\n  global: [shop]\n")
     assert (await current(server))["config"] == {
-        "flows.global": {"value": ["shop"], "source": "workspace"}
+        "flows.global": {"value": ["shop"], "source": "workspace"},
+        "secrets.entries": {"value": None, "source": "default"},
     }
 
 
@@ -85,7 +87,10 @@ async def test_the_config_is_a_part_of_the_context(tmp_path, monkeypatch):
     part = await current(server, "workspace://current/config")
     assert part == {
         "workspace": NAMED,
-        "config": {"flows.global": {"value": None, "source": "default"}},
+        "config": {
+            "flows.global": {"value": None, "source": "default"},
+            "secrets.entries": {"value": None, "source": "default"},
+        },
     }
     link = await current(server, "workspace://current/config_url")
     assert link["config_url"].endswith(f"/#/workspaces/{NAMED}/config")

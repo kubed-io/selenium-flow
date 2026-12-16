@@ -104,6 +104,31 @@ class KeySettings(Section):
 KeyRef = FromFile | FromEnv | FromValue | KeySettings
 
 
+def bare_origins(urls: list[str]) -> list[str]:
+    """Each leash line rebuilt as its bare origin, or a ValueError (SEC-11)."""
+    # Local: secrets.py imports this module for the key references.
+    from .secrets import _shown, declared_origin
+
+    origins = []
+    for url in urls:
+        origin = declared_origin(url)
+        if origin is None:
+            # `_shown`, never the line: a refused line may carry credentials.
+            raise ValueError(
+                f"{_shown(url)} is not a bare origin like https://example.com"
+            )
+        origins.append(origin)
+    return origins
+
+
+def key_names(keys: dict) -> dict:
+    """``keys``, or a ValueError for a name that is empty or starts with ``_``."""
+    for name in keys:
+        if not name or name.startswith("_"):
+            raise ValueError(f"key {name!r}: a key cannot be empty or start with _")
+    return keys
+
+
 class SecretEntry(Section):
     description: str | None = None
     allowed_urls: list[str] | None = None
@@ -112,29 +137,12 @@ class SecretEntry(Section):
     @field_validator("allowed_urls")
     @classmethod
     def _origins(cls, urls):
-        if urls is None:
-            return None
-        # Local: secrets.py imports this module for the key references.
-        from .secrets import _shown, declared_origin
-
-        origins = []
-        for url in urls:
-            origin = declared_origin(url)
-            if origin is None:
-                # `_shown`, never the line: a refused line may carry credentials.
-                raise ValueError(
-                    f"{_shown(url)} is not a bare origin like https://example.com"
-                )
-            origins.append(origin)
-        return origins
+        return None if urls is None else bare_origins(urls)
 
     @field_validator("keys")
     @classmethod
     def _key_names(cls, keys):
-        for name in keys:
-            if not name or name.startswith("_"):
-                raise ValueError(f"key {name!r}: a key cannot be empty or start with _")
-        return keys
+        return key_names(keys)
 
 
 @config("auth")
