@@ -46,7 +46,7 @@ import time
 from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
-from typing import Literal, NamedTuple
+from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from .. import faults
 from ..capture import NAMED_OFF as CAPTURE_NAMED_OFF
@@ -61,7 +61,7 @@ from ..core.browser import in_frame
 from ..core.coerce import as_bool
 from ..core.defaults import DEFAULT_BROWSER, normalize_browser
 from ..monitor.monitor import ATTACH_FAILED, DEFAULT_TIMEOUT, KEEPALIVE
-from ..names import GLOBAL_WORKSPACE, valid_workspace_name
+from ..names import GLOBAL_WORKSPACE, InvalidName, valid_name, valid_workspace_name
 from ..principal import Principal, subject_of
 from ..redaction import Forms
 from ..site_data import snapshot as site_data_module
@@ -76,6 +76,7 @@ from . import locks, sessions
 from . import settings as settings_module
 from .calls import Calls, Timing, told
 from .config import Configs
+from .keepers import Keepers
 from .origins import OriginChanged, Origins
 from .scrub import Scrubber
 from .store import (
@@ -87,6 +88,9 @@ from .store import (
     Workspace,
     WorkspaceStore,
 )
+
+if TYPE_CHECKING:
+    from ..flows.store import WorkspaceLayout
 
 log = logging.getLogger(__name__)
 
@@ -496,6 +500,17 @@ def values_of(request) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
     return params, headers
 
 
+def _exact(name: str) -> str:
+    """``name``, when `valid_name` returns it unchanged, else raise
+    `InvalidName`: one it would trim addresses another workspace's folder."""
+    if valid_name(name, "workspace name") != name:
+        raise InvalidName(
+            f"{name!r} is not a workspace name as written: drop the surrounding "
+            "spaces"
+        )
+    return name
+
+
 class Workspaces:
     """Resolves a named workspace to the browser it holds, through a ``WorkspaceStore``.
 
@@ -522,6 +537,9 @@ class Workspaces:
         configs: Configs | None = None,
         tags: Callable[[str], dict[str, int]] | None = None,
         unnamed: str = sessions.DEFAULT,
+        keepers: Keepers | None = None,
+        layout: WorkspaceLayout | None = None,
+        clock: Callable[[], float] = time.time,
     ):
         self.actions = actions
         self.store = store if store is not None else MemoryStore()
@@ -558,6 +576,14 @@ class Workspaces:
         # (`FlowStore.flows_here`), or None with no flow store: then nothing
         # is hinted. Asked only by `_hint`, never inside a store write.
         self.hints = hints
+        # What keeps a workspace (`workspace.keepers`): asked for the admin
+        # list's `kept_by` and for an open of a workspace with no record.
+        self.keepers = keepers if keepers is not None else Keepers()
+        # The folders the flows and files live in, or None with no data
+        # directory: where `bury` deletes a gone workspace's folder from.
+        self.layout = layout
+        # The time the list's states and an open are judged by; a test sets it.
+        self.clock = clock
         # Each workspace's own config (`workspace.config`): none without one.
         self.configs = configs if configs is not None else Configs(None)
         # The tags in use in a workspace's flows (`FlowStore.tags_in_use`), or
@@ -1007,6 +1033,79 @@ class Workspaces:
         # Written old again since: nothing is written, and the next read moves it.
         return stored, None if note is _OLD else note
 
+    def wake(self, name: str) -> Workspace:
+        """Make ``name`` active now (WS-97): stamp its last use, making its
+        record when absent and a keeper keeps it. Raises `faults.NotFound` for a
+        workspace with no record and no keeper, and `InvalidName` for a name
+        `valid_name` would change."""
+        _exact(name)
+        keeps = self.keepers.keeps(name)
+        now = self.clock()
+
+        def stamp(r: Workspace | None):
+            return replace(r or Workspace(), used_at=now), None
+
+        record, _ = self.change_shared(name, stamp, create=bool(keeps))
+        if record is None:
+            raise faults.NotFound(
+                f"no workspace called {name}: it has no record and nothing keeps it"
+            )
+        return record
+
+    def bury(self, name: str) -> bool:
+        """Delete the folder of ``name`` when nothing keeps it (WS-98): true
+        when a folder was deleted.
+
+        Stops for the shared library, a name no folder can have, a live record
+        and any keeper; then `WorkspaceLayout.bury_folder` stops for a folder
+        touched within the store's ``ttl``, or one that is a link. Just before
+        the rename it asks again for a keeper and, last, a record, and only
+        when there is neither forgets the records left under the name. The
+        forget comes before the rename because a concurrent first open of the
+        same name seats its records only after it sees the folder gone or
+        renamed: a forget after the rename could delete what that open has just
+        written. So a bury that stops before the rename forgets nothing, and
+        leftover records with no folder lapse by their own TTL. A rename that
+        fails after the forget leaves the folder with no records, and the next
+        list retries.
+
+        Never runs inside a store write: it reads the store and the disk.
+        """
+        if name == GLOBAL_WORKSPACE or self.layout is None:
+            return False
+        try:
+            _exact(name)
+        except InvalidName:
+            return False
+        if self.store.get(name) is not None or self.keepers.keeps(name):
+            return False
+        ttl = getattr(self.store, "ttl", DEFAULT_TTL_SECONDS)
+
+        def gone() -> bool:
+            # The record last, so only a record seated between it and the
+            # forget is lost: nothing locks one workspace.
+            if self.keepers.keeps(name) or self.store.get(name) is not None:
+                return False
+            self.forget(name)
+            return True
+
+        try:
+            outcome = self.layout.bury_folder(name, ttl, self.clock(), gone=gone)
+        except InvalidName:
+            return False
+        except OSError as exc:
+            log.warning(
+                "workspace %s: its folder was not deleted: %s",
+                sessions.logged(name), type(exc).__name__,
+            )
+            return False
+        if outcome != "buried":
+            return False
+        log.info(
+            "workspace %s: gone, its folder was deleted", sessions.logged(name)
+        )
+        return True
+
     def migrate_all(self) -> int:
         """Move every record in the shape before WS-81 (`migrated`), once at
         boot, and answer how many moved. A workspace that fails is logged by
@@ -1071,6 +1170,10 @@ class Workspaces:
                 return None, None
             return None, "held"
 
+        if self.store.get(workspace) is None:
+            # An old folder nothing keeps goes before the new record starts,
+            # so the new workspace never shows the gone one's files (WS-98).
+            self.bury(workspace)
         # The name first, so a record whose write fails is never one no
         # listing shows: the name with no record is what a listing prunes
         # (`listed`). Listed again after, in case a listing pruned it in

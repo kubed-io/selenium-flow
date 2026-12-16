@@ -15,7 +15,6 @@ from __future__ import annotations
 import logging
 import os
 import threading
-from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import quote
@@ -28,7 +27,7 @@ from ..faults import Conflict
 from ..flows.library import load_typed, yaml_complaint
 from ..flows.store import WorkspaceLayout, open_regular
 from ..flows.tags import Filter
-from ..names import CONFIG_FILE, GLOBAL_WORKSPACE, InvalidName
+from ..names import CONFIG_FILE, InvalidName
 
 log = logging.getLogger(__name__)
 
@@ -134,9 +133,6 @@ class Configs:
         self._admin = admin
         self._cache: LRUCache = LRUCache(maxsize=CACHED)
         self._lock = threading.Lock()
-        # Told a workspace's name once its file is saved or removed, so its
-        # record's expiry follows at once (`WorkspaceStore.retain`).
-        self.retained: Callable[[str], None] = lambda _name: None
 
     @property
     def enabled(self) -> bool:
@@ -271,17 +267,6 @@ class Configs:
             return ""
         return f"{info.st_ino}-{info.st_size}-{info.st_mtime_ns}"
 
-    def kept_names(self) -> list[str]:
-        """Every workspace kept by a config, by name. Never the shared library:
-        no caller is named `global`."""
-        if self._layout is None:
-            return []
-        return [
-            name
-            for name in self._layout.workspaces()
-            if name != GLOBAL_WORKSPACE and self.kept(name)
-        ]
-
     # -- writes ----------------------------------------------------------------
 
     @staticmethod
@@ -297,17 +282,13 @@ class Configs:
         self.validate(text)
         self._layout.write_config(name, text)
         log.info("workspace %s: its config was saved (%s)", name, path.name)
-        self.retained(name)
 
     def remove(self, name: str) -> bool:
         """Remove the file. False when there was none."""
-        path = self._path(name)
-        try:
-            path.unlink()
-        except FileNotFoundError:
+        self._path(name)  # refuses with no data directory
+        if not self._layout.remove_config(name):
             return False
         log.info("workspace %s: its config was removed", name)
-        self.retained(name)
         return True
 
 

@@ -71,6 +71,7 @@ from .workspace import config as workspace_config
 from .workspace import locks
 from .workspace import settings as workspace_settings
 from .workspace import store as store_module
+from .workspace.keepers import ConfigKeeper, FilesKeeper, FlowsKeeper, Keepers
 from .workspace.sessions import DEFAULT, key_of
 from .workspace.store import WORKSPACE_NAMESPACE, WorkspaceStore
 from .workspace.workspaces import Workspaces, acting
@@ -311,15 +312,26 @@ class SeleniumMCP:
             recording_dir(settings) if settings.recording.enabled else None,
         )
 
-        # Each workspace's own config, read from its folder. A workspace
-        # that has one is kept: its record is written with no expiry.
+        # Each workspace's own config, read from its folder. Its keepers (a
+        # config, saved flows, files in Files) keep a workspace: its record's
+        # lifetime is asked of them (WS-94).
         self.configs = workspace_config.Configs(
             self.flows, admin=base + self.prefix if base else ""
         )
-        self.store.kept = self.configs.kept
-        # A store that predates `retain` follows at its next write instead.
-        self.configs.retained = getattr(self.store, "retain", self.configs.retained)
+        self.keepers = Keepers(
+            [
+                ConfigKeeper(self.configs),
+                *(
+                    [FlowsKeeper(self.flows), FilesKeeper(self.flows)]
+                    if self.flows is not None
+                    else []
+                ),
+            ]
+        )
+        self.store.keepers = self.keepers
         if self.flows is not None:
+            # A store that predates `retain` follows at its next write instead.
+            self.flows.retained = getattr(self.store, "retain", self.flows.retained)
             self.flows.global_filter = self.configs.global_filter
 
         # One bus and one monitor in this process. The monitor watches the
@@ -418,6 +430,8 @@ class SeleniumMCP:
             hints=self.flows.flows_here if self.flows is not None else None,
             catalogue=self.secrets,
             configs=self.configs,
+            keepers=self.keepers,
+            layout=self.flows,
             tags=self.flows.tags_in_use if self.flows is not None else None,
             # Who a moved record with no owner is held by (WS-90): whoever's
             # unnamed calls reached the old default.

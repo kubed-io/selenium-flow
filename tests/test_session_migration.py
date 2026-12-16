@@ -15,6 +15,7 @@ from kubed.selenium_flow.names import SCREENSHOTS_DIR
 from kubed.selenium_flow.principal import ADMIN, Principal
 from kubed.selenium_flow.server import SeleniumMCP
 from kubed.selenium_flow.workspace import sessions
+from kubed.selenium_flow.workspace.keepers import Keep, Keepers
 from kubed.selenium_flow.workspace.store import RedisStore
 from kubed.selenium_flow.workspace.workspaces import Caller, Workspaces
 
@@ -221,7 +222,7 @@ def test_the_admins_history_clear_on_an_old_record_moves_it_first():
 @pytest.mark.parametrize("kept", [False, True])
 def test_a_migrated_default_has_the_heads_lifetime(kept):
     workspaces, store, fake = moved()
-    store.kept = lambda workspace: kept
+    store.keepers = Keepers([lambda workspace: Keep("config", 1) if kept else None])
     workspaces.migrated("shop")
     assert fake.expiries[k("shop/default")] == (None if kept else store.ttl)
     assert fake.expiries[k("shop")] == (None if kept else store.ttl)
