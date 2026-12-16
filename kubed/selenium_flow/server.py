@@ -328,9 +328,9 @@ class SeleniumMCP:
             ]
         )
         self.store.keepers = self.keepers
-        # A store that predates `retain` follows at its next write instead.
-        self.configs.retained = getattr(self.store, "retain", self.configs.retained)
         if self.flows is not None:
+            # A store that predates `retain` follows at its next write instead.
+            self.flows.retained = getattr(self.store, "retain", self.flows.retained)
             self.flows.global_filter = self.configs.global_filter
 
         # One bus and one monitor in this process. The monitor watches the

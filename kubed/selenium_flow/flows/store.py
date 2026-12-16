@@ -207,6 +207,21 @@ class WorkspaceLayout:
 
     def __init__(self, root: str | Path):
         self.root = Path(root)
+        # Told after every write that can add or remove a keeper, so the
+        # workspace's record follows at once; the server wires it to the store.
+        self.retained: Callable[[str], None] = lambda _workspace: None
+
+    def _retain(self, workspace: str) -> None:
+        """Tell ``retained`` a keeper may have changed. The write is done, so a
+        failure only delays the record's expiry to its next write."""
+        try:
+            self.retained(workspace)
+        except Exception as exc:  # noqa: BLE001 - the write is done
+            # The type only: a store's error text can carry its address.
+            log.warning(
+                "workspace %s: its record's expiry follows at its next write: %s",
+                workspace, type(exc).__name__,
+            )
 
     def _resolved(self, *parts: str) -> Path:
         """A path inside the data directory, or refuse.
@@ -239,6 +254,14 @@ class WorkspaceLayout:
     def write_config(self, workspace: str, text: str) -> None:
         """Replace a workspace's config whole. The caller validates it first."""
         _replace(self.config_path(workspace), text)
+        self._retain(workspace)
+
+    def remove_config(self, workspace: str) -> bool:
+        """Remove a workspace's config. False when there was none."""
+        if not _unlink(self.config_path(workspace)):
+            return False
+        self._retain(workspace)
+        return True
 
     def workspaces(self) -> list[str]:
         """Every workspace with a directory, for the admin view."""
@@ -489,11 +512,15 @@ class FlowStore(WorkspaceLayout):
         # returns.
         stored = {**document, "name": flow}
         _replace(path, dump(stored))
+        self._retain(workspace)
         return stored
 
     def delete(self, workspace: str, name: str) -> bool:
         """Remove one flow. False if it was not there."""
-        return _unlink(self._path(workspace, name))
+        removed = _unlink(self._path(workspace, name))
+        if removed:
+            self._retain(workspace)
+        return removed
 
     # -- the document as text, for the editor --------------------------------
 
@@ -510,6 +537,7 @@ class FlowStore(WorkspaceLayout):
     def write_text(self, workspace: str, name: str, text: str) -> None:
         """Store one flow's YAML verbatim. The caller validates it first."""
         _replace(self._path(workspace, name), text)
+        self._retain(workspace)
 
 
 class FileStore(WorkspaceLayout):
@@ -531,6 +559,12 @@ class FileStore(WorkspaceLayout):
     def file_path(self, workspace: str, name: str, folder: str = FILES_DIR) -> Path:
         """Where one file lives, checked: for a route that streams it from disk."""
         return self._file_path(workspace, name, folder)
+
+    def _retain_files(self, workspace: str, folder: str) -> None:
+        """Only Files keeps a workspace: a screenshot or a recording is
+        disposable, so its write changes no expiry."""
+        if folder == FILES_DIR:
+            self._retain(workspace)
 
     def move_in(
         self, workspace: str, source: Path, name: str, folder: str,
@@ -588,10 +622,12 @@ class FileStore(WorkspaceLayout):
                                 target.unlink()
                             raise OSError(errno.EINVAL, "not a regular file")
                         self._release(workspace, source, target, strict, held_stat)
+                        self._retain_files(workspace, folder)
                         return self._entry(target)
                 if self._claim_staged(staged, target):
                     staged = None
                     self._release(workspace, source, target, strict, held_stat)
+                    self._retain_files(workspace, folder)
                     return self._entry(target)
             raise AssertionError("unreachable")  # candidates is infinite
         finally:
@@ -796,6 +832,7 @@ class FileStore(WorkspaceLayout):
         """
         path = self._file_path(workspace, name, folder)
         _replace(path, data, sync=True)
+        self._retain_files(workspace, folder)
         return self._entry(path)
 
     def create_file(
@@ -810,11 +847,15 @@ class FileStore(WorkspaceLayout):
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("xb") as file:
             file.write(data)
+        self._retain_files(workspace, folder)
         return self._entry(path)
 
     def delete_file(self, workspace: str, name: str, folder: str = FILES_DIR) -> bool:
         """Remove one file. False if it was not there."""
-        return _unlink(self._file_path(workspace, name, folder))
+        removed = _unlink(self._file_path(workspace, name, folder))
+        if removed:
+            self._retain_files(workspace, folder)
+        return removed
 
     def clear_folder(self, workspace: str, folder: str) -> int:
         """Delete every file in one folder, returning how many went.

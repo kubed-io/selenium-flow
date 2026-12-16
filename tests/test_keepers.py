@@ -3,8 +3,15 @@
 
 from __future__ import annotations
 
+import logging
+
 from kubed.selenium_flow.flows.store import LocalFlowStore
-from kubed.selenium_flow.names import InvalidName
+from kubed.selenium_flow.names import (
+    FILES_DIR,
+    RECORDINGS_DIR,
+    SCREENSHOTS_DIR,
+    InvalidName,
+)
 from kubed.selenium_flow.workspace.config import Configs
 from kubed.selenium_flow.workspace.keepers import (
     ConfigKeeper,
@@ -13,6 +20,7 @@ from kubed.selenium_flow.workspace.keepers import (
     Keep,
     Keepers,
 )
+from tests.fakes import seated
 
 
 class Fixed:
@@ -99,3 +107,66 @@ def test_the_built_in_keepers_count_what_their_listings_show(tmp_path):
     assert FilesKeeper(store)("shop") == Keep("files", 2)
     assert FlowsKeeper(store)("empty") is None
     assert ConfigKeeper(Configs(store))("shop") is None
+
+
+# ---- writes that can add or remove a keeper retain the record (WS-94) -------
+
+FLOW = {"description": "log in", "steps": [{"tool": "navigate", "args": {"url": "https://example.com/"}}]}
+TEXT = "description: log in\nsteps: []\n"
+
+
+def raising_hook(exc: Exception):
+    def hook(_workspace):
+        raise exc
+
+    return hook
+
+
+def test_every_write_that_can_add_or_remove_a_keeper_retains(tmp_path):
+    source = tmp_path / "elsewhere" / "z.png"
+    source.parent.mkdir()
+    source.write_bytes(b"1")
+    store = LocalFlowStore(tmp_path / "data")
+    told: list[str] = []
+    store.retained = told.append
+    store.save("a", "login", FLOW)
+    store.write_text("b", "login", TEXT)
+    store.delete("a", "login")
+    store.write_file("c", "x.pdf", b"1")
+    store.create_file("d", "y.pdf", b"1")
+    store.delete_file("c", "x.pdf")
+    store.move_in("e", source, "z.png", FILES_DIR, strict=True)
+    store.write_config("f", "flows: {}\n")
+    store.remove_config("f")
+    assert told == ["a", "b", "a", "c", "d", "c", "e", "f", "f"]
+
+
+def test_screenshots_and_recordings_retain_nothing(tmp_path):
+    store = LocalFlowStore(tmp_path / "data")
+    told: list[str] = []
+    store.retained = told.append
+    for folder in (SCREENSHOTS_DIR, RECORDINGS_DIR):
+        source = tmp_path / f"{folder}.png"
+        source.write_bytes(b"1")
+        store.write_file("a", "w.png", b"1", folder)
+        store.move_in("a", source, "m.png", folder)
+        store.delete_file("a", "w.png", folder)
+        store.clear_folder("a", folder)
+    assert told == []
+
+
+def test_a_retain_that_fails_leaves_the_write_done(tmp_path, caplog):
+    store = LocalFlowStore(tmp_path)
+    store.retained = raising_hook(ConnectionError("redis://user:pw@host"))
+    with caplog.at_level(logging.WARNING):
+        store.save("a", "login", FLOW)
+    assert store.names("a") == ["login"]
+    assert "ConnectionError" in caplog.text and "pw" not in caplog.text
+
+
+def test_a_saved_flow_keeps_the_record_at_once(data_server):
+    seated(data_server.store, "shop")
+    data_server.flows.save("shop", "login", FLOW)
+    assert data_server.store._data["shop"][0] == float("inf")
+    data_server.flows.delete("shop", "login")
+    assert data_server.store._data["shop"][0] < float("inf")
