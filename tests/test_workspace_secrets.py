@@ -1,0 +1,185 @@
+"""A view per workspace: the global secrets and the workspace's own, held as one
+snapshot. Global wins a name clash, refusing the workspace's entry whole."""
+
+from types import SimpleNamespace
+
+import pytest
+
+from kubed.selenium_flow import secrets
+from kubed.selenium_flow.secrets import Catalogue, FilesystemSource
+
+from .fakes import MappedSource
+from .test_secrets import make_secret
+
+A = "https://a.example.com"
+
+clock = [0.0]
+
+
+@pytest.fixture(autouse=True)
+def _frozen():
+    """Each test starts the frozen clock at zero, whatever ran before it."""
+    clock[0] = 0.0
+
+
+def scoped(listing) -> list:
+    return [(e["name"], e["scope"]) for e in listing["secrets"]]
+
+
+def test_a_view_holds_the_global_secrets_and_its_own_never_another_workspaces(tmp_path):
+    make_secret(tmp_path, "shared", password="glob-111", _allowed_urls=A)
+    mapped = MappedSource({"a": {"mine": ([A], {"password": "mine-222"})},
+                           "b": {"theirs": ([A], {"password": "their-333"})}})
+    cat = Catalogue([FilesystemSource(tmp_path)], workspace_sources=[mapped])
+    assert scoped(cat.view("a").listing()) == [("mine", "workspace"), ("shared", "global")]
+    assert cat.view("a").entry("mine")["workspace"] == "a"
+    assert cat.view("a").entry("theirs") is None
+    assert cat.view("").entry("mine") is None
+    assert cat.view("a").value("mine", "password") == "mine-222"
+
+
+def test_a_clash_leaves_the_global_secret_whole_and_refuses_the_workspaces(tmp_path):
+    make_secret(tmp_path, "shared", password="glob-111", _allowed_urls=A)
+    alone = Catalogue([FilesystemSource(tmp_path)]).view("a").entry("shared")
+    mapped = MappedSource({"a": {"shared": (["https://b.example.com"], {"pin": "ws-444"})}})
+    view = Catalogue([FilesystemSource(tmp_path)], workspace_sources=[mapped]).view("a")
+    assert view.entry("shared") == alone
+    assert view.value("shared", "pin") is None
+    assert scoped(view.listing()) == [("shared", "global"), ("shared", "workspace")]
+    assert view.own()[0]["refused"] == (
+        "a global secret is named `shared`: rename this one in the workspace's config")
+
+
+def test_a_global_secret_added_later_refuses_the_workspaces_at_the_next_view(tmp_path):
+    mapped = MappedSource({"a": {"app": ([A], {"password": "ws-555"})}})
+    cat = Catalogue([FilesystemSource(tmp_path)], clock=lambda: clock[0],
+                    workspace_sources=[mapped])
+    assert cat.view("a").entry("app")["scope"] == "workspace"
+    make_secret(tmp_path, "app", password="glob-666", _allowed_urls=A)
+    clock[0] += secrets.CACHE_SECONDS + 1
+    view = cat.view("a")
+    assert view.entry("app")["scope"] == "global"
+    assert view.value("app", "password") == "glob-666"
+
+
+def test_a_workspace_change_is_seen_at_the_next_view(tmp_path):
+    mapped = MappedSource({"a": {"app": ([A], {"password": "one-777"})}})
+    cat = Catalogue([], clock=lambda: clock[0], workspace_sources=[mapped])
+    before = cat.view("a").revision()
+    mapped.change({"a": {"app": (["https://b.example.com"], {"password": "one-777"})}})
+    view = cat.view("a")
+    assert view.entry("app")["allowed_urls"] == ["https://b.example.com"]
+    assert view.revision() != before
+
+
+def test_a_global_token_that_moves_rebuilds_inside_the_cache(tmp_path):
+    make_secret(tmp_path, "app", password="tok-888", _allowed_urls=A)
+    token = ["one"]
+
+    class Tokened(FilesystemSource):
+        def token(self):
+            return token[0]
+
+    cat = Catalogue([Tokened(tmp_path)], clock=lambda: clock[0])
+    before = cat.view("a").revision()
+    make_secret(tmp_path, "later", password="tok-999", _allowed_urls=A)
+    assert cat.view("a").entry("later") is None
+    token[0] = "two"
+    view = cat.view("a")
+    assert view.entry("later") is not None and view.revision() != before
+
+
+def test_without_a_token_the_global_part_waits_for_the_cache(tmp_path):
+    cat = Catalogue([FilesystemSource(tmp_path)], clock=lambda: clock[0])
+    cat.view("a")
+    make_secret(tmp_path, "later", password="tok-999", _allowed_urls=A)
+    assert cat.view("a").entry("later") is None
+    clock[0] += secrets.CACHE_SECONDS + 1
+    assert cat.view("a").entry("later") is not None
+
+
+def test_a_view_reads_each_token_once_however_many_keys_it_reads(tmp_path):
+    make_secret(tmp_path, "g", user="g-user-1", password="g-pass-1", _allowed_urls=A)
+    calls = []
+
+    class Tokened(FilesystemSource):
+        def token(self):
+            calls.append(1)
+            return "one"
+
+    mapped = MappedSource({"a": {"w": ([A], {"user": "w-user-1", "password": "w-pass-1"})}})
+    view = Catalogue([Tokened(tmp_path)], workspace_sources=[mapped]).view("a")
+    view.leashed(), view.forms_for(A), view.revision(), view.value("g", "password")
+    assert (len(calls), mapped.tokens) == (1, 1)
+
+
+def test_a_token_that_raises_fails_the_view_even_with_a_good_one_cached(tmp_path):
+    class Broken(FilesystemSource):
+        broken = False
+
+        def token(self):
+            if self.broken:
+                raise OSError("store unreachable")
+            return 0
+
+    glob = Broken(tmp_path)
+    mapped = MappedSource({"a": {"app": ([A], {"password": "ws-1"})}})
+    cat = Catalogue([glob], clock=lambda: clock[0], workspace_sources=[mapped])
+    assert cat.view("a").entry("app")["scope"] == "workspace"
+    glob.broken = True
+    with pytest.raises(OSError):
+        cat.view("a")
+    glob.broken = False
+    assert cat.view("a").entry("app")["scope"] == "workspace"
+    mapped.broken = True
+    with pytest.raises(OSError):
+        cat.view("a")
+
+
+def test_a_key_moved_to_another_file_moves_the_revision(tmp_path):
+    mapped = MappedSource({"a": {"app": ([A], {"password": "ws-1"})}})
+    cat = Catalogue([], clock=lambda: clock[0], workspace_sources=[mapped])
+    before = cat.view("a").revision()
+    mapped.paths[("a", "app", "password")] = "/elsewhere/password"
+    mapped.change(mapped.mapped)
+    assert cat.view("a").revision() != before
+
+
+def test_nothing_usable_is_empty_and_nothing_at_all_is_off(tmp_path):
+    make_secret(tmp_path, "bare", password="bare-123")  # no leash: refused
+    mapped = MappedSource({"a": {"app": ([A], {"password": "ws-321"})}})
+    assert Catalogue([FilesystemSource(tmp_path)]).view("b").empty
+    assert not Catalogue([FilesystemSource(tmp_path)]).view("b").off
+    cat = Catalogue([], workspace_sources=[mapped])
+    assert cat.active and cat.view("b").off and not cat.view("a").off
+    assert not Catalogue([]).active
+
+
+def test_the_admin_listing_holds_every_workspaces_own_with_its_scope(tmp_path):
+    make_secret(tmp_path, "shared", password="glob-111", _allowed_urls=A)
+    mapped = MappedSource({"b": {"x": ([A], {"k": "bx-1"})}, "a": {"y": ([A], {"k": "ay-1"})}})
+    cat = Catalogue([FilesystemSource(tmp_path)], workspace_sources=[mapped])
+    listed = cat.listing_all(["b", "a"])
+    assert [(e["name"], e["scope"], e.get("workspace")) for e in listed["secrets"]] == [
+        ("shared", "global", None), ("y", "workspace", "a"), ("x", "workspace", "b")]
+    assert listed["count"] == 3
+
+
+def test_a_save_that_clashes_is_refused_naming_the_entry(tmp_path):
+    make_secret(tmp_path, "shared", password="glob-111", _allowed_urls=A)
+    config = SimpleNamespace(secrets=SimpleNamespace(entries={"shared": {}, "own": {}}))
+    with pytest.raises(ValueError) as refused:
+        Catalogue([FilesystemSource(tmp_path)]).refuse_clash("a", config)
+    assert str(refused.value) == (
+        "`secrets.entries.shared`: a global secret is named `shared`: "
+        "rename this one in the workspace's config")
+    Catalogue([FilesystemSource(tmp_path)]).refuse_clash(
+        "a", SimpleNamespace(secrets=None))
+
+
+def test_a_workspace_secret_naming_no_site_is_told_to_fix_its_workspace_yaml():
+    mapped = MappedSource({"a": {"app": ([], {"password": "ws-1"})}})
+    entry = Catalogue([], workspace_sources=[mapped]).view("a").entry("app")
+    assert entry["refused"] == (
+        "its allowed sites do not parse, so it cannot be used: fix "
+        "`secrets.entries.app.allowed_urls` in a/workspace.yaml, which names no usable site.")
