@@ -45,8 +45,11 @@ import os
 import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Protocol
+from typing import Any, ClassVar, Literal, Protocol
 from urllib.parse import urlsplit
+
+from kubed.mcp.entrypoints import Group
+from pydantic import BaseModel
 
 from .config import (
     FromEnv,
@@ -56,7 +59,7 @@ from .config import (
     SecretEntry,
     SecretsSettings,
 )
-from .names import InvalidName, valid_name
+from .names import DISTRIBUTION, InvalidName, valid_name
 from .redaction import Forms
 from .urls import host_of, scope_origin, scope_origin_of
 from .workspace import locks
@@ -141,6 +144,34 @@ def _usable(entry: dict) -> bool:
     return bool(entry.get("restricted")) and not entry.get("refused")
 
 
+GROUP = "secrets.selenium_flow.kubed.io"
+ROLES: tuple[str, ...] = ("source", "overlay")
+
+
+class SecretKind:
+    """One place secrets come from, registered in the `GROUP` entry-point group.
+
+    A source's secrets are whole and the first match wins; an overlay applies
+    over every source's secrets. `build` reads the kind's part of
+    `SecretsSettings` and returns what it makes, which may be nothing. `config`
+    is for a kind's own settings model, later.
+    """
+
+    kind: ClassVar[str]
+    role: ClassVar[Literal["source", "overlay"]]
+    order: ClassVar[int] = 100
+    config: ClassVar[type[BaseModel] | None] = None
+
+    @classmethod
+    def build(cls, settings: SecretsSettings, *, config_file: str | None) -> list[Any]:
+        raise NotImplementedError
+
+
+SECRET_KINDS = Group(
+    GROUP, base=SecretKind, name_attr="kind", required=True, distribution=DISTRIBUTION
+)
+
+
 class SecretSource(Protocol):
     """Somewhere secrets come from."""
 
@@ -153,10 +184,15 @@ class SecretSource(Protocol):
     def value(self, name: str, key: str) -> str | None: ...
 
 
-class FilesystemSource:
+class FilesystemSource(SecretKind):
     """One directory of secrets, in the shape Kubernetes mounts them."""
 
     kind = "filesystem"
+    role = "source"
+
+    @classmethod
+    def build(cls, settings: SecretsSettings, *, config_file: str | None) -> list[Any]:
+        return [cls(path) for path in settings.dirs]
 
     def __init__(self, root: str | Path):
         self.root = Path(root)
@@ -316,7 +352,7 @@ class ConfigKey:
         return self.overlay.stamp(self.ref)
 
 
-class ConfigEntries:
+class ConfigEntries(SecretKind):
     """`secrets.entries` from the config file: policy over collected secrets,
     and whole new ones.
 
@@ -330,6 +366,11 @@ class ConfigEntries:
     """
 
     kind = "config"
+    role = "overlay"
+
+    @classmethod
+    def build(cls, settings: SecretsSettings, *, config_file: str | None) -> list[Any]:
+        return [cls(settings.entries, config_file)] if settings.entries else []
 
     def __init__(
         self, entries: dict[str, SecretEntry], location: str | None, environ=None
@@ -650,17 +691,35 @@ class Catalogue:
         return self._forms(lambda entry: True)
 
 
+def kinds() -> list[type[SecretKind]]:
+    """The registered kinds in the order they are applied: sources, then
+    overlays, each by `order` and then name."""
+    found = list(SECRET_KINDS.discover().values())
+    for kind in found:
+        if kind.role not in ROLES:
+            raise TypeError(
+                f"{GROUP}: {kind.kind!r} has role {kind.role!r}; "
+                f"a kind is one of {', '.join(ROLES)}"
+            )
+    return sorted(found, key=lambda k: (ROLES.index(k.role), k.order, k.kind))
+
+
 def from_settings(
     conf: SecretsSettings, config_file: str | None = None
 ) -> Catalogue | None:
-    """The catalogue the config asks for, or None when there are no secrets."""
-    if not conf.dirs and not conf.entries:
+    """The catalogue built from the registered kinds, or None when none of them
+    made anything."""
+    sources: list[Any] = []
+    overlays: list[Any] = []
+    for kind in kinds():
+        made = kind.build(conf, config_file=config_file)
+        (sources if kind.role == "source" else overlays).extend(made)
+    if not sources and not overlays:
         log.info("secrets: off (set secrets.dirs or secrets.entries to enable them)")
         return None
-    overlay = ConfigEntries(conf.entries, config_file) if conf.entries else None
     log.info("secrets: %s director%s, %s from config", len(conf.dirs),
               "y" if len(conf.dirs) == 1 else "ies", len(conf.entries))
-    return Catalogue([FilesystemSource(path) for path in conf.dirs], config=overlay)
+    return Catalogue(sources, overlays=overlays)
 
 
 # ---------------------------------------------------------------------------

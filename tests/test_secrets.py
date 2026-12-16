@@ -323,6 +323,71 @@ def test_naming_directories_turns_them_on(tmp_path):
     assert len(catalogue.sources) == 1
 
 
+def test_the_directories_keep_their_order_and_the_config_overlays_them(tmp_path):
+    first, second = tmp_path / "zz-first", tmp_path / "aa-second"
+    make_secret(first, "app", username="alpha-11", _allowed_urls="https://a.test")
+    make_secret(second, "app", username="beta-22", _allowed_urls="https://a.test")
+    catalogue = secrets.from_settings(
+        SecretsSettings(dirs=[str(first), str(second)],
+                        entries={"app": SecretEntry(description="from config")}),
+        "/etc/selenium-flow/config.yaml",
+    )
+    entry = catalogue.entry("app")
+    assert entry["origins"] == [
+        {"source": "filesystem", "location": str(first)},
+        {"source": "config", "location": "/etc/selenium-flow/config.yaml"},
+    ]
+    assert entry["description"] == "from config"
+    assert catalogue.value("app", "username") == "alpha-11"
+
+
+def test_a_registered_kind_is_built_with_nothing_else_configured(tmp_path):
+    make_secret(tmp_path, "app", username="alpha-11", _allowed_urls="https://a.test")
+
+    class Probe(FilesystemSource):
+        kind = "probe"
+
+        @classmethod
+        def build(cls, settings, *, config_file):
+            return [cls(tmp_path)]
+
+    with secrets.SECRET_KINDS.add("probe", Probe):
+        catalogue = secrets.from_settings(SecretsSettings())
+    assert catalogue is not None
+    assert catalogue.entry("app")["origins"] == [
+        {"source": "probe", "location": str(tmp_path)}]
+
+
+def test_a_kind_is_refused_under_another_name_or_outside_the_base():
+    with pytest.raises(TypeError, match="not its entry name"):
+        secrets.SECRET_KINDS.add("other", FilesystemSource)
+    with pytest.raises(TypeError, match="not a subclass"):
+        secrets.SECRET_KINDS.add("plain", type("Plain", (), {"kind": "plain"}))
+
+
+def test_a_kind_with_no_known_role_stops_the_boot():
+    class Odd(FilesystemSource):
+        kind = "odd"
+        role = "cache"
+
+    with secrets.SECRET_KINDS.add("odd", Odd), pytest.raises(TypeError, match="odd"):
+        secrets.from_settings(SecretsSettings())
+
+
+def test_kinds_in_one_role_go_by_order_then_name():
+    class Early(FilesystemSource):
+        kind = "zz-early"
+        order = 50
+
+    class Late(FilesystemSource):
+        kind = "aa-late"
+        order = 200
+
+    with secrets.SECRET_KINDS.add("zz-early", Early), secrets.SECRET_KINDS.add("aa-late", Late):
+        assert [k.kind for k in secrets.kinds()] == [
+            "zz-early", "filesystem", "aa-late", "config"]
+
+
 # ---- the surface ---------------------------------------------------------------
 
 
