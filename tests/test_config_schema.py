@@ -82,6 +82,14 @@ def test_the_secret_definitions_are_not_a_leaf():
     assert "secrets.entries" not in {leaf.path for leaf in leaves()}
 
 
+def test_the_temp_key_is_structure_a_file_or_an_env_never_a_value():
+    assert not any(leaf.path.startswith("secrets.temp") for leaf in leaves())
+    assert SecretsSettings(temp={"key": {"env": "TEMP_KEY"}}).temp.key.env == "TEMP_KEY"
+    assert SecretsSettings().temp.key is None
+    with pytest.raises(ValueError):
+        SecretsSettings(temp={"key": {"value": "c2VjcmV0"}})
+
+
 def test_the_sensitive_settings_are_exactly_the_three():
     # The schema's set (config_schema's `sensitive: true`): a drift in kubed-mcp shows here.
     assert {leaf.path for leaf in leaves() if leaf.sensitive} == {
