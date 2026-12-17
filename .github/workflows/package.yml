@@ -13,14 +13,13 @@ name: 🗿 Package
 #   workflow_dispatch  manual — package an arbitrary ref
 #   workflow_call      publish.yml calls this with the freshly-created release
 #                      tag, so the distribution is built from the exact released
-#                      commit; its release job then attaches the artifact to the
-#                      GitHub Release
+#                      commit; its pypi and release jobs upload this artifact,
+#                      byte for byte
 #
 # The artifact is the handoff, and it is deliberately the ONLY output. Nothing
-# here talks to a package index: the release job downloads what this produced and
-# publishes it, so there is exactly one build and the file a user downloads is
-# byte-for-byte the file that was tested. A PyPI job would slot in the same way —
-# `needs: package`, download the artifact, upload it — without this file changing.
+# here talks to a package index: publish.yml's jobs download what this produced
+# and publish it, so there is exactly one build and the file a user downloads is
+# byte-for-byte the file that was tested.
 #
 # The version is not an input: setuptools_scm derives it from git, so whatever
 # ref is checked out already carries its own version.
