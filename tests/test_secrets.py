@@ -394,7 +394,8 @@ def test_kinds_in_one_role_go_by_order_then_name():
 
     with secrets.SECRET_KINDS.add("zz-early", Early), secrets.SECRET_KINDS.add("aa-late", Late):
         assert [k.kind for k in secrets.kinds()] == [
-            "zz-early", "filesystem", "aa-late", "config", "workspace"]
+            "zz-early", "filesystem", "aa-late", "temp", "config", "workspace",
+            "temp-workspace"]
 
 
 # ---- the surface ---------------------------------------------------------------

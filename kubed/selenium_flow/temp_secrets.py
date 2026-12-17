@@ -46,9 +46,16 @@ from typing import Any, Literal
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from .config import TempKeyEnv, TempKeyFile, TempSettings, bare_origins, key_names
+from .config import (
+    SecretsSettings,
+    TempKeyEnv,
+    TempKeyFile,
+    TempSettings,
+    bare_origins,
+    key_names,
+)
 from .names import valid_name
-from .secrets import _shown, declared_origin
+from .secrets import SecretKind, _shown, declared_origin
 
 log = logging.getLogger(__name__)
 
@@ -670,6 +677,99 @@ class TempStore:
                 client.expire(self._scopes_key, MAX_TTL)
                 held = sorted(held + back)
         return held
+
+
+class TempSecrets(SecretKind):
+    """The `global` temp secrets: a global source over the server's store.
+
+    It comes after the directories (`order`), and a name one of them or
+    `secrets.entries` holds is listed refused rather than dropped
+    (`shadowed_listed`). Its token is the store's for `global`, so an add, a
+    delete, a move or an expiry is seen at the next view.
+    """
+
+    kind = "temp"
+    role = "source"
+    scope = "global"
+    order = 200
+    config = TempSettings
+    shadowed_listed = True
+    wants = ("temp",)
+
+    @classmethod
+    def build(
+        cls, settings: SecretsSettings, *, config_file: str | None, configs=None,
+        temp: TempStore | None = None,
+    ) -> list[Any]:
+        return [cls(temp)] if temp is not None else []
+
+    def __init__(self, temp: TempStore):
+        self.temp = temp
+
+    def names(self) -> list[str]:
+        return self.temp.names(GLOBAL)
+
+    def entry(self, name: str) -> dict | None:
+        return self.temp.entry(GLOBAL, name)
+
+    def value(self, name: str, key: str) -> str | None:
+        return self.temp.value(GLOBAL, name, key)
+
+    def stamp(self, name: str) -> tuple:
+        return self.temp.stamp(GLOBAL, name)
+
+    def token(self) -> Hashable:
+        return self.temp.token(GLOBAL)
+
+    def used(self, name: str, key: str) -> None:
+        self.temp.used(GLOBAL, name)
+
+
+class WorkspaceTempSecrets(SecretKind):
+    """One workspace's temp secrets: a workspace source over the server's store.
+
+    A workspace named `global` holds none: that scope is the global kind's.
+    """
+
+    kind = "temp-workspace"
+    role = "source"
+    scope = "workspace"
+    order = 200
+    shadowed_listed = True
+    wants = ("temp",)
+
+    @classmethod
+    def build(
+        cls, settings: SecretsSettings, *, config_file: str | None, configs=None,
+        temp: TempStore | None = None,
+    ) -> list[Any]:
+        return [cls(temp)] if temp is not None else []
+
+    def __init__(self, temp: TempStore):
+        self.temp = temp
+
+    def names(self, workspace: str) -> list[str]:
+        return [] if workspace == GLOBAL else self.temp.names(workspace)
+
+    def entry(self, workspace: str, name: str) -> dict | None:
+        return self.temp.entry(workspace, name)
+
+    def value(self, workspace: str, name: str, key: str) -> str | None:
+        return self.temp.value(workspace, name, key)
+
+    def stamp(self, workspace: str, name: str) -> tuple:
+        return self.temp.stamp(workspace, name)
+
+    def token(self, workspace: str) -> Hashable:
+        return self.temp.token(workspace)
+
+    def used(self, workspace: str, name: str, key: str) -> None:
+        self.temp.used(workspace, name)
+
+    def workspaces(self) -> list[str]:
+        """The workspaces holding a live temp secret; none before the store is
+        bound, as `names` has none."""
+        return self.temp.scopes() if self.temp.bound else []
 
 
 def from_settings(
