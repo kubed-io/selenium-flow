@@ -419,12 +419,13 @@ class Workspace:
     def used(self, head: Session | None = None) -> float:
         """When the workspace was last used (WS-95): ``used_at``, or for a record
         without it (one an old pod wrote) the later of its newest history entry
-        and ``head``'s last use, else 0.0."""
+        and ``head``'s open or last call, else 0.0. Never ``head``'s last ping:
+        a ping is not a use."""
         if self.used_at:
             return self.used_at
         seen = [_seconds(v.get("at")) for v in self.history]
         if head is not None:
-            seen.append(head.last_used)
+            seen.append(max(head.opened_at, head.called_at))
         return max(seen, default=0.0)
 
     @classmethod
@@ -468,9 +469,11 @@ class Workspace:
         ttl: float = DEFAULT_TTL_SECONDS,
         session: str = session_keys.DEFAULT,
         sub_ttl: float = DEFAULT_SUB_TTL_SECONDS,
+        use: bool = True,
     ) -> Workspace:
         """The same record, ``session`` (a name) having landed on ``urls`` in
-        order, then pruned (`pruned`).
+        order, then pruned (`pruned`), its last use stamped now unless ``use``
+        is False: a keep-alive ping slides the record but is no use (WS-95).
 
         Each one with an origin moves that session's entry for the origin to
         the top with its URL and the time; another session's entry for it
@@ -489,6 +492,8 @@ class Workspace:
                         if (v["origin"], _tag(v)) != (origin, session)
                     ),
                 ]
+        if not use:
+            return replace(self, history=history).pruned(now, ttl, sub_ttl)
         return replace(self, history=history, used_at=now).pruned(now, ttl, sub_ttl)
 
     def pruned(

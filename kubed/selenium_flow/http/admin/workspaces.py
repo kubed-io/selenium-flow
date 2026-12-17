@@ -35,7 +35,7 @@ from ...workspace import sessions
 from ...workspace.calls import told
 from ...workspace.keepers import Keepers
 from ...workspace.store import Session, Workspace
-from ...workspace.workspaces import Caller
+from ...workspace.workspaces import Caller, dormant
 from .. import answer, links
 
 log = logging.getLogger(__name__)
@@ -590,8 +590,9 @@ def mount(
         ]
         # A workspace kept by something with no record is listed as one that has
         # never opened a browser (WS-96). One walk of the folders; a name
-        # nothing keeps is not a row, and its folder is deleted (WS-98).
-        bury = getattr(workspaces, "bury", None)
+        # nothing keeps is not a row. Its folder is the list GET's to delete
+        # (`bury_unkept`), never this build's: the broadcast rebuilds it on a
+        # timer, and nothing sweeps on one (WS-57).
         if flow_store is not None:
             for name in flow_store.workspaces():
                 if name in records or name == GLOBAL_WORKSPACE:
@@ -599,15 +600,6 @@ def mount(
                 keeps = keepers.keeps(name)
                 if keeps:
                     entries.append((name, Workspace(), Session(), keeps))
-                elif bury is not None:
-                    try:
-                        bury(name)
-                    except Exception as exc:  # noqa: BLE001 - the list goes on
-                        # The type only: a store's error text can carry its address.
-                        log.warning(
-                            "workspace %s: its folder was not deleted: %s",
-                            sessions.logged(name), type(exc).__name__,
-                        )
 
         rows = []
         for key, shared, record, keeps in entries:
@@ -678,9 +670,7 @@ def mount(
                     "kept": configs.kept(key),
                     # Active, or dormant: kept, and unused for longer than the
                     # store's ttl (WS-96).
-                    "state": (
-                        "active" if not keeps or now - used <= ttl else "dormant"
-                    ),
+                    "state": "dormant" if dormant(keeps, used, now, ttl) else "active",
                     "last_used": int(used) or None,
                     "kept_by": [k._asdict() for k in keeps],
                     # A hand edit too: the Config tab and its banner reload.
@@ -719,12 +709,45 @@ def mount(
         last_partial[0] = not grid_listed
         return {"workspaces": rows, "live_enabled": live_enabled}
 
+    def bury_unkept() -> int:
+        """Delete the folder of every workspace nothing keeps and no record
+        names (WS-98), and answer how many went. Names with a record are
+        skipped in one read of the store. The list GET's alone, a page load:
+        never the broadcast's rebuild or a header (WS-57). Blocking (it reads
+        the store and the disk), so run it in a worker thread."""
+        bury = getattr(workspaces, "bury", None)
+        if flow_store is None or bury is None:
+            return 0
+        names = [n for n in flow_store.workspaces() if n != GLOBAL_WORKSPACE]
+        store = getattr(workspaces, "store", None)
+        get_many = getattr(store, "get_many", None)
+        if names and get_many is not None:
+            recorded = get_many(names)
+            names = [n for n, rec in zip(names, recorded, strict=True) if rec is None]
+        buried = 0
+        for name in names:
+            try:
+                # `bury` stops for a record and a keeper itself.
+                buried += bool(bury(name))
+            except Exception as exc:  # noqa: BLE001 - the list goes on
+                # The type only: a store's error text can carry its address.
+                log.warning(
+                    "workspace %s: its folder was not deleted: %s",
+                    sessions.logged(name), type(exc).__name__,
+                )
+        return buried
+
     broadcast = Broadcast(workspaces_payload, partial=lambda: last_partial[0])
 
     @mcp.custom_route(
         f"{prefix}/admin/workspaces", methods=["GET"], name="admin_workspaces")
     @guarded
     async def admin_workspaces(request: Request) -> JSONResponse:
+        # A page load sweeps first (WS-57, WS-98). A buried name was never a
+        # row, but after a burial the list answered is built after it, never
+        # the broadcast's from before.
+        if await run_in_threadpool(bury_unkept):
+            broadcast.invalidate()
         # What the open pages were just sent, when that is recent.
         payload = broadcast.fresh() or await run_in_threadpool(workspaces_payload)
         # A signed URL for the event stream, since EventSource cannot send a
@@ -889,8 +912,8 @@ def mount(
     @broadcast.changes
     async def admin_open_workspace(request: Request) -> JSONResponse:
         """Make a workspace active now (WS-97), and answer its row as the list
-        has it. A kept workspace with no record gets one; the shared library is
-        not a workspace."""
+        has it. A kept workspace with no record gets one; an active one is
+        answered as it is. The shared library is not a workspace."""
         key = request.path_params["key"]
         nothing = f"no workspace called {key}: it has no record and nothing keeps it"
 
@@ -899,6 +922,8 @@ def mount(
                 raise ValueError(
                     "the shared library is not a workspace: there is nothing to open"
                 )
+            # Its own name only: the list GET buries the rest (WS-57).
+            workspaces.bury(key)
             workspaces.wake(key)
             row = next(
                 (r for r in workspaces_payload()["workspaces"] if r["key"] == key),

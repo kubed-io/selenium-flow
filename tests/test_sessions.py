@@ -195,10 +195,12 @@ def test_a_workspace_write_slides_its_heads_key(backend):
 
 
 def test_a_pinged_head_keeps_its_workspace_record(backend, monkeypatch):
-    """A ping the Grid answered is use (WS-88): with no call at all, the head
-    pinged past `ttl` keeps its workspace's record, and so its place."""
+    """A ping the Grid answered slides the expiry (WS-88): with no call at all,
+    the head pinged past `ttl` keeps its workspace's record, and so its place.
+    It is not a use, so the last use stays the open's (WS-95)."""
     from types import SimpleNamespace
 
+    from kubed.selenium_flow.workspace import store as store_module
     from kubed.selenium_flow.workspace import workspaces as workspaces_module
     from kubed.selenium_flow.workspace.workspaces import Caller
 
@@ -206,7 +208,9 @@ def test_a_pinged_head_keeps_its_workspace_record(backend, monkeypatch):
 
     b = backend
     monkeypatch.setattr(workspaces_module, "time", SimpleNamespace(time=b.clock))
+    monkeypatch.setattr(store_module, "time", SimpleNamespace(time=b.clock))
     workspaces = manager(store=b.store)
+    b.at(10)
     workspaces.open_browser(Caller("shop"))
     browser = record_of(b.store, "shop").session_id
     for now in range(40, 400, 40):
@@ -218,6 +222,7 @@ def test_a_pinged_head_keeps_its_workspace_record(backend, monkeypatch):
     if b.fake is not None:
         assert (b.ttl("shop"), b.ttl("shop/default")) == (100, 100)
     assert shared_of(b.store, "shop").sessions == ["default"]
+    assert shared_of(b.store, "shop").used_at == 10
     assert record_of(b.store, "shop").pinged_at == 360
     assert workspaces.head_of("shop") == "default"
 
@@ -503,3 +508,6 @@ def test_last_use_is_stamped_by_a_visit_and_an_old_record_reads_one():
     assert old.used(Session(opened_at=45.0)) == 45.0
     assert old.used(None) == 40.0
     assert Workspace().used(None) == 0.0
+    # A ping is no use (WS-95): the head's open or its last call, never its ping.
+    head = Session(opened_at=10.0, called_at=20.0, pinged_at=99.0)
+    assert Workspace(sessions=["default"]).used(head) == 20.0
