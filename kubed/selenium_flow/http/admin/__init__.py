@@ -72,16 +72,18 @@ def register(
         if not catalogue.active:
             return JSONResponse({"enabled": False, "count": 0, "secrets": []})
 
-        def listed() -> dict:
+        def listed() -> tuple[dict, bool]:
             kept = workspaces.configs.kept_names() if workspaces is not None else []
-            return catalogue.listing_all(kept)
+            # Both read store tokens: here, in the threadpool, not on the loop.
+            enabled = not catalogue.shared_view().off or bool(catalogue.holders())
+            return catalogue.listing_all(kept), enabled
 
         try:
-            found = await run_in_threadpool(listed)
+            found, enabled = await run_in_threadpool(listed)
         except Exception as exc:  # noqa: BLE001 - errors.py says what it means
             return answer.refused(exc, "secrets", log)
         return JSONResponse({
-            "enabled": True,
+            "enabled": enabled,
             "count": found["count"],
             "secrets": found["secrets"],
         })

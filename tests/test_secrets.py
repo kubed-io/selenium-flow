@@ -496,7 +496,7 @@ async def test_with_no_directories_the_catalogue_says_so():
     from kubed.selenium_flow.server import SeleniumMCP
 
     server = untabbed(SeleniumMCP({"grid": {"url": "http://grid.invalid:4444"}}))
-    assert server.secrets.active is False
+    assert server.secrets.active is True
     with pytest.raises(MCPError, match=r"secrets\.dirs"):
         await server.mcp.server.read_resource(secrets.LIST_URI)
 

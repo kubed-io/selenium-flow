@@ -10,21 +10,24 @@ from types import SimpleNamespace
 
 import pytest
 
-from kubed.selenium_flow import faults, secrets
-from kubed.selenium_flow.config import SecretEntry, SecretsSettings
+from kubed.selenium_flow import faults, main, secrets
+from kubed.selenium_flow.config import ConfigError, SecretEntry, SecretsSettings
 from kubed.selenium_flow.secrets import (
     SHADOWED,
     Catalogue,
     ConfigEntries,
     FilesystemSource,
 )
+from kubed.selenium_flow.server import SeleniumMCP
 from kubed.selenium_flow.temp_secrets import (
     TempSecrets,
     TempStore,
     WorkspaceTempSecrets,
     parse,
 )
+from kubed.selenium_flow.workspace.keepers import Keep, Keepers, TempKeeper
 from kubed.selenium_flow.workspace.scrub import Scrubber
+from kubed.selenium_flow.workspace.store import MemoryStore, Workspace
 
 from .fakes import Clock, FlakyKeys, MappedSource
 from .test_secrets import make_secret
@@ -246,3 +249,40 @@ def test_from_settings_builds_the_temp_kinds_from_the_given_store(temp):
     assert [s.kind for s in cat.sources] == ["temp"]
     assert [s.kind for s in cat.workspace_sources] == ["temp-workspace"]
     assert not secrets.from_settings(SecretsSettings()).active
+
+
+def test_a_bad_temp_key_stops_the_boot_without_its_content(tmp_path):
+    key = tmp_path / "temp.key"
+    key.write_text("c2hvcnQ=")
+    with pytest.raises(ConfigError) as refused:
+        SeleniumMCP({"grid": {"url": "http://grid.invalid:4444"},
+                     "secrets": {"temp": {"key": {"file": str(key)}}}})
+    assert str(key) in str(refused.value) and "c2hvcnQ" not in str(refused.value)
+
+
+def test_a_server_always_has_the_temp_kinds():
+    server = SeleniumMCP({"grid": {"url": "http://grid.invalid:4444"}})
+    assert server.temp_secrets.engine == "memory"
+    assert "temp" in [s.kind for s in server.secrets.sources]
+    assert server.temp_secrets.retained == server.store.retain
+
+
+def test_the_boot_line_says_where_temp_secrets_live_and_whether_sealed():
+    sealed = TempStore(FlakyKeys(Clock()), engine="redis", prefix="p:", key=bytes(32))
+    cat = secrets.from_settings(SecretsSettings(), temp=sealed)
+    assert main._secrets_summary(cat, SecretsSettings(), sealed) == (
+        "0 dirs, 0 from config, temp in redis, encrypted")
+
+
+def test_a_workspace_kept_only_by_temp_secrets_lasts_until_the_last_expires(temp, clock):
+    store = MemoryStore(ttl=600, clock=clock)
+    store.keepers = Keepers([TempKeeper(temp)])
+    temp.retained = store.retain
+    store.set("a", Workspace())
+    temp.add("a", new("w", ttl=3600))
+    assert TempKeeper(temp)("a") == Keep("temp_secrets", 1, clock.now + 3600)
+    assert TempKeeper(temp)("b") is None
+    clock.now += 3599
+    assert store.get("a") is not None
+    clock.now += 2
+    assert store.get("a") is None

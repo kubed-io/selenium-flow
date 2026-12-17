@@ -29,14 +29,22 @@ from .urls import without_userinfo
 log = logging.getLogger(__name__)
 
 
-def _secrets_summary(catalogue, conf: SecretsSettings) -> str:
+def _secrets_summary(catalogue, conf: SecretsSettings, temp=None) -> str:
     """"off", or how many directories and how many config entries feed it,
-    and whether workspaces map their own."""
+    whether workspaces map their own, and where temp secrets live and whether
+    they are sealed."""
     if not catalogue.active:
         return "off"
     dirs, entries = len(conf.dirs), len(conf.entries)
-    mapped = ", mapped per workspace" if catalogue.workspace_sources else ""
-    return f"{dirs} dir{'s' if dirs != 1 else ''}, {entries} from config{mapped}"
+    mapped = (
+        ", mapped per workspace"
+        if any(s.kind == "workspace" for s in catalogue.workspace_sources)
+        else ""
+    )
+    held = ""
+    if temp is not None and any(s.kind == "temp" for s in catalogue.sources):
+        held = f", temp in {temp.engine}" + (", encrypted" if temp.encrypted else "")
+    return f"{dirs} dir{'s' if dirs != 1 else ''}, {entries} from config{mapped}{held}"
 
 
 def _telemetry_summary(telemetry: TelemetrySettings) -> str:
@@ -74,7 +82,7 @@ def build(loaded: LoadedConfig, components: Sequence[Component]) -> QuickMCP:
         server.workspaces.kind,
         ", ".join(server.plugin.skills) or "none",
         server.flows.kind if server.flows else "off",
-        _secrets_summary(server.secrets, settings.secrets),
+        _secrets_summary(server.secrets, settings.secrets, server.temp_secrets),
         "on" if server.collector else "off",
         _telemetry_summary(settings.telemetry),
     )

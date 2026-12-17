@@ -1418,6 +1418,7 @@ def register(
 ) -> None:
     """Serve the catalogue's endpoint. Its resource is
     `mcp.libraries.SecretLibrary`'s: secret:// is a library."""
+    from starlette.concurrency import run_in_threadpool
     from starlette.responses import JSONResponse
 
     from . import errors, faults
@@ -1440,7 +1441,7 @@ def register(
             caller = Caller.from_request(*values_of(request))
             if configs is not None and caller.named:
                 configs.check(caller.named)
-            return JSONResponse(listing(caller))
+            return JSONResponse(await run_in_threadpool(listing, caller))
         except Exception as exc:  # noqa: BLE001 - errors.py decides what it means
             return JSONResponse(
                 {"error": faults.message(exc)}, status_code=errors.status_for(exc)

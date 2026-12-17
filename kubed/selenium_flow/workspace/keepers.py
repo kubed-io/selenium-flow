@@ -1,7 +1,7 @@
 """What keeps a workspace, and how long its record lasts because of it.
 
 A keeper answers, for a workspace name, whether something of the workspace's
-own holds it (a config, saved flows, files, a temporary secret) and how much
+own holds it (a config, saved flows, files, a temp secret) and how much
 (WS-93). `Keepers` asks them in order, and gives a record its lifetime from
 the answers (WS-94): for ever at the first keep with no end, until the latest
 end when every keep has one, else the store's ``ttl``.
@@ -149,3 +149,18 @@ class FilesKeeper:
     def __call__(self, name: str) -> Keep | None:
         count = len(_listing(lambda: self._files.files(name, FILES_DIR)))
         return Keep(self.kind, count) if count else None
+
+
+class TempKeeper:
+    """A workspace with a live temp secret is kept until the last expires.
+    ``temp`` is duck-typed: it answers ``held(scope)`` as ``(count, until)``.
+    A read that fails raises, and `Keepers` keeps for ever on it."""
+
+    kind = "temp_secrets"
+
+    def __init__(self, temp):
+        self._temp = temp
+
+    def __call__(self, name: str) -> Keep | None:
+        count, until = self._temp.held(name)
+        return Keep(self.kind, count, until) if count else None
