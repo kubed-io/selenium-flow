@@ -6,12 +6,12 @@
     "url": "https://github.com/kubed-io/selenium-flow",
     "source": "github"
   },
-  "version": "0.4.0",
+  "version": "0.4.1",
   "packages": [
     {
       "registryType": "pypi",
       "identifier": "kubed-selenium-flow",
-      "version": "0.4.0",
+      "version": "0.4.1",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"
@@ -28,7 +28,7 @@
     },
     {
       "registryType": "oci",
-      "identifier": "docker.io/kubed/selenium-flow:v0.4.0",
+      "identifier": "docker.io/kubed/selenium-flow:v0.4.1",
       "transport": {
         "type": "stdio"
       },
