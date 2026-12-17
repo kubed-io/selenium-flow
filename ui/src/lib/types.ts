@@ -179,6 +179,12 @@ export interface SettingRow {
   sensitive?: boolean
   set?: boolean
 }
+/** One secret a workspace maps from the server's files or env vars; never a value. */
+export interface SecretMapping {
+  description?: string
+  allowed_urls: string[]
+  keys: Record<string, { from: 'file'; path: string; masked?: boolean } | { from: 'env'; name: string; masked?: boolean }>
+}
 /** A workspace's config, as `GET /admin/workspaces/{key}/config` answers it. */
 export interface ConfigPayload {
   text: string | null
