@@ -33,7 +33,7 @@ The browser lives on the Grid, so the server can restart without closing a tab, 
 
 ## 🔌 Every action over MCP and over HTTP
 
-Twenty actions, from [`navigate`](https://github.com/kubed-io/selenium-flow/wiki/navigate) and [`write`](https://github.com/kubed-io/selenium-flow/wiki/write) to [`outline`](https://github.com/kubed-io/selenium-flow/wiki/outline), [`screenshot`](https://github.com/kubed-io/selenium-flow/wiki/screenshot) and [`execute_script`](https://github.com/kubed-io/selenium-flow/wiki/execute_script). Each one is an MCP tool and an HTTP endpoint built from one definition, with the same arguments and the same answer. Hand a whole job to an agent, or drive the same steps from an n8n HTTP Request node or a shell:
+Twenty actions, from [`navigate`](https://github.com/kubed-io/selenium-flow/wiki/navigate) and [`write`](https://github.com/kubed-io/selenium-flow/wiki/write) to [`outline`](https://github.com/kubed-io/selenium-flow/wiki/outline), [`screenshot`](https://github.com/kubed-io/selenium-flow/wiki/screenshot) and [`execute_script`](https://github.com/kubed-io/selenium-flow/wiki/execute_script). Each one is an MCP tool and an HTTP endpoint built from one definition, with the same arguments and the same answer. Hand a whole job to an agent, or drive the same steps from an n8n HTTP Request node or a shell. With the quick start below running, this reads the first paragraph of the page the `demo` workspace has open:
 
 ```bash
 curl -X POST localhost:8000/browser/extract \
