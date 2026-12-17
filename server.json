@@ -1,11 +1,13 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.kubed/selenium-flow",
-  "description": "Drives a real Chrome or Firefox on Selenium Grid: one browser that stays open between calls.",
+  "title": "Selenium Flow",
+  "description": "Give AI agents a persistent browser on your Selenium Grid: MCP or HTTP, saved flows, hidden secrets.",
   "repository": {
     "url": "https://github.com/kubed-io/selenium-flow",
     "source": "github"
   },
+  "websiteUrl": "https://github.com/kubed-io/selenium-flow/wiki",
   "version": "0.4.1",
   "packages": [
     {
