@@ -15,6 +15,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
+from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import quote
@@ -23,11 +24,12 @@ import yaml
 from cachetools import LRUCache
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from ..config import FromEnv, FromFile, bare_origins, key_names
 from ..faults import Conflict
 from ..flows.library import load_typed, yaml_complaint
 from ..flows.store import WorkspaceLayout, open_regular
 from ..flows.tags import Filter
-from ..names import CONFIG_FILE, InvalidName
+from ..names import CONFIG_FILE, GLOBAL_WORKSPACE, InvalidName, valid_name
 
 log = logging.getLogger(__name__)
 
@@ -58,12 +60,83 @@ class FlowsConfig(_Strict):
         return rows
 
 
+def _key_ref(name, spec):
+    """The sentence refusing one key's spec (never its value), or None."""
+    if isinstance(spec, dict) and "value" in spec:
+        return (
+            f"key `{name}` takes `file` or `env`: "
+            "a workspace never holds a secret's value"
+        )
+    if isinstance(spec, dict) and "file" not in spec and "env" not in spec:
+        return (
+            f"key `{name}` names no `file` or `env`: "
+            "a workspace secret has no directory to provide one"
+        )
+    if (
+        not isinstance(spec, dict)
+        or ("file" in spec and "env" in spec)
+        or not set(spec) <= {"file", "env", "masked"}
+        or not isinstance(spec.get("file", ""), str)
+        or not isinstance(spec.get("env", ""), str)
+        or not isinstance(spec.get("masked", False), bool)
+    ):
+        return (
+            f"key `{name}` is exactly one of `{{file: <path>}}` "
+            "and `{env: <NAME>}`, with an optional `masked`"
+        )
+    return None
+
+
+class WorkspaceSecret(_Strict):
+    description: str | None = None
+    allowed_urls: list[str]
+    keys: dict[str, FromFile | FromEnv]
+
+    @field_validator("keys", mode="before")
+    @classmethod
+    def _refs(cls, keys):
+        if isinstance(keys, dict):
+            said = [s for s in (_key_ref(k, v) for k, v in keys.items()) if s]
+            if said:
+                raise ValueError("; ".join(said))
+        return keys
+
+    @field_validator("keys")
+    @classmethod
+    def _names(cls, keys):
+        if not keys:
+            raise ValueError("names no key: add at least one under `keys`")
+        return key_names(keys)
+
+    @field_validator("allowed_urls")
+    @classmethod
+    def _origins(cls, urls):
+        if not urls:
+            raise ValueError(
+                "names no site: list one origin per item, "
+                "such as `https://app.example.com`"
+            )
+        return bare_origins(urls)
+
+
+class WorkspaceSecrets(_Strict):
+    entries: dict[str, WorkspaceSecret] | None = None
+
+    @field_validator("entries")
+    @classmethod
+    def _names(cls, entries):
+        if entries is None:
+            return None
+        return {valid_name(name, "secret name"): e for name, e in entries.items()}
+
+
 class WorkspaceConfig(_Strict):
     flows: FlowsConfig | None = None
+    secrets: WorkspaceSecrets | None = None
 
 
 # Every setting the file may hold, by path. Each defaults to unset (None).
-SETTINGS = ("flows.global",)
+SETTINGS = ("flows.global", "secrets.entries")
 
 
 class Loaded(NamedTuple):
@@ -83,7 +156,17 @@ def _problems(exc: ValidationError) -> str:
     said = []
     for error in exc.errors(include_url=False):
         where = ".".join(str(part) for part in error["loc"])
-        if error["type"] == "extra_forbidden":
+        loc = error["loc"]
+        if (
+            error["type"] == "extra_forbidden"
+            and len(loc) == 4
+            and loc[:2] == ("secrets", "entries")
+        ):
+            said.append(
+                f"`{where}` is not a field of a workspace secret: "
+                "it takes description, allowed_urls and keys"
+            )
+        elif error["type"] == "extra_forbidden":
             said.append(
                 f"`{where}` is not a setting {CONFIG_FILE} holds: "
                 f"it holds {', '.join(SETTINGS)}"
@@ -119,6 +202,31 @@ def _value(config: WorkspaceConfig | None, path: str):
     return value
 
 
+def _secret_rows(config: WorkspaceConfig | None) -> dict | None:
+    """The mappings a config holds, as names, paths and sites: never a value."""
+    section = None if config is None else config.secrets
+    if section is None or not section.entries:
+        return None
+    entries = {}
+    for name, entry in section.entries.items():
+        row = {}
+        if entry.description is not None:
+            row["description"] = entry.description
+        row["allowed_urls"] = list(entry.allowed_urls)
+        keys = {}
+        for key, ref in entry.keys.items():
+            if isinstance(ref, FromFile):
+                shown = {"from": "file", "path": ref.file}
+            else:
+                shown = {"from": "env", "name": ref.env}
+            if not ref.masked:
+                shown["masked"] = False
+            keys[key] = shown
+        row["keys"] = keys
+        entries[name] = row
+    return entries
+
+
 class Configs:
     """Every workspace's config, read just in time from its folder.
 
@@ -133,6 +241,9 @@ class Configs:
         self._admin = admin
         self._cache: LRUCache = LRUCache(maxsize=CACHED)
         self._lock = threading.Lock()
+        # Asked of a config after it validates and before it is written; it
+        # raises ValueError to refuse the save. Set by the server.
+        self.guard: Callable[[str, WorkspaceConfig], None] = lambda _name, _config: None
 
     @property
     def enabled(self) -> bool:
@@ -215,7 +326,10 @@ class Configs:
         file sets it, ``default`` otherwise."""
         rows = {}
         for path in SETTINGS:
-            value = _value(loaded.config, path)
+            if path == "secrets.entries":
+                value = _secret_rows(loaded.config)
+            else:
+                value = _value(loaded.config, path)
             rows[path] = {
                 "value": value,
                 "source": "default" if value is None else "workspace",
@@ -256,6 +370,17 @@ class Configs:
             return False
         return True
 
+    def kept_names(self) -> list[str]:
+        """Every workspace whose folder holds a config, valid or not, but
+        ``global``."""
+        if self._layout is None:
+            return []
+        return sorted(
+            name
+            for name in self._layout.workspaces()
+            if name != GLOBAL_WORKSPACE and self.kept(name)
+        )
+
     def revision(self, name: str) -> str:
         """A token that changes whenever this workspace's file does, written or
         removed; "" when there is none. One stat, nothing parsed."""
@@ -279,7 +404,7 @@ class Configs:
     def save(self, name: str, text: str) -> None:
         """Validate ``text`` and write it whole, renamed over the old file."""
         path = self._path(name)
-        self.validate(text)
+        self.guard(name, self.validate(text))
         self._layout.write_config(name, text)
         log.info("workspace %s: its config was saved (%s)", name, path.name)
 

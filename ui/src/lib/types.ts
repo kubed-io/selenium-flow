@@ -124,13 +124,15 @@ export interface FlowDoc {
 
 export interface Secret {
   name: string
+  scope?: 'global' | 'workspace'
+  workspace?: string
   description?: string
   keys?: string[]
   restricted?: boolean
   refused?: string
   allowed_urls?: string[]
   allowed_urls_rejected?: string | string[]
-  origins?: { source: 'filesystem' | 'config'; location: string }[]
+  origins?: { source: 'filesystem' | 'config' | 'workspace'; location: string }[]
   key_sources?: Record<string, { from: 'filesystem' | 'file' | 'env' | 'value'; name?: string; path?: string; masked?: boolean }>
   keys_unresolved?: { key: string; reason: string }[]
   inline_keys?: string[]

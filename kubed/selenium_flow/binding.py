@@ -138,6 +138,8 @@ def bind_into(
     page: str | tuple[str, ...] | Callable[[], str | tuple[str, ...]],
     tool: str,
     say: Wording = AT_RUN,
+    *,
+    workspace: str = "",
 ) -> tuple[dict, dict[str, Id]]:
     """``kwargs`` with their secret typed into `text`, and which of them are guarded.
 
@@ -148,6 +150,9 @@ def bind_into(
     callable is read only once the pair has been checked, so a refused call
     costs no WebDriver round trip. Raises `secrets.Refused`, which each surface
     re-raises as its own.
+
+    The secret is looked up in ``workspace``'s view of the catalogue, built
+    once for the check and the bind, so both read one snapshot.
     """
     kwargs = dict(kwargs)
     reference = kwargs.pop(SECRET_ARG, None)
@@ -158,9 +163,10 @@ def bind_into(
     problems = check_pair({**kwargs, SECRET_ARG: reference}, say)
     if problems:
         raise secrets.Refused(problems[0])
-    entry = secrets.check(catalogue, reference, tool)  # before the page is read
+    view = None if catalogue is None else catalogue.view(workspace)
+    entry = secrets.check(view, reference, tool)  # before the page is read
     here = page() if callable(page) else page
-    kwargs[SUPPLIES] = secrets.bind(catalogue, reference, here, tool=tool)
+    kwargs[SUPPLIES] = secrets.bind(view, reference, here, tool=tool)
     if tool in READ_BACK_OFF:
         # A bound value is never read back, so there is nothing to redact.
         kwargs["read_back"] = False

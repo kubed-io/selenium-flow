@@ -7,6 +7,7 @@ over HTTP, so these go through `over_http`.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import logging
@@ -261,7 +262,7 @@ def workspace(data_server):
     from kubed.selenium_flow.principal import ADMIN_SUBJECT
     from kubed.selenium_flow.workspace import sessions
 
-    from .capture_events import done, log, nav_started, req
+    from .capture_events import done, log, nav_started, req, settled
     from .fakes import TOKEN_SESSION, seated
     from .test_capture_resources import SilentGrid
 
@@ -283,6 +284,7 @@ def workspace(data_server):
         done("r1", 500),
     ):
         capture.ingest(key, "s1", method, params)
+    asyncio.run(settled(capture, "s1"))
     data_server.flows.write_file(NAMED, "a.txt", b"abc")
     return data_server
 
@@ -425,7 +427,7 @@ def sessioned(data_server, monkeypatch):
     from kubed.selenium_flow.principal import ADMIN_SUBJECT
     from kubed.selenium_flow.workspace import sessions
 
-    from .capture_events import done, log, nav_started, req
+    from .capture_events import done, log, nav_started, req, settled
     from .fakes import TOKEN_SESSION, seated
     from .test_session_pointers import JAR, AliveGrid
 
@@ -448,6 +450,7 @@ def sessioned(data_server, monkeypatch):
         done("r1", 500),
     ):
         capture.ingest(tester, "g-tester", method, params)
+    asyncio.run(settled(capture, "g-tester"))
     calling_as(monkeypatch, NAMED)
     return data_server
 
@@ -818,7 +821,7 @@ def everything(sessioned):
     site, so every template has something to read."""
     from kubed.selenium_flow.workspace import sessions
 
-    from .capture_events import done, nav_started, req
+    from .capture_events import done, nav_started, req, settled
     from .fakes import TOKEN_SESSION
     from .test_session_pointers import JAR
 
@@ -836,6 +839,7 @@ def everything(sessioned):
         done("r1", 500),
     ):
         capture.ingest(own, "g-default", method, params)
+    asyncio.run(settled(capture, "g-default"))
     return sessioned
 
 

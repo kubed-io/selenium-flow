@@ -1,5 +1,7 @@
 """The Secrets tab's one endpoint: the catalogue, never a value."""
 
+import json
+
 import pytest
 from starlette.testclient import TestClient
 
@@ -79,3 +81,53 @@ def test_a_broken_store_answers_through_errors_not_a_bare_500(
     resp = TestClient(srv.mcp.server.http_app()).get("/admin/secrets", headers=AUTH)
     assert resp.status_code == 500
     assert resp.json() == {"error": "secrets store is unmounted"}
+
+
+@pytest.fixture
+def mapped_server(tmp_path, secrets_dir):
+    """A server with `demo` in `secrets.dirs`, and workspaces `a` and `b` each
+    mapping one secret of their own in `workspace.yaml`."""
+    data = tmp_path / "flows"
+    for ws, name in (("a", "app"), ("b", "own")):
+        (data / "workspaces" / ws).mkdir(parents=True)
+        (data / "workspaces" / ws / "workspace.yaml").write_text(json.dumps({"secrets": {"entries": {
+            name: {"allowed_urls": ["https://app.example.com"], "keys": {"k": {"env": "K"}}},
+        }}}))
+    srv = SeleniumMCP({
+        "grid": {"url": "http://grid.invalid:4444"}, "auth": {"token": TOKEN},
+        "data": {"dir": str(data)}, "secrets": {"dirs": str(secrets_dir)},
+    })
+    return TestClient(srv.mcp.server.http_app()), data
+
+
+def test_the_admin_listing_holds_every_workspaces_own(mapped_server):
+    client, _ = mapped_server
+    body = client.get("/admin/secrets", headers=AUTH).json()
+    assert [(s["name"], s["scope"], s.get("workspace")) for s in body["secrets"]] == [
+        ("demo", "global", None), ("app", "workspace", "a"), ("own", "workspace", "b")]
+    assert body["enabled"] is True and body["count"] == 3
+
+
+def test_the_admin_listing_survives_one_refused_config(mapped_server):
+    client, data = mapped_server
+    (data / "workspaces" / "c").mkdir()
+    (data / "workspaces" / "c" / "workspace.yaml").write_text("secrets: [")
+    resp = client.get("/admin/secrets", headers=AUTH)
+    assert resp.status_code == 200
+    assert {s.get("workspace") for s in resp.json()["secrets"]} == {None, "a", "b"}
+
+
+def test_a_workspaces_listing_is_its_own_then_the_global_ones(mapped_server):
+    client, _ = mapped_server
+    body = client.get("/admin/workspaces/a/secrets", headers=AUTH).json()
+    assert body["workspace"] == "a"
+    assert [(s["name"], s["scope"]) for s in body["secrets"]] == [
+        ("app", "workspace"), ("demo", "global")]
+    assert client.get("/admin/workspaces/a/secrets").status_code == 401
+
+
+def test_the_caller_lists_its_own_view(mapped_server):
+    client, _ = mapped_server
+    listed = client.get("/secrets", headers={**AUTH, "Sf-Workspace": "b"}).json()
+    assert [(s["name"], s["scope"]) for s in listed["secrets"]] == [
+        ("demo", "global"), ("own", "workspace")]

@@ -540,6 +540,9 @@ def chatty(server, name, entries=1000, text="x" * 300, requests=0, url_tail=""):
 
     key = seated(server.workspaces.store, name, settings={"capture": True})
     server.capture.attached(key, "s1", "chrome", "top-1", again=False)
+    # Capture holds a page's events until its build lands, which cannot land while this ingests
+    # synchronously; the hold's bounds are test_capture_store's.
+    server.capture.heard = None
     events = [nav_started("https://a.test/")]
     events += [log(f"{i} {text}", level="error" if i % 2 else "info", ts=1000.0 + i)
                for i in range(entries)]

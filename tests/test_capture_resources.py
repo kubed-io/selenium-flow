@@ -11,7 +11,7 @@ from kubed.selenium_flow.capture import OFF
 from kubed.selenium_flow.mcp import resources
 from kubed.selenium_flow.workspace import sessions
 
-from .capture_events import done, log, nav_started, req
+from .capture_events import done, log, nav_started, req, settled
 from .conftest import NAMED, NAMED_KEY, calling_as
 from .fakes import seated
 
@@ -94,6 +94,7 @@ async def test_each_answers_off_when_capture_is_not_on(server):
 
 async def test_the_console_passes_level_and_pages_through(server):
     capturing(server)
+    await settled(server.capture, "s1")
     assert [e["text"] for e in (await read(server, "workspace://console"))["entries"]] == ["boom"]
     narrowed = await read(server, "workspace://console/error/2")
     assert [e["text"] for e in narrowed["entries"]] == ["boom"]
@@ -143,6 +144,7 @@ async def test_a_bad_argument_through_read_resource_says_the_same(server, uri, s
 
 async def test_the_network_lists_a_request_and_one_opens(server):
     capturing(server)
+    await settled(server.capture, "s1")
     listing = await read(server, "workspace://network/failed")
     row = listing["requests"][0]
     assert row["id"] == "1.1" and row["status"] == 500
@@ -158,6 +160,7 @@ async def test_an_unknown_request_names_the_listing(server):
 
 async def test_reading_asks_the_grid_nothing(server):
     capturing(server)
+    await settled(server.capture, "s1")
     for uri in ("workspace://console", "workspace://network",
                 "workspace://network/1.1"):
         await read(server, uri)
@@ -225,6 +228,7 @@ def urls(view):
 
 async def test_the_console_narrows_by_a_segment(server):
     narrowable(server)
+    await settled(server.capture, "s1")
     assert texts(await read(server, "workspace://console/error")) == ["boom"]
     assert texts(await read(server, "workspace://console/warn")) == ["careful"]
     assert texts(await read(server, "workspace://console/all")) == ["hello", "careful", "boom"]
@@ -232,6 +236,7 @@ async def test_the_console_narrows_by_a_segment(server):
 
 async def test_pages_are_a_second_segment(server):
     narrowable(server)
+    await settled(server.capture, "s1")
     assert texts(await read(server, "workspace://console/all/2")) == [
         "hello", "careful", "boom", "earlier",
     ]
@@ -241,6 +246,7 @@ async def test_pages_are_a_second_segment(server):
 
 async def test_the_network_narrows_by_failed_and_xhr(server):
     narrowable(server)
+    await settled(server.capture, "s1")
     assert urls(await read(server, "workspace://network/failed")) == [
         "https://a.test/page", "https://a.test/api",
     ]
@@ -254,6 +260,7 @@ async def test_the_network_narrows_by_failed_and_xhr(server):
 
 async def test_a_request_id_is_still_a_request(server):
     narrowable(server)
+    await settled(server.capture, "s1")
     listed = (await read(server, "workspace://network/failed"))["requests"][0]
     one = await read(server, f"workspace://network/{listed['id']}")
     assert (one["id"], one["url"]) == (listed["id"], "https://a.test/page")
@@ -262,6 +269,7 @@ async def test_a_request_id_is_still_a_request(server):
 async def test_a_session_narrows_the_same(server):
     seated(server.workspaces.store, NAMED, session_id="s1", settings={"capture": True})
     narrowable(server, TESTER_KEY, "tester", "s2")
+    await settled(server.capture, "s2")
     assert texts(await read(server, "session://tester/console/error")) == ["boom"]
     assert texts(await read(server, "session://tester/console/all/2"))[-1] == "earlier"
     assert urls(await read(server, "session://tester/network/failed")) == [

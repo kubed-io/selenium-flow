@@ -5,6 +5,7 @@ nothing else in the server writes the file. A refused file stays readable and
 editable here, since this is how it gets fixed.
 """
 
+import json
 from urllib.parse import quote
 
 import pytest
@@ -42,7 +43,10 @@ def test_a_workspace_with_no_file_reads_as_defaults(client):
     body = client.get(url(), headers=AUTH).json()
     assert body == {
         "text": None,
-        "config": {"flows.global": {"value": None, "source": "default"}},
+        "config": {
+            "flows.global": {"value": None, "source": "default"},
+            "secrets.entries": {"value": None, "source": "default"},
+        },
         "error": None,
         "kept": False,
         "ttl": 86400,
@@ -54,7 +58,10 @@ def test_put_writes_the_text_as_given_and_answers_what_it_now_is(client, tmp_pat
     assert response.status_code == 200
     assert response.json() == {
         "text": VALID,
-        "config": {"flows.global": {"value": ["shop,login"], "source": "workspace"}},
+        "config": {
+            "flows.global": {"value": ["shop,login"], "source": "workspace"},
+            "secrets.entries": {"value": None, "source": "default"},
+        },
         "error": None,
         "kept": True,
         "ttl": 86400,
@@ -72,6 +79,26 @@ def test_put_refuses_what_does_not_validate_and_keeps_the_file(client, tmp_path,
     assert response.status_code == 400
     assert response.json()["error"]
     assert (tmp_path / "workspaces" / KEY / CONFIG_FILE).read_text() == VALID
+
+
+def test_a_save_that_names_a_global_secret_is_a_400_and_keeps_the_file(tmp_path):
+    from kubed.selenium_flow.server import SeleniumMCP
+
+    shared = tmp_path / "secrets" / "shared"
+    shared.mkdir(parents=True)
+    (shared / "p").write_text("glob-123")
+    server = SeleniumMCP({
+        "grid": {"url": "http://grid.invalid:4444"}, "auth": {"token": TOKEN},
+        "data": {"dir": str(tmp_path / "flows")},
+        "secrets": {"dirs": str(tmp_path / "secrets")},
+    })
+    client = TestClient(server.mcp.server.http_app())
+    resp = client.put("/admin/workspaces/desk/config", headers=AUTH, json={"text": json.dumps(
+        {"secrets": {"entries": {"shared": {"allowed_urls": ["https://a.example.com"],
+                                            "keys": {"p": {"env": "P"}}}}}})})
+    assert resp.status_code == 400
+    assert "a global secret is named `shared`" in resp.json()["error"]
+    assert client.get("/admin/workspaces/desk/config", headers=AUTH).json()["text"] is None
 
 
 def test_the_refusal_names_the_reason(client):

@@ -83,13 +83,13 @@ def test_an_env_key_is_read_at_bind_time_not_at_listing():
 
 
 def test_no_dirs_and_no_entries_is_off():
-    assert secrets.from_settings(SecretsSettings()) is None
+    assert secrets.from_settings(SecretsSettings()).active is False
 
 
 def test_a_blank_dirs_entry_is_off_not_the_working_directory():
     # dirs=[""] must normalise away to no dirs, same as an unset SECRETS_DIRS
     # — never a FilesystemSource("") exposing the process's cwd.
-    assert secrets.from_settings(SecretsSettings(dirs=[""])) is None
+    assert secrets.from_settings(SecretsSettings(dirs=[""])).active is False
 
 
 def test_a_declared_empty_leash_is_usable_nowhere():

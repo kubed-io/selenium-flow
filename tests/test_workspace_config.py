@@ -49,7 +49,10 @@ def write(tmp_path, text, name=NAME):
 def test_a_workspace_with_no_file_has_no_config(configs):
     loaded = configs.load(NAME)
     assert (loaded.config, loaded.error) == (None, None)
-    assert configs.rows(loaded) == {"flows.global": {"value": None, "source": "default"}}
+    assert configs.rows(loaded) == {
+        "flows.global": {"value": None, "source": "default"},
+        "secrets.entries": {"value": None, "source": "default"},
+    }
 
 
 def test_no_data_dir_is_no_config():
@@ -64,7 +67,8 @@ def test_a_file_sets_its_rows_and_says_so(configs, tmp_path):
     loaded = configs.load(NAME)
     assert loaded.error is None
     assert configs.rows(loaded) == {
-        "flows.global": {"value": ["shop,login", "admin"], "source": "workspace"}
+        "flows.global": {"value": ["shop,login", "admin"], "source": "workspace"},
+        "secrets.entries": {"value": None, "source": "default"},
     }
 
 
@@ -140,6 +144,84 @@ def test_a_row_that_is_not_a_tag_filter_is_refused_naming_it(configs, tmp_path):
     write(tmp_path, "flows:\n  global:\n  - shop\n  - 'Not A Tag!'\n")
     error = configs.load(NAME).error
     assert "`flows.global`" in error and "Not A Tag!" in error
+
+
+# ---- secrets -----------------------------------------------------------------
+
+
+def mapped(**entry):
+    return json.dumps({"secrets": {"entries": {"app": entry}}})
+
+
+LEASH = ["https://app.example.com"]
+
+
+def test_a_mapping_is_a_row_of_names_paths_and_sites_never_a_value(configs, tmp_path):
+    write(tmp_path, mapped(
+        description="The app's admin", allowed_urls=LEASH,
+        keys={"password": {"file": "/mnt/app/password"},
+              "token": {"env": "APP_TOKEN", "masked": False}},
+    ))
+    assert configs.rows(configs.load(NAME))["secrets.entries"] == {
+        "value": {"app": {
+            "description": "The app's admin",
+            "allowed_urls": ["https://app.example.com"],
+            "keys": {"password": {"from": "file", "path": "/mnt/app/password"},
+                     "token": {"from": "env", "name": "APP_TOKEN", "masked": False}},
+        }},
+        "source": "workspace",
+    }
+
+
+@pytest.mark.parametrize(("entry", "where", "says"), [
+    ({"allowed_urls": LEASH, "keys": {"password": {"value": "hunter2"}}},
+     "secrets.entries.app.keys", "never holds a secret's value"),
+    ({"allowed_urls": LEASH, "keys": {"password": {"masked": False}}},
+     "secrets.entries.app.keys", "names no `file` or `env`"),
+    ({"allowed_urls": LEASH, "keys": {"password": {"file": "/p", "env": "P"}}},
+     "secrets.entries.app.keys", "exactly one of"),
+    ({"allowed_urls": LEASH, "keys": {"password": {"file": "/p", "masked": "hunter2"}}},
+     "secrets.entries.app.keys", "exactly one of"),
+    ({"allowed_urls": LEASH, "keys": {"password": {"file": "/p"}}, "colour": "red"},
+     "secrets.entries.app.colour", "not a field of a workspace secret"),
+    ({"keys": {"password": {"file": "/p"}}}, "secrets.entries.app.allowed_urls", "required"),
+    ({"allowed_urls": [], "keys": {"password": {"file": "/p"}}},
+     "secrets.entries.app.allowed_urls", "names no site"),
+    ({"allowed_urls": ["https://app.example.com/login"], "keys": {"password": {"file": "/p"}}},
+     "secrets.entries.app.allowed_urls", "not a bare origin"),
+    ({"allowed_urls": LEASH, "keys": {}}, "secrets.entries.app.keys", "names no key"),
+])
+def test_a_mapping_the_server_could_not_hold_safely_is_refused_naming_where(
+    configs, tmp_path, entry, where, says
+):
+    write(tmp_path, mapped(**entry))
+    loaded = configs.load(NAME)
+    assert loaded.config is None
+    assert f"`{where}`" in loaded.error and says in loaded.error
+    assert "hunter2" not in loaded.error
+    assert "FromFile" not in loaded.error
+
+
+def test_save_asks_the_guard_before_it_writes(configs, tmp_path):
+    path = write(tmp_path, "flows:\n  global: [shop]\n")
+
+    def guard(name, config):
+        assert name == NAME and "app" in config.secrets.entries
+        raise ValueError("refused by the guard")
+
+    configs.guard = guard
+    with pytest.raises(ValueError, match="refused by the guard"):
+        configs.save(NAME, mapped(allowed_urls=LEASH, keys={"p": {"file": "/p"}}))
+    assert path.read_text() == "flows:\n  global: [shop]\n"
+
+
+def test_kept_names_are_the_workspaces_with_a_config(configs, tmp_path):
+    write(tmp_path, "", name="b")
+    write(tmp_path, "", name="a")
+    (tmp_path / "c").mkdir()
+    write(tmp_path, "", name="global")
+    assert configs.kept_names() == ["a", "b"]
+    assert Configs(None).kept_names() == []
 
 
 # ---- the cache -----------------------------------------------------------------

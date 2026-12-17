@@ -116,3 +116,23 @@ test('off, and an error (S1)', async () => {
   render(SecretsPane, { api })
   await vi.waitFor(() => expect(screen.getByText('nope')).toHaveClass('error'))
 })
+
+test('two entries sharing a name both render, one global and one from a workspace', async () => {
+  fakeFetch({ 'GET /admin/secrets': { body: {
+    enabled: true,
+    secrets: [
+      { name: 'login', keys: ['k'], restricted: true, allowed_urls: ['https://a'], scope: 'global' },
+      { name: 'login', keys: ['k'], scope: 'workspace', workspace: 'a', refused: 'a global secret has this name.' },
+    ],
+  } } })
+  const { container } = render(SecretsPane, { api })
+  await vi.waitFor(() => expect(screen.getByRole('heading', { name: 'Secrets' })).toBeInTheDocument())
+  expect(container.querySelectorAll('.card.secret')).toHaveLength(2)
+})
+
+test('a data-dir server with no secret anywhere says none are configured', async () => {
+  fakeFetch({ 'GET /admin/secrets': { body: { enabled: true, secrets: [] } } })
+  render(SecretsPane, { api })
+  await vi.waitFor(() => expect(screen.getByText('No secrets are configured on this server.')).toBeInTheDocument())
+  expect(screen.queryByRole('heading', { name: 'Secrets' })).toBeNull()
+})

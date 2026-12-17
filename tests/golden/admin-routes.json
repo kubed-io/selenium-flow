@@ -116,6 +116,11 @@
   ],
   [
     "GET",
+    "/admin/workspaces/{key}/secrets",
+    "admin_workspace_secrets"
+  ],
+  [
+    "GET",
     "/admin/workspaces/{key}/session",
     "admin_session"
   ],

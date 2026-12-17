@@ -780,6 +780,21 @@ SECRET_SCHEMAS = {
                     "means it cannot be used."
                 ),
             },
+            "scope": {
+                "type": "string",
+                "enum": ["global", "workspace"],
+                "description": (
+                    "Where it is defined: the server, for every workspace, or "
+                    "this workspace alone."
+                ),
+            },
+            "workspace": {
+                "type": "string",
+                "description": (
+                    "The workspace whose own secret this is. Present only on a "
+                    "workspace secret."
+                ),
+            },
             "refused": {
                 "type": "string",
                 "description": (

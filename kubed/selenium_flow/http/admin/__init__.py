@@ -25,6 +25,7 @@ from . import config as config_tab
 from . import files, flows, page, signed, site_data
 from . import live as live_view
 from . import workspaces as workspace_list
+from .workspaces import library
 
 log = logging.getLogger(__name__)
 
@@ -66,17 +67,46 @@ def register(
     @mcp.custom_route(f"{prefix}/admin/secrets", methods=["GET"], name="admin_secrets")
     @guarded
     async def admin_secrets(_request: Request) -> JSONResponse:
-        """The catalogue: every secret this server knows, never a value."""
-        if catalogue is None:
+        """The catalogue: every secret this server knows, the global ones and
+        each kept workspace's own, never a value."""
+        if not catalogue.active:
             return JSONResponse({"enabled": False, "count": 0, "secrets": []})
+
+        def listed() -> dict:
+            kept = workspaces.configs.kept_names() if workspaces is not None else []
+            return catalogue.listing_all(kept)
+
         try:
-            listed = await run_in_threadpool(catalogue.listing)
+            found = await run_in_threadpool(listed)
         except Exception as exc:  # noqa: BLE001 - errors.py says what it means
             return answer.refused(exc, "secrets", log)
         return JSONResponse({
             "enabled": True,
-            "count": listed["count"],
-            "secrets": listed["secrets"],
+            "count": found["count"],
+            "secrets": found["secrets"],
+        })
+
+    @mcp.custom_route(
+        f"{prefix}/admin/workspaces/{{key}}/secrets",
+        methods=["GET"],
+        name="admin_workspace_secrets",
+    )
+    @guarded
+    async def admin_workspace_secrets(request: Request) -> JSONResponse:
+        """One workspace's view: its own secrets first, then the global ones,
+        never a value."""
+        key = request.path_params["key"]
+        try:
+            workspace = library(key)
+            view = await run_in_threadpool(catalogue.view, workspace)
+            listed = view.own() + view.shared()
+        except Exception as exc:  # noqa: BLE001 - errors.py says what it means
+            return answer.refused(exc, f"the secrets of {key}", log)
+        return JSONResponse({
+            "enabled": catalogue.active,
+            "count": len(listed),
+            "workspace": workspace,
+            "secrets": listed,
         })
 
     @mcp.custom_route(
