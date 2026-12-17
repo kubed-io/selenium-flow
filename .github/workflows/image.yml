@@ -188,8 +188,9 @@ jobs:
         # a kubed-mcp release reinstalls the dependency layer
         fresh: kubed-mcp
         push: ${{ env.PUSH }}
-        username: ${{ secrets.DOCKER_USERNAME }}
-        password: ${{ secrets.DOCKER_PASSWORD }}
+        # A dry build never logs in, so it is handed no credentials.
+        username: ${{ env.PUSH == 'true' && secrets.DOCKER_USERNAME || '' }}
+        password: ${{ env.PUSH == 'true' && secrets.DOCKER_PASSWORD || '' }}
         repository: kubed/selenium-flow
 
     # Pyroscope reads .pyroscope.yaml from this repo at the profile's

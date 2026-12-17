@@ -295,25 +295,10 @@ jobs:
         badges: |
           test.yml
           quality.yml
-        footer: |
-          ## Install
-
-          Set `GRID_URL` first: [Installing](https://github.com/kubed-io/selenium-flow/wiki/Installing)
-
-          ```sh
-          pip install kubed-selenium-flow==${{ needs.version.outputs.version }}
-          selenium-flow
-          ```
-
-          ```sh
-          uvx kubed-selenium-flow@${{ needs.version.outputs.version }}
-          ```
-
-          ```sh
-          docker run -i --rm -e GRID_URL kubed/selenium-flow:${{ needs.version.outputs.tag }} --transport stdio
-          ```
-
-          Listed in the [MCP Registry](https://registry.modelcontextprotocol.io) as `io.kubed/selenium-flow`. The manual is the [wiki](${{ github.server_url }}/${{ github.repository }}/wiki).
+        pypi: kubed-selenium-flow
+        image: kubed/selenium-flow
+        mcp_registry: io.kubed/selenium-flow
+        install_note: 'Set `GRID_URL` first: [Installing](https://github.com/kubed-io/selenium-flow/wiki/Installing). The manual is the [wiki](https://github.com/kubed-io/selenium-flow/wiki).'
 
   # Last, so a listing never points at a package that is not out yet. A prerelease
   # skips it inside the action; a dry run validates and logs in, publishing nothing.

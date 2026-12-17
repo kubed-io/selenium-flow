@@ -9,7 +9,10 @@
 [![📸 Image Builder](https://github.com/kubed-io/selenium-flow/actions/workflows/image.yml/badge.svg)](https://github.com/kubed-io/selenium-flow/actions/workflows/image.yml)
 [![📖 Wiki](https://github.com/kubed-io/selenium-flow/actions/workflows/wiki.yml/badge.svg)](https://github.com/kubed-io/selenium-flow/wiki)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Docker](https://img.shields.io/badge/docker-kubed%2Fselenium--flow-2496ed?logo=docker&logoColor=white)](https://hub.docker.com/r/kubed/selenium-flow)
+[![Release](https://img.shields.io/github/v/release/kubed-io/selenium-flow?logo=github)](https://github.com/kubed-io/selenium-flow/releases)
+[![PyPI](https://img.shields.io/pypi/v/kubed-selenium-flow?logo=pypi&logoColor=white)](https://pypi.org/project/kubed-selenium-flow/)
+[![Docker](https://img.shields.io/docker/v/kubed/selenium-flow?sort=semver&logo=docker&logoColor=white&label=docker)](https://hub.docker.com/r/kubed/selenium-flow)
+[![MCP Registry](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fregistry.modelcontextprotocol.io%2Fv0.1%2Fservers%2Fio.kubed%252Fselenium-flow%2Fversions%2Flatest&query=%24.server.version&label=MCP%20Registry)](https://registry.modelcontextprotocol.io/v0.1/servers/io.kubed%2Fselenium-flow/versions/latest)
 [![FastMCP](https://img.shields.io/badge/FastMCP-4-8a2be2)](https://gofastmcp.com/)
 
 ---
@@ -143,15 +146,28 @@ Hosts that render [MCP Apps](https://modelcontextprotocol.io/extensions/apps/ove
 
 ## 📦 Install
 
-Three ways to run it as a stdio MCP server, each pointed at your Grid with `GRID_URL`:
+PyPI
 
-```bash
-pip install kubed-selenium-flow    # then run: selenium-flow
+```sh
+pip install kubed-selenium-flow
+selenium-flow
+```
+
+uvx
+
+```sh
 uvx kubed-selenium-flow
+```
+
+Docker Hub
+
+```sh
 docker run -i --rm -e GRID_URL kubed/selenium-flow --transport stdio
 ```
 
-It is `io.kubed/selenium-flow` in the [MCP Registry](https://registry.modelcontextprotocol.io). Client setup, and serving it over HTTP, are in [Installing](https://github.com/kubed-io/selenium-flow/wiki/Installing).
+MCP Registry · [io.kubed/selenium-flow](https://registry.modelcontextprotocol.io/v0.1/servers/io.kubed%2Fselenium-flow/versions/latest)
+
+Set `GRID_URL` to your Selenium Grid first. Client setup and serving over HTTP: [Installing](https://github.com/kubed-io/selenium-flow/wiki/Installing).
 
 ---
 
