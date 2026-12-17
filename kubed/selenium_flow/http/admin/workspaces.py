@@ -722,7 +722,16 @@ def mount(
         store = getattr(workspaces, "store", None)
         get_many = getattr(store, "get_many", None)
         if names and get_many is not None:
-            recorded = get_many(names)
+            try:
+                recorded = get_many(names)
+            except Exception as exc:  # noqa: BLE001 - the list goes on
+                # Nothing is buried while the store cannot say what it holds;
+                # the type only, as below.
+                log.warning(
+                    "could not read the workspace store, nothing buried: %s",
+                    type(exc).__name__,
+                )
+                return 0
             names = [n for n, rec in zip(names, recorded, strict=True) if rec is None]
         buried = 0
         for name in names:

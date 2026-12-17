@@ -135,10 +135,10 @@ def test_opening_an_active_workspace_writes_nothing_and_a_dormant_one_is_stamped
         row = answer.json()
         assert (row["key"], row["state"], row["last_used"]) == (name, "active", int(at))
         assert store.get(name).used_at == at
-    assert folder.exists()
     woke = client.post("/admin/workspaces/asleep/open").json()
     assert (woke["state"], woke["last_used"]) == ("active", int(now))
     assert store.get("asleep").used_at == now
+    assert folder.exists()
 
 
 def test_opening_refuses_global_an_unknown_name_and_no_credentials(data_server, client):
@@ -186,6 +186,24 @@ async def test_the_list_buries_a_stale_folder_nothing_keeps(
     assert not folder.exists()
     assert not list((tmp_path / "workspaces").glob(".gone-*"))
     assert "workspace stale: gone, its folder was deleted" in caplog.text
+
+
+def test_a_store_outage_buries_nothing_and_the_list_still_answers(
+    data_server, client, tmp_path, monkeypatch
+):
+    """The list GET buries nothing while the store cannot say what it holds,
+    and answers the empty, partial list it did before the sweep moved there."""
+    folder = stale(tmp_path)
+
+    def down(*_args):
+        raise ConnectionError("redis is down")
+
+    monkeypatch.setattr(data_server.store, "records", down)
+    monkeypatch.setattr(data_server.store, "get_many", down)
+    data_server.workspaces.clock = lambda: T0 + TTL + 1
+    answer = client.get("/admin/workspaces")
+    assert answer.status_code == 200 and answer.json()["workspaces"] == []
+    assert folder.exists()
 
 
 def test_no_admin_view_clear_save_or_end_is_a_use(data_server, client):
