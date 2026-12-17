@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from kubed.selenium_flow import faults, redaction, secrets
+from kubed.selenium_flow import binding, faults, redaction, secrets
 from kubed.selenium_flow.config import SecretsSettings
 from kubed.selenium_flow.flows.store import LocalFlowStore
 from kubed.selenium_flow.names import CONFIG_FILE
@@ -335,3 +335,43 @@ def test_a_token_that_raises_fails_the_scrub_closed(tmp_path, caplog):
         assert "glob-111" not in caplog.text
     finally:
         scrubber.close()
+
+
+# ---- binds take the view of their workspace ----------------------------------
+
+
+def test_a_bind_types_its_own_workspaces_secret_and_no_one_elses():
+    mapped = MappedSource({"a": {"x": ([A], {"password": "alpha-value-1"})}})
+    cat = Catalogue([], workspace_sources=[mapped])
+    ref = {"secret": {"name": "x", "key": "password"}, "selector": {"css": "#p"}}
+    given, _ = binding.bind_into(ref, cat, f"{A}/login", "write", workspace="a")
+    assert given[binding.SUPPLIES] == "alpha-value-1"
+    with pytest.raises(secrets.Refused, match="secrets are not enabled for this workspace"):
+        binding.bind_into(ref, cat, f"{A}/login", "write", workspace="b")
+
+
+def test_a_bound_write_reads_the_view_of_its_workspace():
+    from .test_secrets import write_host
+
+    mapped = MappedSource({"a": {"x": ([A], {"password": "alpha-value-1"})}})
+    typed = []
+    actions = SimpleNamespace(
+        page=lambda _sid: {"url": f"{A}/login"},
+        write=lambda _sid, text, **_: typed.append(text) or {"value": None, "url": f"{A}/login"},
+    )
+    secrets.perform_write(Catalogue([], workspace_sources=[mapped]), actions, write_host(),
+                          "a/default", {"selector": {"css": "#p"},
+                                        "secret": {"name": "x", "key": "password"}})
+    assert typed == ["alpha-value-1"]
+
+
+def test_a_workspace_whose_view_cannot_be_built_is_left_out_of_the_admin_listing(
+    tmp_path, caplog
+):
+    make_secret(tmp_path, "shared", password="glob-111", _allowed_urls=A)
+    mapped = MappedSource({"a": {"y": ([A], {"k": "ay-1"})}})
+    mapped.broken = True
+    listed = Catalogue([FilesystemSource(tmp_path)], workspace_sources=[mapped]).listing_all(
+        ["a"])
+    assert [(e["name"], e["scope"]) for e in listed["secrets"]] == [("shared", "global")]
+    assert "workspace a cannot be listed" in caplog.text

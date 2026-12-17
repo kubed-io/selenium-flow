@@ -811,9 +811,9 @@ def _secret_paths(prefix: str = "") -> dict:
                         "Names, keys and sites. Never a value.", _ref("SecretList")
                     ),
                     "400": _error(
-                        "No workspace named, two names given, or a server started "
-                        "with no secrets.dirs and no secrets.entries, so there "
-                        "are no secrets to list."
+                        "No workspace named, two names given, or no secret is "
+                        "configured on the server or mapped in this workspace, so "
+                        "there are none to list."
                     ),
                     "401": _error(UNAUTHORIZED),
                     "500": _error(UNEXPECTED),

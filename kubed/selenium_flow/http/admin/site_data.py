@@ -14,6 +14,7 @@ from starlette.responses import JSONResponse
 
 from ... import faults
 from ...site_data import snapshot as site_data
+from ...workspace import sessions
 from ...workspace.store import Session, Workspace
 from .. import answer
 from .workspaces import known_session
@@ -21,10 +22,13 @@ from .workspaces import known_session
 log = logging.getLogger(__name__)
 
 
-async def secret_rows(catalogue) -> list[dict]:
+async def secret_rows(catalogue, workspace: str) -> list[dict]:
+    """The secrets ``workspace``'s view lists, for its history's rows."""
     if not catalogue.active:
         return []
-    return (await run_in_threadpool(catalogue.listing))["secrets"]
+    return (await run_in_threadpool(lambda: catalogue.view(workspace).listing()))[
+        "secrets"
+    ]
 
 
 def live_sessions(workspaces, key: str) -> dict[str, Session]:
@@ -52,7 +56,7 @@ def mount(mcp, workspaces, catalogue, prefix, guarded, changes) -> None:
         it. Built per request; nothing is stored for it."""
         key = request.path_params["key"]
         try:
-            secrets = await secret_rows(catalogue)
+            secrets = await secret_rows(catalogue, sessions.split(key)[0])
             # Listed first: a listing moves a record in the shape before
             # WS-81 (WS-90).
             found = await run_in_threadpool(live_sessions, workspaces, key)

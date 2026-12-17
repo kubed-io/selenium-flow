@@ -1029,10 +1029,23 @@ class Catalogue:
 
     def listing_all(self, workspaces: Iterable[str]) -> dict:
         """Every secret on the server: the global ones by name, then each
-        workspace's own by workspace and name. For the admin, never scrubbed."""
-        listed = self.view("").shared()
+        workspace's own by workspace and name. For the admin, never scrubbed.
+
+        A workspace whose view cannot be built is logged by its name and the
+        failure's type, and left out: one broken store never hides the rest.
+        The global view's failure is the listing's."""
+        # `listing("")` is the global view's entries by name, its `shared()`.
+        listed = list(self.listing()["secrets"])
         for workspace in sorted(set(workspaces)):
-            listed.extend(self.view(workspace).own())
+            try:
+                own = self.view(workspace).own()
+            except Exception as exc:  # noqa: BLE001 - one workspace, logged and skipped
+                log.warning(
+                    "secrets: the secrets of workspace %s cannot be listed (%s)",
+                    workspace, type(exc).__name__,
+                )
+                continue
+            listed.extend(own)
         return {"count": len(listed), "secrets": listed}
 
     def refuse_clash(self, workspace: str, config) -> None:
@@ -1244,8 +1257,8 @@ def register(
 
 # Raised by the listing and by the bind, as different exception types.
 OFF = (
-    "secrets are not enabled on this server: it was started with no "
-    "secrets.dirs and no secrets.entries, so there is nowhere to read them from"
+    "secrets are not enabled for this workspace: the server has no secrets.dirs or "
+    "secrets.entries, and this workspace's workspace.yaml maps none"
 )
 
 # Only `write` types a value into a field. `execute_script` could read it back,
@@ -1312,7 +1325,7 @@ def check(view, reference, tool: str = "write") -> dict:
     return entry
 
 
-def bind(catalogue, reference, url: str | tuple[str, ...], tool: str = "write") -> str:
+def bind(view, reference, url: str | tuple[str, ...], tool: str = "write") -> str:
     """The value a `secret` reference names, or refuse.
 
     The only function in this package that returns a secret value, to the one
@@ -1324,8 +1337,11 @@ def bind(catalogue, reference, url: str | tuple[str, ...], tool: str = "write") 
     and each must be allowed, so the frame only tightens. A refusal names the
     first one that is not. A secret with no usable leash is refused before any
     page is considered (`check`).
+
+    ``view`` is the caller's workspace view (`Catalogue.view`), the one
+    `check` was asked of.
     """
-    entry = check(catalogue, reference, tool)
+    entry = check(view, reference, tool)
     name, key = reference["name"], reference["key"]
 
     # The audit lines name the secret as the catalogue resolved it, so nothing
@@ -1336,7 +1352,7 @@ def bind(catalogue, reference, url: str | tuple[str, ...], tool: str = "write") 
 
     pages = (url,) if isinstance(url, str) else tuple(url)
     for here in pages:
-        if catalogue.allows(name, here):
+        if view.allows(name, here):
             continue
         log.warning(
             "REFUSED binding secret %s/%s on %s: not an allowed site",
@@ -1351,9 +1367,9 @@ def bind(catalogue, reference, url: str | tuple[str, ...], tool: str = "write") 
             + (allowed or "nowhere — its allowed_urls list is empty or does not parse")
         )
 
-    value = catalogue.value(name, key)
+    value = view.value(name, key)
     if value is None:
-        reason = catalogue.unresolved(name, key)
+        reason = view.unresolved(name, key)
         raise Refused(
             f"the secret {name!r} cannot read {key!r}: {reason}" if reason
             else f"the secret {name!r} has no readable value for {key!r}"
@@ -1436,6 +1452,7 @@ def perform_write(
                     lambda: binding.receiving(actions.page(resolved)),
                     "write",
                     binding.DIRECT,
+                    workspace=sessions.split(name)[0],
                 )
                 hidden = binding.forms_of(given, guarded)
                 calls.bound(name, hidden)
