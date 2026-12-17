@@ -59,6 +59,7 @@ CAP = 2**20
 CACHED = 1024
 # Where a pod holds its service-account token: a directory, all of it denied.
 SERVICE_ACCOUNT = Path("/var/run/secrets/kubernetes.io/serviceaccount")
+PROC = Path("/proc")
 
 
 class _Strict(BaseModel):
@@ -245,8 +246,10 @@ def _secret_rows(config: WorkspaceConfig | None) -> dict | None:
 
 class Denied(NamedTuple):
     """The server's own credentials a workspace's mapping may not name, each
-    with what it is: env names, and resolved paths (a directory denies all
-    inside it)."""
+    with what it is: env names, and paths as configured (a directory denies
+    all inside it). A path is resolved at each check, not at boot: a link it
+    goes through, such as a Kubernetes Secret volume's ``..data``, may be
+    pointed elsewhere after boot."""
 
     envs: tuple[tuple[str, str], ...] = ()
     paths: tuple[tuple[Path, str], ...] = ()
@@ -258,6 +261,7 @@ class Denied(NamedTuple):
         if section is None or not section.entries:
             return None
         envs = dict(self.envs)
+        paths = [(_resolved(p), w) for p, w in self.paths]
         said = []
         for name, entry in sorted(section.entries.items()):
             for key, ref in sorted(entry.keys.items()):
@@ -271,7 +275,7 @@ class Denied(NamedTuple):
                         # unresolvable: the server cannot open it either
                         continue
                     which = next(
-                        (w for p, w in self.paths if where.is_relative_to(p)), None
+                        (w for p, w in paths if where.is_relative_to(p)), None
                     )
                 if which is not None:
                     said.append(
@@ -285,15 +289,29 @@ class Denied(NamedTuple):
 DENIES_NOTHING = Denied()
 
 
+def _resolved(path: Path) -> Path:
+    """``path`` resolved, or as it is when it cannot be: a denied path is never
+    dropped."""
+    try:
+        return path.resolve()
+    except (OSError, RuntimeError):
+        return path
+
+
 def server_credentials(settings) -> Denied:
     """What a workspace may not map, from the server's loaded settings."""
     envs = [("AUTH_TOKEN", "the server token")]
-    paths = [(SERVICE_ACCOUNT.resolve(), "the service-account token")]
+    paths = [
+        (SERVICE_ACCOUNT, "the service-account token"),
+        # A process's environment holds the envs denied here: a file under /proc
+        # (`/proc/self/environ`) would name them as surely as `env:` does.
+        (PROC, "the server's environment"),
+    ]
     key = settings.secrets.temp.key
     if isinstance(key, TempKeyEnv):
         envs.append((key.env, "the temp-secret key"))
     elif isinstance(key, TempKeyFile):
-        paths.append((Path(key.file).resolve(), "the temp-secret key"))
+        paths.append((Path(key.file), "the temp-secret key"))
     return Denied(tuple(envs), tuple(paths))
 
 

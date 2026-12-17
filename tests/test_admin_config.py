@@ -115,7 +115,8 @@ def _mapping(ref):
         "allowed_urls": ["https://a.example.com"], "keys": {"k": ref}}}}})
 
 
-@pytest.mark.parametrize("kind", ["token", "service-account", "temp-file", "temp-env"])
+@pytest.mark.parametrize(
+    "kind", ["token", "service-account", "temp-file", "temp-env", "environ"])
 def test_a_save_that_names_a_server_credential_is_a_400_and_keeps_the_file(tmp_path, kind):
     from kubed.selenium_flow.server import SeleniumMCP
 
@@ -130,6 +131,9 @@ def test_a_save_that_names_a_server_credential_is_a_400_and_keeps_the_file(tmp_p
         "temp-env": ("the temp-secret key", {"env": "SF_TEMP_KEY"},
                      {"temp": {"key": {"env": "SF_TEMP_KEY"}}},
                      {"SF_TEMP_KEY": TEMP_KEY}, TEMP_KEY),
+        # The process's environment holds AUTH_TOKEN: a file naming it is refused too.
+        "environ": ("the server's environment", {"file": "/proc/self/environ"},
+                    {}, None, TOKEN),
     }[kind]
     conf = {
         "grid": {"url": "http://grid.invalid:4444"}, "auth": {"token": TOKEN},
@@ -151,17 +155,21 @@ def test_a_save_that_names_a_server_credential_is_a_400_and_keeps_the_file(tmp_p
     assert client.get(url(), headers=AUTH).json()["text"] == VALID
 
 
+@pytest.mark.parametrize(("ref", "which"), [
+    ({"env": "AUTH_TOKEN"}, "the server token"),
+    ({"file": "/proc/self/environ"}, "the server's environment"),
+])
 def test_a_file_on_disk_that_names_a_server_credential_refuses_the_workspace(
-        data_server, tmp_path):
+        data_server, tmp_path, ref, which):
     client = TestClient(data_server.mcp.server.http_app())
     folder = tmp_path / "workspaces" / KEY
     folder.mkdir(parents=True)
-    text = _mapping({"env": "AUTH_TOKEN"})
+    text = _mapping(ref)
     (folder / CONFIG_FILE).write_text(text)
-    assert _clause("k", "the server token") in str(data_server.configs.refusal(KEY))
+    assert _clause("k", which) in str(data_server.configs.refusal(KEY))
     body = client.get(url(), headers=AUTH).json()
     assert body["text"] == text
-    assert _clause("k", "the server token") in body["error"]
+    assert _clause("k", which) in body["error"]
     listed = client.get(f"/admin/workspaces/{KEY}/secrets", headers=AUTH).json()
     assert [s for s in listed["secrets"] if s["scope"] == "workspace"] == []
 

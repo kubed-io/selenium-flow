@@ -559,8 +559,9 @@ class WorkspaceMappings(SecretKind):
     is used. It may read any file or variable the server's process can, except
     the three that `Configs` refuses (SEC-84): the env `AUTH_TOKEN`, anything
     under the service-account token directory, and the file or env that
-    `secrets.temp.key` names. A refused file, or a name that cannot be a
-    folder, maps nothing.
+    `secrets.temp.key` names; and any file under `/proc`, which holds the
+    environment. A refused file, or a name that cannot be a folder, maps
+    nothing.
     """
 
     kind = "workspace"

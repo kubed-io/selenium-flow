@@ -9,11 +9,14 @@ fixes it.
 import json
 import logging
 import os
+import shutil
+from types import SimpleNamespace
 
 import pytest
 from starlette.testclient import TestClient
 
 from kubed.selenium_flow import faults
+from kubed.selenium_flow.config import TempKeyFile
 from kubed.selenium_flow.flows.store import LocalFlowStore
 from kubed.selenium_flow.names import InvalidName
 from kubed.selenium_flow.workspace import config as config_module
@@ -251,6 +254,27 @@ def test_a_path_trick_into_a_denied_directory_is_refused(tmp_path, sa, monkeypat
         "`secrets.entries.app.keys.k`: it names one of the server's own credentials "
         "(the service-account token), so a workspace cannot map it")
     assert not (tmp_path / "store" / "workspaces" / NAME / CONFIG_FILE).exists()
+
+
+def test_a_key_on_a_secret_volume_stays_denied_after_the_secret_is_updated(tmp_path):
+    """Kubelet's layout: ``key -> ..data/key``, ``..data -> ..<stamp>``. An update
+    points ``..data`` at a new folder and deletes the old one, after boot."""
+    volume = tmp_path / "volume"
+    (volume / "..2026_12_01").mkdir(parents=True)
+    (volume / "..2026_12_01" / "key").write_text("old")
+    (volume / "..data").symlink_to("..2026_12_01")
+    (volume / "key").symlink_to("..data/key")
+    settings = SimpleNamespace(secrets=SimpleNamespace(
+        temp=SimpleNamespace(key=TempKeyFile(file=str(volume / "key")))))
+    configs = Configs(LocalFlowStore(tmp_path / "store"),
+                      denied=config_module.server_credentials(settings))
+    (volume / "..2026_12_02").mkdir()
+    (volume / "..2026_12_02" / "key").write_text("new")
+    (volume / "..data").unlink()
+    (volume / "..data").symlink_to("..2026_12_02")
+    shutil.rmtree(volume / "..2026_12_01")
+    with pytest.raises(ValueError, match=r"\(the temp-secret key\)"):
+        configs.save(NAME, mapped(allowed_urls=LEASH, keys={"k": {"file": str(volume / "key")}}))
 
 
 def test_a_near_miss_is_not_refused_and_saves(tmp_path, sa):
