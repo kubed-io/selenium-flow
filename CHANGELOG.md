@@ -25,12 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- The server needs kubed-mcp 0.14 and supports Python 3.15, which the image now runs (#300).
 - **Temp secrets in the admin UI:** add, move and delete them on the Secrets tab and on a workspace's new Secrets tab; the workspace list says what keeps each workspace and dims dormant ones (#293).
 - **Temp secrets:** an admin can type a secret into the admin API, for every workspace or one, and it expires after a stretch without use (#294).
 - `secrets.temp.key` (`{file: …}` or `{env: …}`) seals temp secrets' values with AES-256-GCM; [Secrets](https://github.com/kubed-io/selenium-flow/wiki/Secrets#sealing-them) says how to make one (#294).
 - On the `redis` engine, temp secrets live in Redis: while it is unreachable, scrubbing and binds fail closed (#294).
 - Scrubbing and capture are wired on every server, so capture's wait for a page's secrets (CAP-60) applies even with no secrets configured (#294).
+- A workspace's `workspace.yaml` can no longer map the server's own credentials as a secret: `AUTH_TOKEN`, the temp-secret key, or the service-account token (#305).
 - **Workspace secrets:** map a file or env var already on the server as a secret for one workspace, under `secrets.entries` in its `workspace.yaml`; only that workspace sees it, and a global secret of the same name wins (#292).
 - Secret listings carry each secret's `scope`, and `GET /admin/workspaces/{key}/secrets` lists one workspace's (#292).
 - With a `data.dir`, capture holds a page's events until the secrets in scope are read, as it did with secrets configured, so a mapped secret is masked (#292).
@@ -204,6 +204,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `TRANSPORT` also takes `sse` and `streamable-http` (#268).
 - `LOG_FORMAT` and `LOG_LEVELS` set the log line's format and a level per logger (#268).
 - `selenium-flow schema` prints the config's JSON Schema, `selenium-flow check` checks the config without starting, and `--version` prints the version (#261).
+- The server needs kubed-mcp 0.14 and supports Python 3.15, which the image now runs (#300).
 
 ### Changed
 

@@ -322,7 +322,9 @@ class SeleniumMCP:
         # config, saved flows, files in Files) keep a workspace: its record's
         # lifetime is asked of them (WS-94).
         self.configs = workspace_config.Configs(
-            self.flows, admin=base + self.prefix if base else ""
+            self.flows,
+            admin=base + self.prefix if base else "",
+            denied=workspace_config.server_credentials(settings),
         )
         self.keepers = Keepers(
             [
