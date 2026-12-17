@@ -1252,15 +1252,18 @@ def _first_source(entry: dict) -> str | None:
     return origins[0]["source"] if origins else None
 
 
-# `holder_of`'s answers, by the holding entry's first origin's source.
+# `holder_of`'s answers, by the holding entry's first origin's source. The temp
+# two are public: the admin's delete tells its own holder by them.
+TEMP_GLOBAL_HOLDER = "a global temp secret"
+TEMP_OWN_HOLDER = "a temp secret in this workspace"
 _GLOBAL_HOLDERS = {
     "filesystem": "a secret in secrets.dirs",
     "config": "a secret in secrets.entries",
-    "temp": "a global temp secret",
+    "temp": TEMP_GLOBAL_HOLDER,
 }
 _OWN_HOLDERS = {
     "workspace": "a secret this workspace maps in its workspace.yaml",
-    "temp": "a temp secret in this workspace",
+    "temp": TEMP_OWN_HOLDER,
 }
 
 
@@ -1313,6 +1316,12 @@ def from_settings(
     overlays: list[Any] = []
     workspace_sources: list[Any] = []
     for kind in kinds():
+        for k in getattr(kind, "wants", ()):
+            if k not in extra:
+                raise TypeError(
+                    f"secret kind {kind.kind!r} wants {k!r}, which this server "
+                    "does not give"
+                )
         given = {k: extra[k] for k in getattr(kind, "wants", ())}
         if kind.scope == "workspace":
             workspace_sources.extend(

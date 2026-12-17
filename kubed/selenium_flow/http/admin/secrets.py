@@ -13,6 +13,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from ... import faults
+from ...secrets import TEMP_GLOBAL_HOLDER, TEMP_OWN_HOLDER
 from ...temp_secrets import GLOBAL, parse
 from .. import answer
 from .workspaces import library
@@ -22,7 +23,7 @@ log = logging.getLogger(__name__)
 HELD = "{holder} is named `{name}`: add this one under another name"
 MAPPED = "{holder} is named `{name}`: change it where it is defined"
 MOVE_HELD = "{holder} is named `{name}`: it cannot move to global under that name"
-OWN_HOLDERS = {True: "a global temp secret", False: "a temp secret in this workspace"}
+OWN_HOLDERS = {True: TEMP_GLOBAL_HOLDER, False: TEMP_OWN_HOLDER}
 NOT_FOUND = "there is no temp secret named `{name}` here"
 NOT_A_WORKSPACE = (
     "`global` is not a workspace: add a global temp secret with POST /admin/secrets"

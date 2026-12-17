@@ -27,8 +27,11 @@ Read `secret://secrets`:
 | `allowed_urls_rejected` | its site list has a bad line, so it is `refused` |
 
 If the listing says secrets are not enabled, nothing is configured on the
-server or mapped for your workspace. An entry's `scope` says whether it is the
+server, or mapped or added for your workspace. An entry's `scope` says whether it is the
 server's, shared by every workspace, or your workspace's own.
+
+A secret marked `temp` was added by an admin and expires after a stretch
+without use; if one you used has gone, ask the person for it again.
 
 An admin maps a workspace's own secret in its `workspace.yaml`, naming a file or
 an environment variable on the server, never a value:

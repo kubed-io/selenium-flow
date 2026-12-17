@@ -251,6 +251,22 @@ def test_from_settings_builds_the_temp_kinds_from_the_given_store(temp):
     assert not secrets.from_settings(SecretsSettings()).active
 
 
+def test_a_kind_that_wants_what_the_server_does_not_give_stops_the_boot():
+    class Wanting(FilesystemSource):
+        kind = "wanting"
+        wants = ("other",)
+
+        @classmethod
+        def build(cls, settings, *, config_file, other):
+            return []
+
+    with (
+        secrets.SECRET_KINDS.add("wanting", Wanting),
+        pytest.raises(TypeError, match="wants 'other'"),
+    ):
+        secrets.from_settings(SecretsSettings())
+
+
 def test_a_bad_temp_key_stops_the_boot_without_its_content(tmp_path):
     key = tmp_path / "temp.key"
     key.write_text("c2hvcnQ=")
