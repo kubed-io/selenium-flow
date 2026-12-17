@@ -1,7 +1,7 @@
 import type { Api } from './api'
 import { workspacePath } from './api'
 import { Latest } from './latest'
-import type { ConfigPayload, FileEntry, FilesData, FilesResponse, FlowDoc, FlowsListing, HistoryPayload, SessionInfo, WorkspaceRow, SiteDataPayload, WorkspacesPayload } from '../lib/types'
+import type { ConfigPayload, FileEntry, FilesData, FilesResponse, FlowDoc, FlowsListing, HistoryPayload, SecretsPayload, SessionInfo, WorkspaceRow, SiteDataPayload, WorkspacesPayload } from '../lib/types'
 
 /* Handed to a workspace that has not answered yet, or whose load failed: the
    clears must never act on a previous workspace's names. */
@@ -57,6 +57,8 @@ export class WorkspaceModel {
   siteDataError = $state<string | null>(null)
   history = $state.raw<HistoryPayload | null>(null)
   historyError = $state<string | null>(null)
+  secrets = $state.raw<SecretsPayload | null>(null)
+  secretsError = $state<string | null>(null)
   /* The workspace's config; null until its first load answers. */
   config = $state.raw<ConfigPayload | null>(null)
   configError = $state<string | null>(null)
@@ -76,6 +78,7 @@ export class WorkspaceModel {
   #shownHistory: string | null | undefined = undefined
   #siteLoads = new Latest()
   #historyLoads = new Latest()
+  #secretLoads = new Latest()
   #fileLoads = new Latest()
   #flowLoads = new Latest()
   #docLoads = new Latest()
@@ -89,6 +92,11 @@ export class WorkspaceModel {
   #shownEntry: string | null = null
   // undefined until a row is seen.
   #shownConfig: string | undefined = undefined
+  // undefined until a row is seen; null when the last secrets load failed.
+  #shownSecrets: string | null | undefined = undefined
+  /* Why opening this dormant workspace was refused; null until it is. */
+  wakeError = $state<string | null>(null)
+  #woken = false
   #disposed = false
   readonly key: string
   #api: Api
@@ -110,6 +118,20 @@ export class WorkspaceModel {
     this.siteDataError = null
     void this.loadSiteData()
     void this.loadSession()
+  }
+
+  /* Opens a dormant workspace, at most once for this model. The answer is its row. */
+  async wake(): Promise<void> {
+    if (this.#disposed || this.#woken) return
+    this.#woken = true
+    try {
+      const row = await this.#api<WorkspaceRow>(workspacePath(this.key, '/open'), 'POST')
+      if (this.#disposed) return
+      this.#showRow(row)
+    } catch (e) {
+      if (this.#disposed) return
+      this.wakeError = e instanceof Error ? e.message : String(e)
+    }
   }
 
   loadSession(): Promise<void> {
@@ -250,6 +272,19 @@ export class WorkspaceModel {
     )
   }
 
+  loadSecrets(): Promise<void> {
+    if (this.#disposed) return Promise.resolve()
+    return this.#secretLoads.run(
+      (signal) => this.#api<SecretsPayload>(workspacePath(this.key, '/secrets'), 'GET', undefined, signal),
+      (data) => { this.secrets = data; this.secretsError = null },
+      (e) => {
+        this.secretsError = e.message
+        // null, not undefined: the next push at any rev reloads, retrying the failed load.
+        this.#shownSecrets = null
+      },
+    )
+  }
+
   loadHistory(): Promise<void> {
     if (this.#disposed) return Promise.resolve()
     return this.#historyLoads.run(
@@ -315,6 +350,7 @@ export class WorkspaceModel {
 
   #showRow(row: WorkspaceRow) {
     this.row = row
+    if (row.state !== 'dormant') this.wakeError = null
     this.headed = true
     const siteRev = JSON.stringify(this.#siteStamp(row))
     const siteMoved = siteRev !== this.#shownSiteData
@@ -333,6 +369,12 @@ export class WorkspaceModel {
     const configMoved = this.#shownConfig !== undefined && row.config_rev !== this.#shownConfig
     this.#shownConfig = row.config_rev
     if (configMoved) void this.loadConfig()
+    // The listing follows the config's mappings and the temp keep: an add, a
+    // delete or an expiry elsewhere moves the keep.
+    const secretsRev = JSON.stringify([row.config_rev ?? '', row.kept_by?.find((k) => k.kind === 'temp_secrets') ?? null])
+    const secretsMoved = this.#shownSecrets !== undefined && secretsRev !== this.#shownSecrets
+    this.#shownSecrets = secretsRev
+    if (secretsMoved) void this.loadSecrets()
   }
 
   /* Final: a caller still holding the model after its workspace left loads nothing. */
@@ -342,6 +384,7 @@ export class WorkspaceModel {
     this.#flowLoads.abort()
     this.#siteLoads.abort()
     this.#historyLoads.abort()
+    this.#secretLoads.abort()
     this.#docLoads.abort()
     this.#configLoads.abort()
     this.#sessionLoads.abort()

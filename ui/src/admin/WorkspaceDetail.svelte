@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte'
+  import { onMount, tick, untrack } from 'svelte'
   import Lightbox from '../lib/Lightbox.svelte'
   import WorkspaceSummary from '../lib/WorkspaceSummary.svelte'
   import type { FileEntry, Folder, WorkspacesPayload } from '../lib/types'
@@ -15,6 +15,7 @@
   import SessionPane from './SessionPane.svelte'
   import HistoryPane from './HistoryPane.svelte'
   import ConfigPane from './ConfigPane.svelte'
+  import SecretsBoard from './SecretsBoard.svelte'
   import { ApiError } from './api'
   import type { Live } from './live.svelte'
   import SiteDataPane from './SiteDataPane.svelte'
@@ -139,6 +140,7 @@
 
   onMount(() => {
     void m.loadConfig()
+    void m.loadSecrets()
     void m.loadSession()
     void (async () => {
       await m.loadFiles()
@@ -155,6 +157,11 @@
       m.dispose()
       modal?.oncancel?.()
     }
+  })
+
+  // A dormant workspace is opened once, when its row says so.
+  $effect(() => {
+    if (m.headed && m.row.state === 'dormant') untrack(() => void m.wake())
   })
 
   // The hash edited by hand while here.
@@ -283,6 +290,27 @@
     })
   }
 
+  /* A mapping lives in the config: switch there and bring its row into view,
+     without opening the editor. */
+  let scrollToSecrets = $state(false)
+  function editSecret() {
+    scrollToSecrets = true
+    to('config')
+  }
+  /* The route moves on the hashchange, after the click: the scroll waits for
+     Config to be the shown tab, and is dropped if some other tab shows first. */
+  $effect(() => {
+    if (!scrollToSecrets) return
+    if (tab !== 'config') {
+      if (tab !== 'secrets') scrollToSecrets = false
+      return
+    }
+    void tick().then(() => {
+      document.querySelector('#paneConfig [data-key="secrets.entries"]')?.scrollIntoView?.({ block: 'start' })
+      scrollToSecrets = false
+    })
+  })
+
   /* Ending drops the browser, not the session: its next open carries on. */
   async function endBrowser() {
     const mine = picked
@@ -370,6 +398,7 @@
   // The hosts listed, from the loaded payload rather than the last pushed
   // row: a Forget reloads the pane before the next push brings the row up.
   const siteDataTotal = $derived(m.siteDataError || !m.siteData ? '' : String(m.siteData.sites.length))
+  const secretsTotal = $derived(m.secretsError || !m.secrets ? '' : String(m.secrets.count ?? m.secrets.secrets.length))
   const historyTotal = $derived(m.historyError || !m.history ? '' : String(m.history.sites.length))
   const captureOff = $derived(shown.capture === false)
   const consoleTotal = $derived(shown.captured ? String(shown.captured.console) : '')
@@ -448,6 +477,7 @@
       {/if}
     {/if}
   </div>
+  {#if m.wakeError}<div id="openFailed" class="small error">{m.wakeError}</div>{/if}
   {#if m.config?.error}
     <div id="configInvalid" class="card row">
       <span class="grow small">This workspace's config is invalid: {m.config.error}. Calls naming it are refused until it is fixed.</span>
@@ -468,6 +498,7 @@
     <span class="divider" aria-hidden="true"></span>
     <button id="tabFiles" role="tab" aria-selected={tab === 'files'} onclick={() => to('files')}>Files <span id="filesTotal" class="count">{filesTotal}</span></button>
     <button id="tabFlows" role="tab" aria-selected={tab === 'flows'} onclick={() => to('flows')}>Flows <span id="flowsTotal" class="count">{flowsTotal}</span></button>
+    <button id="tabWorkspaceSecrets" role="tab" aria-selected={tab === 'secrets'} onclick={() => to('secrets')}>Secrets <span id="secretsTotal" class="count">{secretsTotal}</span></button>
     <button id="tabHistory" role="tab" aria-selected={tab === 'history'} onclick={() => to('history')}>History <span id="historyTotal" class="count">{historyTotal}</span></button>
     <button id="tabConfig" role="tab" aria-selected={tab === 'config'} onclick={() => to('config')}>Config</button>
   </div>
@@ -529,6 +560,10 @@
       {m} {flowName} {api} {ask} {refuseIfGone} isGone={() => destroyed}
       onpick={(name) => void openFlow(name)} onclosed={closeFlow} reload={reloadFlows} /></div></div>
   </div>
+  <section id="paneWorkspaceSecrets" hidden={tab !== 'secrets'}>
+    <SecretsBoard data={m.secrets} error={m.secretsError} workspace={key} reload={() => m.loadSecrets()} {api} {ask}
+                  {refuseIfGone} isGone={() => destroyed} onedit={editSecret} />
+  </section>
   <HistoryPane {m} {api} {ask} {refuseIfGone} isGone={() => destroyed} hidden={tab !== 'history'} />
   <ConfigPane {m} hidden={tab !== 'config'} onedit={editConfig} onremove={removeConfig} />
 </div>

@@ -139,3 +139,36 @@ test('a valid config shows no banner', async () => {
   await new Promise((r) => setTimeout(r, 0))
   expect(container.querySelector('#configInvalid')).toBeNull()
 })
+
+const MAPPED = { ...SET, config: { ...SET.config, 'secrets.entries': { source: 'workspace', value: {
+  app: { description: "The app's admin", allowed_urls: ['https://app.example.com'],
+    keys: { password: { from: 'file', path: '/mnt/app/password' }, token: { from: 'env', name: 'APP_TOKEN', masked: false } } },
+  bare: { allowed_urls: [], keys: { k: { from: 'env', name: 'K' } } },
+} } } }
+
+test('unset secrets read no workspace secrets, from the default (UI-72)', async () => {
+  const { container } = setup({ ...UNSET, config: { ...UNSET.config, 'secrets.entries': { value: null, source: 'default' } } })
+  const setting = await found(container, '#paneConfig .setting[data-key="secrets.entries"]')
+  expect(setting).toHaveTextContent('no workspace secrets')
+  expect(setting.querySelector('.pill.src.default')).toHaveTextContent('default')
+})
+
+test('each mapping by name: its keys by file or env, unmasked, and its sites; never a value (UI-72)', async () => {
+  const { container } = setup(MAPPED)
+  const setting = await found(container, '#paneConfig .setting[data-key="secrets.entries"]')
+  const blocks = [...setting.querySelectorAll('.mapping')]
+  expect(blocks.map((b) => b.querySelector('strong')!.textContent)).toEqual(['app', 'bare'])
+  expect([...blocks[0].querySelectorAll('.pill')].map((p) => p.textContent)).toEqual(['password · file /mnt/app/password', 'token · env APP_TOKEN · unmasked'])
+  expect(blocks[0]).toHaveTextContent("The app's admin")
+  expect(blocks[0]).toHaveTextContent('allowed https://app.example.com')
+  expect([...blocks[1].querySelectorAll('.pill')].map((p) => p.textContent)).toEqual(['k · env K'])
+  expect(blocks[1]).toHaveTextContent('allowed —')
+  expect(setting.querySelector('.pill.src.workspace')).toHaveTextContent('workspace')
+  expect(setting).not.toHaveTextContent('[object Object]')
+})
+
+test('with a config, the top line says it is kept: dormant when unused, never gone (UI-74)', async () => {
+  const { container } = setup(MAPPED)
+  await found(container, '#paneConfig .setting')
+  expect(container.querySelector('#paneConfig')).toHaveTextContent('This workspace has a config, so it never expires: dormant when unused, never gone.')
+})

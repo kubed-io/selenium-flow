@@ -6,7 +6,7 @@ import type { Secret } from './types'
 export const keyLabel = (s: Secret, k: string) => {
   const from = s.key_sources?.[k]
   const shown = from?.masked === false ? ' · unmasked' : ''
-  if (!from || from.from === 'filesystem') return k + shown
+  if (!from || from.from === 'filesystem' || from.from === 'temp') return k + shown
   if (from.from === 'env') return `${k} · env ${from.name}${shown}`
   return `${k} · ${from.from}${shown}`
 }
@@ -29,5 +29,11 @@ export const reasonOf = (s: Secret) => [
 ].filter((r): r is string => r !== null).join('; ')
 export const fromOf = (s: Secret) => (s.origins ?? []).map((o) => `${o.source} · ${o.location}`).join(' + ')
 
-// One card's identity: a global secret and a workspace's clashing one share a name.
-export const secretKey = (s: Secret) => `${s.scope ?? ''}:${s.workspace ?? ''}:${s.name}`
+// One card's identity: a global secret and a workspace's clashing one share a name,
+// and a temp secret shadowed by a mounted one is listed beside it in the same scope.
+export const secretKey = (s: Secret) => `${s.scope ?? ''}:${s.workspace ?? ''}:${s.temp ? 'temp' : ''}:${s.name}`
+
+// The scope a card is filed under: its workspace's name, or `global`.
+export const scopeOf = (s: Secret) => (s.scope === 'workspace' && s.workspace ? s.workspace : 'global')
+// A temp entry past its expiry is not drawn, whatever the server still lists.
+export const unexpired = (s: Secret, now = Date.now()) => !(s.temp && s.expires_at !== undefined && s.expires_at * 1000 <= now)
