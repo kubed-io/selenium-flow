@@ -131,12 +131,19 @@ class SecretLibrary(Library):
         mime_type=JSON,
     )
     async def secrets(self, caller) -> dict:
-        if self.catalogue is None:
+        if not self.catalogue.active:
             raise NotFound(secrets_module.OFF)
         caller, catalogue = clients.caller(), self.catalogue
+
+        def listed() -> dict:
+            view = catalogue.view(caller.name)
+            if view.off:
+                raise NotFound(secrets_module.OFF)
+            return view.listing()
+
         # The directories are read now, as the route reads them; an unnamed
         # caller is the miss that says how to name one.
-        return await _answered(lambda: catalogue.listing(caller.name))
+        return await _answered(listed)
 
 
 

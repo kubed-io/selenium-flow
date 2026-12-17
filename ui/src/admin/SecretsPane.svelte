@@ -1,9 +1,11 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import SecretCard from '../lib/SecretCard.svelte'
   import type { SecretsPayload } from '../lib/types'
   import type { Api } from './api'
   import { Latest } from './latest'
+  import Modal from './Modal.svelte'
+  import type { ModalSpec } from './modal'
+  import SecretsBoard from './SecretsBoard.svelte'
 
   let { api }: { api: Api } = $props()
   // Raw: an API response, replaced wholesale, never mutated.
@@ -11,25 +13,49 @@
   let error = $state<string | null>(null)
   const loads = new Latest()
 
+  // Stored erased: each spec's body snippet is typed to its own data, and only
+  // that pairing matters, which `ask` checks at the call site.
+  let modal = $state.raw<ModalSpec<never> | null>(null)
+  /* One modal at a time. Each closes itself by identity: a box dropped while
+     its confirm was in flight must not, when that confirm lands, close
+     whichever box replaced it. */
+  function ask<T>(spec: ModalSpec<T>) {
+    modal?.oncancel?.()
+    const mine: ModalSpec<T> = {
+      ...spec,
+      onconfirm: async () => {
+        await spec.onconfirm()
+        if ((modal as unknown) === mine) modal = null
+      },
+      oncancel: () => {
+        spec.oncancel?.()
+        if ((modal as unknown) === mine) modal = null
+      },
+    }
+    modal = mine as unknown as ModalSpec<never>
+  }
+
+  const load = () => loads.run((signal) => api<SecretsPayload>('/admin/secrets', 'GET', undefined, signal),
+    (d) => { data = d; error = null }, (e) => { error = e.message })
   onMount(() => {
-    void loads.run((signal) => api<SecretsPayload>('/admin/secrets', 'GET', undefined, signal),
-      (d) => { data = d; error = null }, (e) => { error = e.message })
-    return () => loads.abort()
+    void load()
+    return () => {
+      loads.abort()
+      // The open box's cancel clears what its dialog was holding.
+      modal?.oncancel?.()
+    }
   })
 </script>
 
 <section id="paneSecrets">
   <div id="secrets">
-    {#if error}
-      <div class="empty error">{error}</div>
-    {:else if !data}
-      <div class="empty">Loading…</div>
-    {:else if !data.enabled}
-      <div class="empty">No secrets are configured on this server.</div>
-    {:else}
-      <h2>Secrets</h2>
-      <p class="small muted">What flows can type without anyone seeing it. Read-only here: names, keys and where each may be used — never a value.</p>
-      {#each data.secrets as s (s.name)}<SecretCard secret={s} />{/each}
-    {/if}
+    <SecretsBoard {data} {error} workspace={null} reload={load} {api} {ask} />
   </div>
 </section>
+{#if modal}
+  <!-- Keyed: a box that replaces another starts fresh, not busy. It closes
+       itself by identity (see `ask`), so its own close report is not needed. -->
+  {#key modal}
+    <Modal spec={modal} onclosed={() => {}} />
+  {/key}
+{/if}

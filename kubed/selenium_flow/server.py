@@ -18,7 +18,7 @@ from kubed.mcp import Component, LoadedConfig, QuickMCP
 from starlette.middleware import Middleware
 
 from . import capture as capture_module
-from . import routes, secrets
+from . import routes, secrets, temp_secrets
 from .bidi import Channels
 from .capture.store import Capture
 from .components import GridComponent, WorkspaceStoreComponent
@@ -71,6 +71,13 @@ from .workspace import config as workspace_config
 from .workspace import locks
 from .workspace import settings as workspace_settings
 from .workspace import store as store_module
+from .workspace.keepers import (
+    ConfigKeeper,
+    FilesKeeper,
+    FlowsKeeper,
+    Keepers,
+    TempKeeper,
+)
 from .workspace.sessions import DEFAULT, key_of
 from .workspace.store import WORKSPACE_NAMESPACE, WorkspaceStore
 from .workspace.workspaces import Workspaces, acting
@@ -311,15 +318,49 @@ class SeleniumMCP:
             recording_dir(settings) if settings.recording.enabled else None,
         )
 
-        # Each workspace's own config, read from its folder. A workspace
-        # that has one is kept: its record is written with no expiry.
+        # Each workspace's own config, read from its folder. Its keepers (a
+        # config, saved flows, files in Files) keep a workspace: its record's
+        # lifetime is asked of them (WS-94).
         self.configs = workspace_config.Configs(
-            self.flows, admin=base + self.prefix if base else ""
+            self.flows,
+            admin=base + self.prefix if base else "",
+            denied=workspace_config.server_credentials(settings),
         )
-        self.store.kept = self.configs.kept
+        self.keepers = Keepers(
+            [
+                ConfigKeeper(self.configs),
+                *(
+                    [FlowsKeeper(self.flows), FilesKeeper(self.flows)]
+                    if self.flows is not None
+                    else []
+                ),
+            ]
+        )
+        # Temp secrets an admin typed in: kept only in the configured store,
+        # so a bad key refuses the boot here, naming its source and never its
+        # content. Built before the catalogue, whose temp kinds read it.
+        try:
+            self.temp_secrets = temp_secrets.from_settings(
+                settings.secrets.temp,
+                engine=settings.store.engine,
+                prefix=f"{self.mcp.store_prefix}:secrets:",
+                redis_auth=bool(
+                    settings.redis.password
+                    and settings.redis.password.get_secret_value()
+                ),
+                environ=(
+                    environ if environ is not None else secrets.process_environ()
+                ),
+            )
+        except ValueError as exc:
+            raise ConfigError(str(exc)) from None
+        self.keepers.add(TempKeeper(self.temp_secrets))
+        self.store.keepers = self.keepers
         # A store that predates `retain` follows at its next write instead.
-        self.configs.retained = getattr(self.store, "retain", self.configs.retained)
+        self.temp_secrets.retained = getattr(self.store, "retain", lambda _ws: None)
         if self.flows is not None:
+            # A store that predates `retain` follows at its next write instead.
+            self.flows.retained = getattr(self.store, "retain", self.flows.retained)
             self.flows.global_filter = self.configs.global_filter
 
         # One bus and one monitor in this process. The monitor watches the
@@ -399,12 +440,19 @@ class SeleniumMCP:
                 name="recordings",
             )
 
-        # The catalogue of secrets an agent may bind (names, never values), or
-        # None. Built before the workspaces, whose every answer is checked for
-        # the secrets in scope where it ran.
+        # The catalogue of secrets an agent may bind (names, never values). It
+        # always exists, inactive when nothing is configured anywhere. Built
+        # after the configs, whose `secrets.entries` its workspace kind maps,
+        # and before the workspaces, whose every answer is checked for the
+        # secrets in scope where it ran. A save naming a global secret is
+        # refused through the configs' guard, so `workspace/` never imports it.
         self.secrets = secrets.from_settings(
-            settings.secrets, config_file(self.sources)
+            settings.secrets,
+            config_file(self.sources),
+            self.configs,
+            temp=self.temp_secrets,
         )
+        self.configs.guard = self.secrets.refuse_clash
 
         self.workspaces = Workspaces(
             self.actions,
@@ -418,6 +466,8 @@ class SeleniumMCP:
             hints=self.flows.flows_here if self.flows is not None else None,
             catalogue=self.secrets,
             configs=self.configs,
+            keepers=self.keepers,
+            layout=self.flows,
             tags=self.flows.tags_in_use if self.flows is not None else None,
             # Who a moved record with no owner is held by (WS-90): whoever's
             # unnamed calls reached the old default.
@@ -444,8 +494,9 @@ class SeleniumMCP:
                 lambda: grid.status(timeout=SHOWN_TIMEOUT, retry=False)
             )
         # Capture holds a page's events until the secrets in scope there are
-        # in its masker. With secrets off it holds nothing.
-        if self.secrets is not None:
+        # in its masker. The catalogue is active on every server while temp
+        # secrets are on, so it holds on every server.
+        if self.secrets.active:
             self.capture.heard = self.workspaces.capture_heard
         # A browser that ended (quit, reaped, or found gone) takes its origin
         # and its secret forms with it.
@@ -628,6 +679,7 @@ class SeleniumMCP:
             flow_store=self.flows,
             schemas=schemas,
             catalogue=self.secrets,
+            temp=self.temp_secrets,
             settings_payload=lambda: describe(self.settings, self.sources),
             link_ttl=settings.link_ttl,
             frame_ancestors=settings.security.frame_ancestors,

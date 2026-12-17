@@ -13,6 +13,7 @@ from kubed.selenium_flow.secrets import perform_write
 from kubed.selenium_flow.workspace import sessions
 from kubed.selenium_flow.workspace import store as store_module
 from kubed.selenium_flow.workspace import workspaces as workspaces_module
+from kubed.selenium_flow.workspace.keepers import Keep, Keepers
 from kubed.selenium_flow.workspace.store import MemoryStore, RedisStore, StoreConflict
 
 from .fakes import (
@@ -280,7 +281,7 @@ def test_the_old_head_takes_sub_ttl_at_the_move(backend):
         store = MemoryStore(ttl=100, sub_ttl=10, clock=clock)
     else:
         store = RedisStore(fake, ttl=100, sub_ttl=10)
-    store.kept = lambda workspace: True
+    store.keepers = Keepers([lambda workspace: Keep("config", 1)])
     reaped(store)
     if backend == "redis":
         assert fake.expiries[PREFIX + "shop/second"] is None

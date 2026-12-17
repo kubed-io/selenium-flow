@@ -27,3 +27,20 @@ test('unnamed shows who holds it', () => {
   expect(screen.getByText('Workspace')).toBeInTheDocument()
   expect(screen.queryByText('never expires')).toBeNull()
 })
+
+test('the masthead says dormant, or kept until, as text (UI-79)', () => {
+  const at = Date.now() / 1000 + 3600
+  const r = render(WorkspaceSummary, { data: { key: 'k', state: 'dormant', kept_by: [{ kind: 'flows', count: 2, until: null }] } })
+  expect(screen.getByText('dormant')).not.toHaveClass('pill')
+  r.unmount()
+  const t = render(WorkspaceSummary, { data: { key: 'k', state: 'active', kept_by: [{ kind: 'temp_secrets', count: 1, until: at }] } })
+  expect(screen.getByText(/^kept until /)).toBeInTheDocument()
+  t.unmount()
+  render(WorkspaceSummary, { data: { key: 'k', kept: true, state: 'dormant', kept_by: [{ kind: 'config', count: 1, until: null }] } })
+  expect(screen.getByText('never expires')).toBeInTheDocument()
+  expect(screen.queryByText('dormant')).toBeNull()
+})
+test('active and kept by flows alone: no note', () => {
+  render(WorkspaceSummary, { data: { key: 'k', state: 'active', kept_by: [{ kind: 'flows', count: 2, until: null }] } })
+  expect(screen.queryByText(/never expires|dormant|kept until/)).toBeNull()
+})

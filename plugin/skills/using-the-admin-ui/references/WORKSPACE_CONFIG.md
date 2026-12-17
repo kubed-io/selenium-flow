@@ -8,11 +8,12 @@ boundary a person set for the agents that use it. An agent reads it in
 
 A workspace can have a config, `workspace.yaml` in its folder. A workspace with
 one is kept: it never expires. `workspace://current/config` shows each setting,
-its value and whether the file set it. Today it holds one setting:
+its value and whether the file set it. It holds two settings:
 
 | Setting | Means |
 |---|---|
 | `flows.global` | which shared flows this workspace is offered: rows of tags joined by commas; a flow carrying every tag of any row passes. Unset offers them all |
+| `secrets.entries` | this workspace's own secrets: each a file or env var already on the server, with the sites it may be typed on; never a value (the `signing-in` skill) |
 
 Only an admin changes the config. You never can: no tool writes it, and that is
 the point, since it is the boundary a person set for you. When a person wants
@@ -54,7 +55,7 @@ it changed, write the new YAML for them and guide them, in this order:
 A config that does not parse or validate refuses every call that names the
 workspace, `workspace://current` included, with one sentence (over HTTP, a 409):
 
-> this workspace's config is invalid: `colour` is not a setting workspace.yaml holds: it holds flows.global. An admin fixes it in the admin UI: https://flows.example.com/#/workspaces/research-bot/config
+> this workspace's config is invalid: `colour` is not a setting workspace.yaml holds: it holds flows.global, secrets.entries. An admin fixes it in the admin UI: https://flows.example.com/#/workspaces/research-bot/config
 
 Nothing works until it is fixed. Tell the person the reason and the link, and
 offer the corrected YAML.

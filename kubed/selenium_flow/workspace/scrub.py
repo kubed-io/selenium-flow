@@ -13,8 +13,15 @@ one that is missing (None), not yet built here, or a selected frame is unknown,
 and adds every leashed secret (`leashed()`), read then. An opaque page ("") is
 known and empty: nothing is read for it.
 
-Secrets off (the catalogue None): every answer is empty, nothing is read or
-scanned, and a result comes back as the very object it was.
+Secrets off (no catalogue, or one no kind built anything for): every answer is
+empty, nothing is read or scanned, and a result comes back as the very object
+it was.
+
+One view per call: each scrub asks the catalogue for its workspace's view
+(`view`) once and uses it throughout, so it reads that workspace's secrets and
+the global ones, never another workspace's. An empty view reads nothing and
+scans only with what the workspace already holds (none, in the common case):
+forms a browser kept from a secret since removed still mask until it ends.
 
 Fails closed. Anything that goes wrong in a scrub (a read past `BUILD_TIMEOUT`,
 a read that fails, an error it cannot reach the inside of) becomes
@@ -61,8 +68,8 @@ The executor runs the reads something asked for (an origin change, a scrub) and
 nothing else; `close()` stops its threads.
 
 Plain: no Selenium, no protocol layer (`tests/test_boundaries.py`). The
-catalogue is duck-typed (`forms_for`, `leashed`, `revision`): `workspace/`
-never imports `secrets`.
+catalogue is duck-typed (`view`, `active`): `workspace/` never imports
+`secrets`.
 """
 
 from __future__ import annotations
@@ -179,7 +186,8 @@ class Scrubber:
         self._streaks = Streaks()
         # (workspace, browser, origin, revision) -> the build in flight.
         self._flight: dict[tuple, Future] = {}
-        self._leashing: Future | None = None
+        # workspace (not session key) -> the every-leashed read in flight.
+        self._leashing: dict[str, Future] = {}
         self._workers = workers
         self._pool = self._new_pool()
 
@@ -197,7 +205,7 @@ class Scrubber:
         Safe on the event loop: it takes a short lock and submits, and reads
         nothing itself.
         """
-        if self._catalogue is None:
+        if not self.active:
             return
         try:
             self.build(event.workspace, event.browser, event.new)
@@ -249,7 +257,7 @@ class Scrubber:
         and the forms `carries` already read for it, installed here, which
         capture is still to be handed."""
         future: Future = Future()
-        if self._catalogue is None or origin == "":
+        if not self.active or origin == "":
             future.set_result(Forms())
             return future, None, None
         if not isinstance(origin, str):  # unknown is never built as empty
@@ -280,21 +288,21 @@ class Scrubber:
     def _run(self, key: tuple, future: Future) -> None:
         """One build, on a worker: read, store, hand to capture, complete."""
         workspace, browser, origin, _ = key
-        catalogue = self._catalogue
         forms = None
         try:
+            view = self._view(workspace)
             # The revision first: read after the values, a rotation between the
             # two would stamp old values as current and they would never be rebuilt.
-            revision = catalogue.revision()
+            revision = view.revision()
             try:
-                forms = catalogue.forms_for(origin)
+                forms = view.forms_for(origin)
             except Exception as exc:  # noqa: BLE001 - retried as every leashed secret
                 log.warning(
                     "reading the secrets allowed on an origin failed: %s; "
                     "reading every leashed secret",
                     type(exc).__name__,
                 )
-                forms = catalogue.leashed()
+                forms = view.leashed()
         except Exception as exc:  # noqa: BLE001 - logged by type, never its text
             log.warning("a secret build failed: %s", type(exc).__name__)
             forms = None
@@ -354,8 +362,19 @@ class Scrubber:
 
     @property
     def active(self) -> bool:
-        """Whether there are secrets to look for at all (a catalogue)."""
-        return self._catalogue is not None
+        """Whether there are secrets to look for at all: a catalogue, and one
+        some kind built something into."""
+        return self._catalogue is not None and self._catalogue.active
+
+    def _view(self, key: str):
+        """The catalogue's view for the workspace of session key ``key``: one
+        snapshot, built now. It reads (a `stat`, a token), so never under the
+        lock, and it raises what the build raised. An unnamed read is scrubbed
+        with the shared view."""
+        workspace = sessions.split(key)[0]
+        if not workspace:
+            return self._catalogue.shared_view()
+        return self._catalogue.view(workspace)
 
     def _held_by(self, workspace: str) -> Forms:
         """What the workspace holds, whichever browser's, parked included; under
@@ -366,12 +385,12 @@ class Scrubber:
                 forms = forms | held.held()
         return forms
 
-    def _stale(self, workspace: str, deadline: float) -> Forms:
+    def _stale(self, workspace: str, deadline: float, view) -> Forms:
         """What a stale browser's call is scrubbed with: what the workspace holds,
-        and every leashed secret. It writes nothing."""
+        and every leashed secret of ``view``. It writes nothing."""
         with self._lock:
             held = self._held_by(workspace)
-        return held | self._leashed(deadline)
+        return held | self._leashed(workspace, deadline, view)
 
     def _pending(self, workspace, browser, origin, revision) -> Future | None:
         """A build in flight for this origin, under the lock: at this revision, or
@@ -393,42 +412,49 @@ class Scrubber:
             future.cancel()
             raise
 
-    def _leashed(self, deadline: float) -> Forms:
-        """Every leashed secret, read now: one read in flight, shared, never kept."""
+    def _leashed(self, workspace: str, deadline: float, view) -> Forms:
+        """Every leashed secret of the workspace, read now: one read in flight
+        per workspace, shared by its calls, never kept, and never another
+        workspace's. It runs ``view.leashed`` of the call that started it."""
+        name = sessions.split(workspace)[0]
         with self._lock:
-            future = self._leashing
+            future = self._leashing.get(name)
             fresh = future is None
             if fresh:
-                future = self._leashing = self._pool.submit(self._catalogue.leashed)
+                future = self._leashing[name] = self._pool.submit(view.leashed)
         if fresh:
-            future.add_done_callback(self._leashed_done)
+            future.add_done_callback(lambda done: self._leashed_done(name, done))
         return future.result(timeout=max(0.0, deadline - time.monotonic()))
 
-    def _leashed_done(self, future: Future) -> None:
+    def _leashed_done(self, name: str, future: Future) -> None:
         with self._lock:
-            if self._leashing is future:
-                self._leashing = None
+            if self._leashing.get(name) is future:
+                del self._leashing[name]
 
     def forms(self, workspace: str, browser: str, origins: Iterable) -> Forms:
         """What a call on these ``origins`` (before and after) is scrubbed with.
 
         Blocking, for a worker thread. Raises `faults.ScrubFailed`.
         """
-        if self._catalogue is None:
+        if not self.active:
             return Forms()
         origins = list(origins)
         return self._guarded(lambda: self._forms(workspace, browser, origins))
 
     def _forms(self, workspace: str, browser: str, origins: list) -> Forms:
         deadline = time.monotonic() + BUILD_TIMEOUT
+        view = self._bounded(lambda: self._view(workspace), deadline)
+        if view.empty:  # nothing to read: only what the workspace still holds
+            with self._lock:
+                return self._held_by(workspace)
         if not browser:  # no browser: a stale call, which takes no slot
-            return self._stale(workspace, deadline)
-        revision = self._bounded(self._catalogue.revision, deadline)
+            return self._stale(workspace, deadline, view)
+        revision = view.revision()
         with self._lock:
             entry = self._entry(workspace, browser)
             rotated = entry is not None and entry.adopt(revision)
         if entry is None:
-            return self._stale(workspace, deadline)
+            return self._stale(workspace, deadline, view)
         if rotated and self._origins is not None:
             current = self._origins.current(workspace, browser)
             if current:
@@ -450,7 +476,7 @@ class Scrubber:
                     else:
                         waiting[origin] = pending
         if entry is None:  # ended meanwhile
-            return self._stale(workspace, deadline)
+            return self._stale(workspace, deadline, view)
         if unbuilt:  # unknown now; built for the calls after this one
             unknown = True
             for origin in unbuilt:
@@ -471,7 +497,7 @@ class Scrubber:
                 # A build read at another revision went to kept: not known.
                 unknown = unknown or any(o not in entry.sets for o in waiting)
                 held = entry.held()
-        return held | self._leashed(deadline) if unknown else held
+        return held | self._leashed(workspace, deadline, view) if unknown else held
 
     def _guarded(self, scrubbing: Callable[[], object]):
         """``scrubbing()``, or `faults.ScrubFailed` from nothing when it raises."""
@@ -493,7 +519,7 @@ class Scrubber:
         That URL is withheld from the record. With nothing in scope
         the value comes back as it is, the same object, unscanned.
         """
-        if self._catalogue is None:
+        if not self.active:
             return value, False
         origins = list(origins)
 
@@ -513,7 +539,7 @@ class Scrubber:
         what it raises, outside the ``except`` that caught ``exc``: Python sets a
         raised exception's ``__context__`` to the one being handled.
         """
-        if self._catalogue is None:
+        if not self.active:
             return
         origins = list(origins)
         self._guarded(
@@ -527,12 +553,17 @@ class Scrubber:
         browser's slot. With nothing to look for the value comes back as it is,
         the same object, unscanned.
         """
-        if self._catalogue is None or value is None or value == "":
+        if not self.active or value is None or value == "":
             return value
 
         def scrubbing():
             deadline = time.monotonic() + BUILD_TIMEOUT
-            forms = self._stale(workspace, deadline)
+            view = self._bounded(lambda: self._view(workspace), deadline)
+            if view.empty:  # only what the workspace still holds
+                with self._lock:
+                    forms = self._held_by(workspace)
+            else:
+                forms = self._stale(workspace, deadline, view)
             if not forms:
                 return value
             if isinstance(value, str):
@@ -553,14 +584,18 @@ class Scrubber:
         rather than reading again; it writes nothing else. Raises
         `faults.ScrubFailed`.
         """
-        if self._catalogue is None or not isinstance(url, str) or not url:
+        if not self.active or not isinstance(url, str) or not url:
             return False
         origin = scope_origin(url)
 
         def asking():
             deadline = time.monotonic() + BUILD_TIMEOUT
+            view = self._bounded(lambda: self._view(workspace), deadline)
+            if view.empty:  # only what the workspace still holds
+                with self._lock:
+                    return taints(url, self._held_by(workspace))
             # The revision first, as a build reads it (`_run`).
-            revision = self._bounded(self._catalogue.revision, deadline)
+            revision = view.revision()
             with self._lock:
                 forms = self._held_by(workspace)
                 known = any(
@@ -573,16 +608,14 @@ class Scrubber:
                 )
             if origin and not known:
                 try:
-                    read = self._bounded(
-                        lambda: self._catalogue.forms_for(origin), deadline
-                    )
+                    read = self._bounded(lambda: view.forms_for(origin), deadline)
                 except Exception as exc:  # noqa: BLE001 - every leashed instead
                     log.warning(
                         "reading the secrets allowed on an origin failed: %s; "
                         "reading every leashed secret",
                         type(exc).__name__,
                     )
-                    read = self._leashed(deadline)
+                    read = self._leashed(workspace, deadline, view)
                 else:  # the build for this page takes it rather than reading
                     with self._lock:
                         self._primed[(workspace, origin)] = (revision, read)
@@ -591,28 +624,31 @@ class Scrubber:
 
         return self._guarded(asking)
 
-    def every(self, done: Callable[[Forms | None], object] | None = None) -> Future:
-        """Every leashed secret, read on this scrubber's threads: for a page
-        whose origin nobody knows (capture's). Not kept.
+    def every(
+        self, workspace: str, done: Callable[[Forms | None], object] | None = None
+    ) -> Future:
+        """Every leashed secret of ``workspace``'s view (a session key), read on
+        this scrubber's threads: for a page whose origin nobody knows
+        (capture's). Not kept.
 
         ``done(forms)`` is called with the forms, or with None when the read
         failed, as `build`'s is; with secrets off, at once, with no forms.
         """
         future: Future = Future()
-        if self._catalogue is None:
+        if not self.active:
             future.set_result(Forms())
         else:
             try:
-                self._pool.submit(self._every, future)
+                self._pool.submit(self._every, workspace, future)
             except RuntimeError:  # closed
                 _settle(future, failed=True)
         if done is not None:
             future.add_done_callback(_done_with(done))
         return future
 
-    def _every(self, future: Future) -> None:
+    def _every(self, workspace: str, future: Future) -> None:
         try:
-            forms = self._catalogue.leashed()
+            forms = self._view(workspace).leashed()
         except Exception as exc:  # noqa: BLE001 - logged by type, never its text
             log.warning("reading every leashed secret failed: %s", type(exc).__name__)
             _settle(future, failed=True)

@@ -25,6 +25,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Temp secrets in the admin UI:** add, move and delete them on the Secrets tab and on a workspace's new Secrets tab; the workspace list says what keeps each workspace and dims dormant ones (#293).
+- **Temp secrets:** an admin can type a secret into the admin API, for every workspace or one, and it expires after a stretch without use (#294).
+- `secrets.temp.key` (`{file: …}` or `{env: …}`) seals temp secrets' values with AES-256-GCM; [Secrets](https://github.com/kubed-io/selenium-flow/wiki/Secrets#sealing-them) says how to make one (#294).
+- On the `redis` engine, temp secrets live in Redis: while it is unreachable, scrubbing and binds fail closed (#294).
+- Scrubbing and capture are wired on every server, so capture's wait for a page's secrets (CAP-60) applies even with no secrets configured (#294).
+- A workspace's `workspace.yaml` can no longer map the env `AUTH_TOKEN`, anything under the service-account token directory, or the file or env `secrets.temp.key` names, nor a file under `/proc`, which holds the environment (#305).
+- **Workspace secrets:** map a file or env var already on the server as a secret for one workspace, under `secrets.entries` in its `workspace.yaml`; only that workspace sees it, and a global secret of the same name wins (#292).
+- Secret listings carry each secret's `scope`, and `GET /admin/workspaces/{key}/secrets` lists one workspace's (#292).
+- With a `data.dir`, capture holds a page's events until the secrets in scope are read, as it did with secrets configured, so a mapped secret is masked (#292).
+- **BREAKING:** a workspace folder nothing keeps (no config, saved flow or kept file), unused and untouched for `workspace.ttl`, is now deleted with its screenshots and recordings, from the first load of the admin list page, or the first open of that name, after the upgrade: keep what you need into Files first (#291).
+- **Workspaces with saved flows or kept files stay on the admin list**, dormant once unused; `POST /admin/workspaces/{key}/open` makes one active (#291).
 - **BREAKING:** `await_control` and `POST /browser/await-control` are gone; read `workspace://current/control?wait=` instead (#281).
 - **BREAKING:** `live.await_cap` is gone, and a config that sets it is refused (#281).
 - **BREAKING:** no tool runs as an MCP task, and `initialize` no longer offers `io.modelcontextprotocol/tasks` (#281).
@@ -36,7 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING:** a read that finds nothing answers `-32602` `Resource not found: '<uri>': <reason>`, where it was `-32002` (#280).
 - A read the Grid cannot serve just now is not found, with `try again`; any other failed read answers `Internal server error` (#280).
 - Behind a gateway prefix, every `workspace://`, `session://`, `flow://` and `secret://` address the server writes carries it (`sf+workspace://…`), and reads (#280).
-- The server needs kubed-mcp 0.13 (#279, #280, #286).
+- The server needs kubed-mcp 0.15 and supports Python 3.15, which the image now runs (#279, #280, #286, #300).
 - `Sf-Show` (`X-MCP-Show`, `?show=`, `delivery.show`) lists the tools it names whatever the client can take (#286).
 - `GET /browser?wait=` answers at once when the server begins to stop (#286).
 - Completing a file, download or flow name now matches the start of the name, case-sensitively, where it matched anywhere in it (#280).

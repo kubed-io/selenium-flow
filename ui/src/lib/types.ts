@@ -39,10 +39,21 @@ export interface SessionInfo {
   site_data_rev?: string | null
 }
 
+/** One thing that keeps a workspace listed; `until` in epoch seconds, null when it does not lapse. */
+export interface Keep {
+  kind: 'config' | 'flows' | 'files' | 'temp_secrets' | (string & {})
+  count: number
+  until: number | null
+}
+
 export interface WorkspaceRow {
   key: string
-  /** A workspace with a config: it never expires. */
+  /** A workspace that has a config: it never expires. */
   kept?: boolean
+  /** `dormant`: listed only because something keeps it; no session is open in it. */
+  state?: 'active' | 'dormant'
+  /** What keeps it, in the server's order. */
+  kept_by?: Keep[]
   name?: string | null
   owner?: string | null
   browser?: string | null
@@ -124,14 +135,20 @@ export interface FlowDoc {
 
 export interface Secret {
   name: string
+  scope?: 'global' | 'workspace'
+  workspace?: string
   description?: string
   keys?: string[]
   restricted?: boolean
   refused?: string
   allowed_urls?: string[]
   allowed_urls_rejected?: string | string[]
-  origins?: { source: 'filesystem' | 'config'; location: string }[]
-  key_sources?: Record<string, { from: 'filesystem' | 'file' | 'env' | 'value'; name?: string; path?: string; masked?: boolean }>
+  temp?: boolean
+  ttl?: number
+  expires_at?: number
+  encrypted?: boolean
+  origins?: { source: 'filesystem' | 'config' | 'workspace' | 'temp'; location: string }[]
+  key_sources?: Record<string, { from: 'filesystem' | 'file' | 'env' | 'value' | 'temp'; name?: string; path?: string; masked?: boolean }>
   keys_unresolved?: { key: string; reason: string }[]
   inline_keys?: string[]
 }
@@ -142,9 +159,13 @@ export interface SecretsData {
   secrets: Secret[]
 }
 
+export interface TempFlag { engine: string; encrypted: boolean; warn_plaintext: boolean }
+
 export interface SecretsPayload {
   enabled: boolean
   count?: number
+  workspace?: string
+  temp?: TempFlag
   secrets: Secret[]
 }
 
@@ -157,6 +178,12 @@ export interface SettingRow {
   source: SettingSource
   sensitive?: boolean
   set?: boolean
+}
+/** One secret a workspace maps from the server's files or env vars; never a value. */
+export interface SecretMapping {
+  description?: string
+  allowed_urls: string[]
+  keys: Record<string, { from: 'file'; path: string; masked?: boolean } | { from: 'env'; name: string; masked?: boolean }>
 }
 /** A workspace's config, as `GET /admin/workspaces/{key}/config` answers it. */
 export interface ConfigPayload {

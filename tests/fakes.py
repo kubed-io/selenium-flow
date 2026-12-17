@@ -38,6 +38,7 @@ from kubed.selenium_flow.faults import BidiUnavailable, SocketClosed
 from kubed.selenium_flow.live.tunnel import Tunnel
 from kubed.selenium_flow.redaction import Forms
 from kubed.selenium_flow.telemetry import Telemetry
+from kubed.selenium_flow.temp_secrets import MemoryKeys
 from kubed.selenium_flow.urls import origin_of, scope_origin
 from kubed.selenium_flow.workspace import sessions
 from kubed.selenium_flow.workspace.store import DEFAULT_PREFIX, Session, Workspace
@@ -453,6 +454,21 @@ class Clock:
 
     def __call__(self):
         return self.now
+
+
+class FlakyKeys(MemoryKeys):
+    """The temp secrets' store client, which a test can take down: while
+    ``down``, every command raises, as redis-py does when Redis is unreachable."""
+
+    COMMANDS = frozenset(
+        {"get", "mget", "set", "delete", "incr", "expire", "sadd", "srem", "smembers"}
+    )
+    down: bool = False
+
+    def __getattribute__(self, name):
+        if name in FlakyKeys.COMMANDS and object.__getattribute__(self, "down"):
+            raise ConnectionError("store unreachable")
+        return super().__getattribute__(name)
 
 
 class FakeRedis:
@@ -1256,6 +1272,18 @@ class FakeMonitor:
 class Anywhere:
     """A catalogue holding ``demo/password``, usable on any page."""
 
+    active = True  # a catalogue some kind built something into
+    off = False
+    empty = False
+
+    def view(self, workspace):
+        """Every workspace sees the same secrets."""
+        return self
+
+    def shared_view(self):
+        """The shared library's view: the same one."""
+        return self
+
     def entry(self, name):
         return {"name": name, "keys": ["password"], "allowed_urls": []}
 
@@ -1346,6 +1374,18 @@ class FakeCatalogue:
     cheap `revision()` calls separately.
     """
 
+    active = True  # a catalogue some kind built something into
+    off = False
+    empty = False
+
+    def view(self, workspace):
+        """Every workspace sees the same secrets."""
+        return self
+
+    def shared_view(self):
+        """The shared library's view: the same one."""
+        return self
+
     def __init__(self, scopes: dict, *, gate: threading.Event | None = None):
         self.scopes = scopes
         self.calls: dict = {"forms_for": [], "leashed": 0}
@@ -1408,6 +1448,18 @@ class BindingCatalogue(FakeCatalogue):
 class Vault:
     """Just enough catalogue to hand `secrets.bind` one restricted value."""
 
+    active = True  # a catalogue some kind built something into
+    off = False
+    empty = False
+
+    def view(self, workspace):
+        """Every workspace sees the same secrets."""
+        return self
+
+    def shared_view(self):
+        """The shared library's view: the same one."""
+        return self
+
     def __init__(self, value="hunter2"):
         self.secret = value
 
@@ -1419,6 +1471,90 @@ class Vault:
 
     def value(self, name, key):
         return self.secret
+
+
+class MappedSource:
+    """A `secrets.WorkspaceSource` over ``{workspace: {name: (allowed_urls,
+    {key: value})}}``, its entries shaped as a `workspace.yaml` mapping's.
+
+    ``tokens`` counts `token` calls. `change` swaps the content and moves the
+    token, as a save does. ``gate`` holds, per workspace, an event `value`
+    waits on before it reads, and ``entered`` an event `value` sets just before
+    it waits.
+    """
+
+    kind = "workspace"
+
+    def __init__(
+        self, mapped: dict, *, gate: dict | None = None, entered: dict | None = None
+    ):
+        self.mapped = mapped
+        self.gate: dict[str, threading.Event] = dict(gate or {})
+        self.entered: dict[str, threading.Event] = dict(entered or {})
+        self.tokens = 0
+        self._token = 0
+        self._versions: dict = {}  # (workspace, name, key) -> times it changed
+        self.paths: dict = {}  # (workspace, name, key) -> path, left out of `stamp`
+        self.broken = False  # `token` raises, as an unreachable store does
+
+    def change(self, mapped: dict) -> None:
+        for workspace, names in mapped.items():
+            for name, (_, keys) in names.items():
+                for key, value in keys.items():
+                    if self._keys(workspace, name).get(key) != value:
+                        ident = (workspace, name, key)
+                        self._versions[ident] = self._versions.get(ident, 0) + 1
+        self.mapped = mapped
+        self._token += 1
+
+    def _keys(self, workspace: str, name: str) -> dict:
+        found = self.mapped.get(workspace, {}).get(name)
+        return {} if found is None else found[1]
+
+    def token(self, workspace: str) -> int:
+        self.tokens += 1
+        if self.broken:
+            raise OSError("store unreachable")
+        return self._token
+
+    def names(self, workspace: str) -> list[str]:
+        return sorted(self.mapped.get(workspace, {}))
+
+    def entry(self, workspace: str, name: str) -> dict | None:
+        found = self.mapped.get(workspace, {}).get(name)
+        if found is None:
+            return None
+        allowed, keys = found
+        return {
+            "name": name,
+            "keys": sorted(keys),
+            "description": "",
+            "allowed_urls": list(allowed),
+            "restricted": True,
+            "origins": [
+                {"source": "workspace", "location": f"{workspace}/workspace.yaml"}
+            ],
+            "key_sources": {
+                key: {"from": "file", "path": self.paths.get(
+                    (workspace, name, key), f"/mapped/{workspace}/{name}/{key}")}
+                for key in sorted(keys)
+            },
+        }
+
+    def value(self, workspace: str, name: str, key: str) -> str | None:
+        entered = self.entered.get(workspace)
+        if entered is not None:
+            entered.set()
+        gate = self.gate.get(workspace)
+        if gate is not None:
+            gate.wait(5)
+        return self._keys(workspace, name).get(key)
+
+    def stamp(self, workspace: str, name: str) -> tuple:
+        return tuple(
+            (key, self._versions.get((workspace, name, key), 0))
+            for key in sorted(self._keys(workspace, name))
+        )
 
 
 # ---- the monitor's connections ------------------------------------------------

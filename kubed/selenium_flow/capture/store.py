@@ -19,7 +19,8 @@ run on the event loop; the reads run on worker threads. One `threading.Lock`
 covers everything, and nothing slow happens under it.
 
 The secrets in scope. With ``heard`` set (`Workspaces.capture_heard`, only
-while secrets are configured), a context's navigation (``navigationStarted``,
+while secrets are on (SEC-8): any server with a data dir or a secret), a context's
+navigation (``navigationStarted``,
 ``navigationCommitted``, or a navigation request, a redirect included, in
 whichever order they come) gives it a new origin, and an origin whose forms
 are not yet in the masker is asked for, once. Until every origin a context's

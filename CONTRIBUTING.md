@@ -12,7 +12,7 @@ cd selenium-flow
 pip install -e ".[test]"
 ```
 
-The package supports Python 3.11 to 3.14, and the image runs 3.14. A 3.12+ syntax or stdlib feature
+The package supports Python 3.11 to 3.15, and the image runs 3.15. A 3.12+ syntax or stdlib feature
 breaks the 3.11 leg of CI.
 
 `docs/` is the GitHub wiki, checked out as a submodule; an existing clone gets it with
@@ -150,6 +150,11 @@ argument is safe; renaming, retyping or removing one is not.
   resource or non-admin route is covered there, or goes on its exemption list with a reason. A new
   way out goes through one of the choke points in
   [secrets-and-scope.md](docs/superpowers/specs/secrets-and-scope.md).
+- A place secrets come from is a kind in the `secrets.selenium_flow.kubed.io` entry-point group
+  ([SEC-74](docs/superpowers/specs/secrets-and-scope.md)), registered in `pyproject.toml`. Entry
+  points are installed metadata: after that table changes, run `pip install -e ".[test]"` again.
+  A stale install boots without the kinds it lacks, and one with none installed fails every boot
+  naming that fix.
 - The admin API is unscrubbed, so widening the admin door widens what an agent can read.
 
 ### Workspaces and state
@@ -296,7 +301,7 @@ checkout; the served one is true.
 | Check | Workflow | What it is |
 |---|---|---|
 | `PR Tasks` | `pr.yml` | Assigns the author, and fails without a new `[Unreleased]` entry unless the PR has the `no changelog` label (Dependabot is exempt) |
-| `Test results` | `test.yml` | `ruff check .` and `pytest` on 3.11 and 3.14; the required check, failing if either leg fails |
+| `Test results` | `test.yml` | `ruff check .` and `pytest` on 3.11 and 3.15; the required check, failing if either leg fails |
 | `UI` | `ui.yml` | Lint, types, tests, build, the eight built files (noVNC's MPL-2.0 banner kept), no `<script` or `</style` in the bundles, and the size report |
 | `Integration` | `integration.yml` | The flows against a standalone Chrome and Redis; not required yet |
 | `Dependency Audit`, `Dockerfile Lint`, `OpenAPI Spec` | `lint.yml` | `pip-audit`, `hadolint`, and a Redocly lint of the generated document |
@@ -305,7 +310,7 @@ checkout; the served one is true.
 
 `quality.yml` (CodeQL and `zizmor`) and `wiki.yml` run on their own triggers. The image is not
 built on a pull request; `package.yml` builds the part that is ours. On main, `test.yml` sweeps
-3.11 to 3.14 and `image.yml` pushes `kubed/selenium-flow:main` and `:latest`.
+3.11 to 3.15 and `image.yml` pushes `kubed/selenium-flow:main` and `:latest`.
 
 When a quality gate is wrong, add a rule exclusion with its reason in `.github/zizmor.yml` or
 `.hadolint.yaml`, never a bare ignore. Actions are pinned to release tags, as recorded in
@@ -320,7 +325,7 @@ Run Actions → 🧬 Publish Version, picking `patch`, `minor` or `major` (or a 
 once with `push=false`: it runs the tests, computes the version and builds the image and the
 package without pushing, so a broken build never strands a tag. Then run it with `push=true`:
 
-1. `test` (the full 3.11 to 3.14 matrix) and `ui` gate everything.
+1. `test` (the full 3.11 to 3.15 matrix) and `ui` gate everything.
 2. `version` rolls `[Unreleased]` into a version heading with `duplocloud/version-bump`, commits
    and tags `vX.Y.Z` on main.
 3. `image` pushes `kubed/selenium-flow:vX.Y.Z`, `package` builds the sdist and wheel, and `wiki`

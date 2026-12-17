@@ -189,7 +189,7 @@ def test_the_first_directory_wins_like_path(tmp_path):
     make_secret(second, "shared", token="from-second")
     make_secret(second, "only-in-second", token="t")
     catalogue = Catalogue([FilesystemSource(first), FilesystemSource(second)])
-    assert [s["name"] for s in catalogue.listing()["secrets"]] == [
+    assert [s["name"] for s in catalogue.shared_view().listing()["secrets"]] == [
         "only-in-second",
         "shared",
     ]
@@ -208,7 +208,7 @@ def test_a_directory_that_does_not_exist_is_not_an_error(tmp_path):
     """An operator naming a mount that is not there should get no secrets, not
     a server that will not start."""
     catalogue = Catalogue([FilesystemSource(tmp_path / "nope")])
-    assert catalogue.listing()["secrets"] == []
+    assert catalogue.shared_view().listing()["secrets"] == []
 
 
 # ---- the catalogue is cached, values are not ----------------------------------
@@ -221,10 +221,10 @@ def test_the_catalogue_is_cached_but_a_value_is_read_every_time(tmp_path):
     clock = iter([0.0, 1.0, 2.0, 3.0, 4.0, 5.0])
     catalogue = Catalogue([FilesystemSource(tmp_path)], ttl=100,
                           clock=lambda: next(clock))
-    assert catalogue.listing()["count"] == 1
+    assert catalogue.shared_view().listing()["count"] == 1
     make_secret(tmp_path, "added-later", token="t")
     # Still cached.
-    assert catalogue.listing()["count"] == 1
+    assert catalogue.shared_view().listing()["count"] == 1
     # But the value is not.
     make_secret(tmp_path, "app", token="rotated")
     assert catalogue.value("app", "token") == "rotated"
@@ -234,10 +234,10 @@ def test_the_cache_expires(tmp_path):
     make_secret(tmp_path, "app", token="t")
     now = [0.0]
     catalogue = Catalogue([FilesystemSource(tmp_path)], ttl=30, clock=lambda: now[0])
-    assert catalogue.listing()["count"] == 1
+    assert catalogue.shared_view().listing()["count"] == 1
     make_secret(tmp_path, "later", token="t")
     now[0] = 31.0
-    assert catalogue.listing()["count"] == 2
+    assert catalogue.shared_view().listing()["count"] == 2
 
 
 # ---- allowed URLs, matched by origin ------------------------------------------
@@ -313,14 +313,89 @@ def test_a_symlinked_secret_directory_is_refused(tmp_path, tmp_path_factory):
 
 
 def test_secrets_are_off_unless_directories_are_named():
-    assert secrets.from_settings(SecretsSettings()) is None
-    assert secrets.from_settings(SecretsSettings(dirs="   ")) is None
+    assert secrets.from_settings(SecretsSettings()).active is False
+    assert secrets.from_settings(SecretsSettings(dirs="   ")).active is False
+    assert secrets.from_settings(SecretsSettings()).view("a").off
 
 
 def test_naming_directories_turns_them_on(tmp_path):
     catalogue = secrets.from_settings(SecretsSettings(dirs=str(tmp_path)))
-    assert catalogue is not None
+    assert catalogue.active
     assert len(catalogue.sources) == 1
+
+
+def test_the_directories_keep_their_order_and_the_config_overlays_them(tmp_path):
+    first, second = tmp_path / "zz-first", tmp_path / "aa-second"
+    make_secret(first, "app", username="alpha-11", _allowed_urls="https://a.test")
+    make_secret(second, "app", username="beta-22", _allowed_urls="https://a.test")
+    catalogue = secrets.from_settings(
+        SecretsSettings(dirs=[str(first), str(second)],
+                        entries={"app": SecretEntry(description="from config")}),
+        "/etc/selenium-flow/config.yaml",
+    )
+    entry = catalogue.entry("app")
+    assert entry["origins"] == [
+        {"source": "filesystem", "location": str(first)},
+        {"source": "config", "location": "/etc/selenium-flow/config.yaml"},
+    ]
+    assert entry["description"] == "from config"
+    assert catalogue.value("app", "username") == "alpha-11"
+
+
+def test_a_registered_kind_is_built_with_nothing_else_configured(tmp_path):
+    make_secret(tmp_path, "app", username="alpha-11", _allowed_urls="https://a.test")
+
+    class Probe(FilesystemSource):
+        kind = "probe"
+
+        @classmethod
+        def build(cls, settings, *, config_file):
+            return [cls(tmp_path)]
+
+    with secrets.SECRET_KINDS.add("probe", Probe):
+        catalogue = secrets.from_settings(SecretsSettings())
+    assert catalogue is not None
+    assert catalogue.entry("app")["origins"] == [
+        {"source": "probe", "location": str(tmp_path)}]
+
+
+def test_a_kind_is_refused_under_another_name_or_outside_the_base():
+    with pytest.raises(TypeError, match="not its entry name"):
+        secrets.SECRET_KINDS.add("other", FilesystemSource)
+    with pytest.raises(TypeError, match="not a subclass"):
+        secrets.SECRET_KINDS.add("plain", type("Plain", (), {"kind": "plain"}))
+
+
+def test_a_built_in_kind_missing_stops_the_boot(monkeypatch):
+    found = {k.kind: k for k in secrets.kinds()}
+    del found["config"]
+    monkeypatch.setattr(secrets.SECRET_KINDS, "discover", lambda: found)
+    with pytest.raises(RuntimeError, match="the built-in kind 'config' is not installed"):
+        secrets.kinds()
+
+
+@pytest.mark.parametrize("attrs", [{"role": "cache"}, {"role": None}, {"scope": None},
+                                   {"scope": "tenant"},
+                                   {"scope": "workspace", "role": "overlay"}])
+def test_a_kind_with_no_known_role_or_scope_stops_the_boot(attrs):
+    Odd = type("Odd", (FilesystemSource,), {"kind": "odd", **attrs})
+    with secrets.SECRET_KINDS.add("odd", Odd), pytest.raises(TypeError, match="'odd'"):
+        secrets.kinds()
+
+
+def test_kinds_in_one_role_go_by_order_then_name():
+    class Early(FilesystemSource):
+        kind = "zz-early"
+        order = 50
+
+    class Late(FilesystemSource):
+        kind = "aa-late"
+        order = 200
+
+    with secrets.SECRET_KINDS.add("zz-early", Early), secrets.SECRET_KINDS.add("aa-late", Late):
+        assert [k.kind for k in secrets.kinds()] == [
+            "zz-early", "filesystem", "aa-late", "temp", "config", "workspace",
+            "temp-workspace"]
 
 
 # ---- the surface ---------------------------------------------------------------
@@ -421,7 +496,7 @@ async def test_with_no_directories_the_catalogue_says_so():
     from kubed.selenium_flow.server import SeleniumMCP
 
     server = untabbed(SeleniumMCP({"grid": {"url": "http://grid.invalid:4444"}}))
-    assert server.secrets is None
+    assert server.secrets.active is True
     with pytest.raises(MCPError, match=r"secrets\.dirs"):
         await server.mcp.server.read_resource(secrets.LIST_URI)
 
@@ -509,7 +584,7 @@ def test_an_unreadable_directory_does_not_take_down_the_catalogue(tmp_path):
     locked.chmod(0o000)
     try:
         catalogue = Catalogue([FilesystemSource(tmp_path)])
-        names = [s["name"] for s in catalogue.listing()["secrets"]]
+        names = [s["name"] for s in catalogue.shared_view().listing()["secrets"]]
         assert "readable" in names
     finally:
         locked.chmod(0o755)
@@ -600,7 +675,7 @@ def test_an_unleashed_secret_is_refused_by_bind_before_the_page_is_read(tmp_path
     read = []
     with pytest.raises(secrets.Refused, match="cannot be used: no allowed sites"):
         binding.bind_into({"secret": {"name": "open", "key": "password"}}, catalogue,
-                          lambda: read.append(1) or ("https://a",), "write", binding.DIRECT)
+                          lambda: read.append(1) or ("https://a",), "write", binding.DIRECT, workspace="a")
     assert read == []
 
 
@@ -629,8 +704,8 @@ def test_an_empty_leash_is_told_how_to_fill_it(tmp_path):
 def test_a_refused_secret_is_logged_once(tmp_path, caplog):
     catalogue = make(tmp_path, {"open": {"password": "x"}}, ttl=0)
     with caplog.at_level("WARNING"):
-        catalogue.listing()
-        catalogue.listing()
+        catalogue.shared_view().listing()
+        catalogue.shared_view().listing()
     assert len([r for r in caplog.records if "open cannot be used" in r.getMessage()]) == 1
 
 
@@ -897,7 +972,7 @@ def test_an_http_write_whose_scrub_fails_answers_the_fixed_sentence(bound_http, 
     def broken(self):
         raise OSError("cannot stat hunter2")
 
-    monkeypatch.setattr(secrets.Catalogue, "revision", broken)
+    monkeypatch.setattr(secrets.View, "revision", broken)
     response = client.post(
         "/browser/write",
         json={"selector": {"css": "#password"}, "secret": {"name": "nextcloud", "key": "password"}},
@@ -1509,7 +1584,7 @@ def test_a_flow_step_is_held_to_the_page_and_the_frame(tmp_path, top, frame, nam
     }}
     report = run(
         actions, {"name": "login", "steps": [step]}, "b",
-        catalogue=Catalogue([FilesystemSource(tmp_path)]),
+        catalogue=Catalogue([FilesystemSource(tmp_path)]), library="a",
     )
     assert report["status"] == "failed"
     assert f"may not be used on {named}" in report["steps"][0]["error"]
@@ -1580,7 +1655,7 @@ def test_a_flow_step_never_types_a_secret_into_a_frame_element(targeting):
     step = {"tool": "write", "args": {
         "selector": {"css": "iframe#xo"}, "secret": {"name": "nextcloud", "key": "password"},
     }}
-    report = run(actions, {"name": "login", "steps": [step]}, "b", catalogue=catalogue)
+    report = run(actions, {"name": "login", "steps": [step]}, "b", catalogue=catalogue, library="a")
     assert report["status"] == "failed"
     assert report["steps"][0]["error"] == FRAME_REFUSAL
     assert typed_into(driver) == []
@@ -1670,10 +1745,10 @@ async def test_an_mcp_write_whose_scrub_fails_answers_the_fixed_sentence(
 
     server, _ = _direct(tmp_path, monkeypatch, write)
 
-    def broken():
+    def broken(self):
         raise OSError(f"cannot stat {VALUE}")
 
-    monkeypatch.setattr(server.secrets, "revision", broken)
+    monkeypatch.setattr(secrets.View, "revision", broken)
     async with Client(server.mcp.server) as client:
         result = await client.call_tool(
             "write",
@@ -1777,6 +1852,23 @@ def test_forms_for_never_reads_a_refused_secret(tmp_path, monkeypatch):
     assert set(read) == {"a"}
 
 
+def test_config_keys_that_never_rotate_keep_the_revision(tmp_path):
+    from kubed.selenium_flow.config import FromEnv, FromFile, FromValue, SecretEntry
+
+    keyfile = tmp_path / "cert"
+    keyfile.write_text("one")
+    clock = [0.0]
+    conf = ConfigEntries({"a": SecretEntry(
+        allowed_urls=["https://a.test"],
+        keys={"token": FromEnv(env="A_TOKEN"), "pin": FromValue(value="4321"),
+              "cert": FromFile(file=str(keyfile))},
+    )}, None, environ={"A_TOKEN": "tok-123456"})
+    catalogue = Catalogue([], clock=lambda: clock[0], config=conf)
+    before = catalogue.revision()
+    clock[0] += secrets.CACHE_SECONDS + 1
+    assert catalogue.revision() == before
+
+
 def test_config_keys_stamp_only_a_file(tmp_path):
     from kubed.selenium_flow.config import FromFile, FromValue
 
@@ -1799,7 +1891,7 @@ def test_a_directory_secret_with_a_config_file_key_lists_and_rotates(tmp_path):
     conf = ConfigEntries(
         {"a": SecretEntry(keys={"password": FromFile(file=str(keyfile))})}, None)
     catalogue = Catalogue([FilesystemSource(root)], clock=lambda: clock[0], config=conf)
-    assert catalogue.listing()["count"] == 1
+    assert catalogue.shared_view().listing()["count"] == 1
     assert catalogue.allows("a", "https://a.test/x")
     assert catalogue.forms_for("https://a.test").ids == {
         ("a", "username"), ("a", "password")}

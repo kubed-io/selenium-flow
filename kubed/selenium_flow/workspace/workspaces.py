@@ -43,10 +43,10 @@ from __future__ import annotations
 import contextlib
 import logging
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
-from typing import Literal, NamedTuple
+from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from .. import faults
 from ..capture import NAMED_OFF as CAPTURE_NAMED_OFF
@@ -61,7 +61,7 @@ from ..core.browser import in_frame
 from ..core.coerce import as_bool
 from ..core.defaults import DEFAULT_BROWSER, normalize_browser
 from ..monitor.monitor import ATTACH_FAILED, DEFAULT_TIMEOUT, KEEPALIVE
-from ..names import GLOBAL_WORKSPACE, valid_workspace_name
+from ..names import GLOBAL_WORKSPACE, InvalidName, valid_name, valid_workspace_name
 from ..principal import Principal, subject_of
 from ..redaction import Forms
 from ..site_data import snapshot as site_data_module
@@ -76,6 +76,7 @@ from . import locks, sessions
 from . import settings as settings_module
 from .calls import Calls, Timing, told
 from .config import Configs
+from .keepers import Keep, Keepers
 from .origins import OriginChanged, Origins
 from .scrub import Scrubber
 from .store import (
@@ -87,6 +88,9 @@ from .store import (
     Workspace,
     WorkspaceStore,
 )
+
+if TYPE_CHECKING:
+    from ..flows.store import WorkspaceLayout
 
 log = logging.getLogger(__name__)
 
@@ -496,6 +500,24 @@ def values_of(request) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
     return params, headers
 
 
+def _exact(name: str) -> str:
+    """``name``, when `valid_name` returns it unchanged, else raise
+    `InvalidName`: one it would trim addresses another workspace's folder."""
+    if valid_name(name, "workspace name") != name:
+        raise InvalidName(
+            f"{name!r} is not a workspace name as written: drop the surrounding "
+            "spaces"
+        )
+    return name
+
+
+def dormant(keeps: Sequence[Keep], used: float, now: float, ttl: float) -> bool:
+    """Whether a workspace is dormant (WS-96): something keeps it, and it was
+    last used longer than the store's ``ttl`` ago. One nothing keeps is
+    active while it lasts."""
+    return bool(keeps) and now - used > ttl
+
+
 class Workspaces:
     """Resolves a named workspace to the browser it holds, through a ``WorkspaceStore``.
 
@@ -522,6 +544,9 @@ class Workspaces:
         configs: Configs | None = None,
         tags: Callable[[str], dict[str, int]] | None = None,
         unnamed: str = sessions.DEFAULT,
+        keepers: Keepers | None = None,
+        layout: WorkspaceLayout | None = None,
+        clock: Callable[[], float] = time.time,
     ):
         self.actions = actions
         self.store = store if store is not None else MemoryStore()
@@ -558,17 +583,25 @@ class Workspaces:
         # (`FlowStore.flows_here`), or None with no flow store: then nothing
         # is hinted. Asked only by `_hint`, never inside a store write.
         self.hints = hints
+        # What keeps a workspace (`workspace.keepers`): asked for the admin
+        # list's `kept_by` and for an open of a workspace with no record.
+        self.keepers = keepers if keepers is not None else Keepers()
+        # The folders the flows and files live in, or None with no data
+        # directory: where `bury` deletes a gone workspace's folder from.
+        self.layout = layout
+        # The time the list's states and an open are judged by; a test sets it.
+        self.clock = clock
         # Each workspace's own config (`workspace.config`): none without one.
         self.configs = configs if configs is not None else Configs(None)
         # The tags in use in a workspace's flows (`FlowStore.tags_in_use`), or
         # None with no flow store.
         self.tags = tags
         # Where each workspace's browser is, and the secrets in scope there.
-        # ``catalogue`` is the secrets catalogue, duck-typed (`forms_for`,
-        # `leashed`, `revision`), or None with secrets off: then every answer is
-        # left unscanned. The scrubber is the first to hear an origin change.
-        # Both forget a browser after the workspace's TTL (the default for a
-        # store without `ttl`).
+        # ``catalogue`` is the secrets catalogue, duck-typed (`view`, `active`),
+        # or None with secrets off: then every answer is left unscanned, as it is
+        # with a catalogue no kind built anything for. The scrubber is the first
+        # to hear an origin change. Both forget a browser after the workspace's
+        # TTL (the default for a store without `ttl`).
         ttl = getattr(self.store, "ttl", DEFAULT_TTL_SECONDS)
         self.origins = Origins(ttl=ttl)
         self.scrubber = Scrubber(catalogue, capture, origins=self.origins, ttl=ttl)
@@ -600,7 +633,7 @@ class Workspaces:
         either way, so it is safe on the loop."""
         origin = self.origins.arrived(workspace, session_id, url, frame=frame)
         if origin is None:
-            self.scrubber.every(done)
+            self.scrubber.every(workspace, done)
         else:
             self.scrubber.build(workspace, session_id, origin, done)
 
@@ -1007,6 +1040,92 @@ class Workspaces:
         # Written old again since: nothing is written, and the next read moves it.
         return stored, None if note is _OLD else note
 
+    def wake(self, name: str) -> Workspace:
+        """Make ``name`` active now (WS-97). An active workspace is answered as
+        it is, with nothing written: looking is not a use (WS-95). A dormant
+        one has its last use stamped, its record made when absent and a keeper
+        keeps it. Raises `faults.NotFound` for a workspace with no record and
+        no keeper, and `InvalidName` for a name `valid_name` would change."""
+        _exact(name)
+        keeps = self.keepers.keeps(name)
+        now = self.clock()
+        # Read before the write, as the list reads it: the head's record
+        # stands in for a last use an old pod never stamped.
+        record = self.store.get(name)
+        if record is not None:
+            head = (
+                self.store.get(sessions.key_of(name, record.head))
+                if record.head
+                else None
+            )
+            ttl = getattr(self.store, "ttl", DEFAULT_TTL_SECONDS)
+            if not dormant(keeps, record.used(head), now, ttl):
+                return record
+
+        def stamp(r: Workspace | None):
+            return replace(r or Workspace(), used_at=now), None
+
+        record, _ = self.change_shared(name, stamp, create=bool(keeps))
+        if record is None:
+            raise faults.NotFound(
+                f"no workspace called {name}: it has no record and nothing keeps it"
+            )
+        return record
+
+    def bury(self, name: str) -> bool:
+        """Delete the folder of ``name`` when nothing keeps it (WS-98): true
+        when a folder was deleted.
+
+        Stops for the shared library, a name no folder can have, a live record
+        and any keeper; then `WorkspaceLayout.bury_folder` stops for a folder
+        touched within the store's ``ttl``, or one that is a link. Just before
+        the rename it asks again for a keeper and, last, a record, and only
+        when there is neither forgets the records left under the name. The
+        forget comes before the rename because a concurrent first open of the
+        same name seats its records only after it sees the folder gone or
+        renamed: a forget after the rename could delete what that open has just
+        written. So a bury that stops before the rename forgets nothing, and
+        leftover records with no folder lapse by their own TTL. A rename that
+        fails after the forget leaves the folder with no records, and the next
+        list retries.
+
+        Never runs inside a store write: it reads the store and the disk.
+        """
+        if name == GLOBAL_WORKSPACE or self.layout is None:
+            return False
+        try:
+            _exact(name)
+        except InvalidName:
+            return False
+        if self.store.get(name) is not None or self.keepers.keeps(name):
+            return False
+        ttl = getattr(self.store, "ttl", DEFAULT_TTL_SECONDS)
+
+        def gone() -> bool:
+            # The record last, so only a record seated between it and the
+            # forget is lost: nothing locks one workspace.
+            if self.keepers.keeps(name) or self.store.get(name) is not None:
+                return False
+            self.forget(name)
+            return True
+
+        try:
+            outcome = self.layout.bury_folder(name, ttl, self.clock(), gone=gone)
+        except InvalidName:
+            return False
+        except OSError as exc:
+            log.warning(
+                "workspace %s: its folder was not deleted: %s",
+                sessions.logged(name), type(exc).__name__,
+            )
+            return False
+        if outcome != "buried":
+            return False
+        log.info(
+            "workspace %s: gone, its folder was deleted", sessions.logged(name)
+        )
+        return True
+
     def migrate_all(self) -> int:
         """Move every record in the shape before WS-81 (`migrated`), once at
         boot, and answer how many moved. A workspace that fails is logged by
@@ -1071,6 +1190,10 @@ class Workspaces:
                 return None, None
             return None, "held"
 
+        if self.store.get(workspace) is None:
+            # An old folder nothing keeps goes before the new record starts,
+            # so the new workspace never shows the gone one's files (WS-98).
+            self.bury(workspace)
         # The name first, so a record whose write fails is never one no
         # listing shows: the name with no record is what a listing prunes
         # (`listed`). Listed again after, in case a listing pruned it in
@@ -1226,9 +1349,10 @@ class Workspaces:
 
     def pinged(self, name: str, session_id: str) -> None:
         """Record a keep-alive ping the Grid answered, on the record that still
-        holds that session. Never a call: ``called_at`` stays. A ping is use
-        (WS-88), so it slides the workspace's record too, and its head's with
-        it (`_visit`)."""
+        holds that session. Never a call: ``called_at`` stays. A ping keeps the
+        workspace alive (WS-88), so it slides the workspace's record too, and
+        its head's with it (`_visit`); it is no use, so the workspace's last
+        use stays (WS-95)."""
 
         def mark(r: Session) -> tuple[Session | None, bool]:
             if r.session_id != session_id:
@@ -1236,7 +1360,7 @@ class Workspaces:
             return replace(r, pinged_at=time.time()), True
 
         if self.store.change(name, mark)[1]:
-            self._visit(name)
+            self._visit(name, use=False)
 
     def _recorded(self, key: str, settings: dict) -> dict:
         """The arguments a recorded open adds: the video's name, and a note
@@ -2681,6 +2805,7 @@ class Workspaces:
         *urls: str | None,
         since: str | None = None,
         tell: bool = False,
+        use: bool = True,
     ) -> tuple[str | None, dict | None]:
         """The session ``key`` landing on ``urls``, written to its
         workspace's history tagged with its name (WS-54), through that record's
@@ -2689,13 +2814,16 @@ class Workspaces:
         of a move off the head, taken off the record in that same write, so
         only one of two racing calls gets it (`Workspace.told`, WS-86).
         Written with no page too, which slides the workspace's expiry and its
-        head's (WS-87); nothing is written when the workspace has no record."""
+        head's (WS-87); nothing is written when the workspace has no record.
+        Stamps the workspace's last use unless ``use`` is False (WS-95)."""
         workspace, name = sessions.split(key)
         ttl, sub_ttl = self.store.ttl, self.store.sub_ttl
 
         def at(r: Workspace) -> tuple[Workspace, tuple[str | None, dict | None]]:
             page = _hinted(r.page(name) if since is None else since, urls)
-            fresh = r.visited(*urls, ttl=ttl, session=name, sub_ttl=sub_ttl)
+            fresh = r.visited(
+                *urls, ttl=ttl, session=name, sub_ttl=sub_ttl, use=use
+            )
             moved = None
             if tell:
                 fresh, moved = fresh.told(name)
@@ -2900,7 +3028,9 @@ class Workspaces:
         End button, and ``open_session`` replacing one. The browser is quit on
         the Grid and the record detached, keeping the browser choice and the
         last page for whatever opens next. A workspace is never removed; it
-        expires on ``WORKSPACE_TTL``, slid forward on every use.
+        expires on ``WORKSPACE_TTL``, slid forward on every use. The caller's
+        End and ``open_session``'s replace are uses; the admin's End is none,
+        and writes nothing to the workspace's record (WS-95).
 
         It never waits its turn (`workspace.locks`): a call driving the browser
         is told it is ending (a long `assert` raises its cancellation at its
@@ -2959,13 +3089,15 @@ class Workspaces:
             self._ended(name, target, "ended")
         else:
             self._let_go(target)
-        try:
-            # Ending is use, as a call is: it slides the workspace's record too.
-            self._visit(name)
-        except Exception as exc:  # noqa: BLE001 - the browser has ended either way
-            log.warning(
-                "the workspace of %s did not slide: %s",
-                sessions.logged(name), type(exc).__name__,
-            )
+        if not admin:
+            try:
+                # The caller's own End is use, as a call is: it slides the
+                # workspace's record too. The admin's is not (WS-95).
+                self._visit(name)
+            except Exception as exc:  # noqa: BLE001 - the browser has ended either way
+                log.warning(
+                    "the workspace of %s did not slide: %s",
+                    sessions.logged(name), type(exc).__name__,
+                )
         log.info("ended the browser for workspace %s", sessions.logged(name))
         return target

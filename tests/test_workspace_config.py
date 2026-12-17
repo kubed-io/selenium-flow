@@ -9,15 +9,19 @@ fixes it.
 import json
 import logging
 import os
+import shutil
+from types import SimpleNamespace
 
 import pytest
 from starlette.testclient import TestClient
 
 from kubed.selenium_flow import faults
+from kubed.selenium_flow.config import TempKeyFile
 from kubed.selenium_flow.flows.store import LocalFlowStore
 from kubed.selenium_flow.names import InvalidName
 from kubed.selenium_flow.workspace import config as config_module
-from kubed.selenium_flow.workspace.config import CONFIG_FILE, Configs
+from kubed.selenium_flow.workspace.config import CONFIG_FILE, Configs, Denied
+from kubed.selenium_flow.workspace.keepers import ConfigKeeper, Keepers
 from kubed.selenium_flow.workspace.store import MemoryStore, RedisStore, Workspace
 
 from .conftest import TOKEN, log_lines
@@ -48,7 +52,10 @@ def write(tmp_path, text, name=NAME):
 def test_a_workspace_with_no_file_has_no_config(configs):
     loaded = configs.load(NAME)
     assert (loaded.config, loaded.error) == (None, None)
-    assert configs.rows(loaded) == {"flows.global": {"value": None, "source": "default"}}
+    assert configs.rows(loaded) == {
+        "flows.global": {"value": None, "source": "default"},
+        "secrets.entries": {"value": None, "source": "default"},
+    }
 
 
 def test_no_data_dir_is_no_config():
@@ -63,7 +70,8 @@ def test_a_file_sets_its_rows_and_says_so(configs, tmp_path):
     loaded = configs.load(NAME)
     assert loaded.error is None
     assert configs.rows(loaded) == {
-        "flows.global": {"value": ["shop,login", "admin"], "source": "workspace"}
+        "flows.global": {"value": ["shop,login", "admin"], "source": "workspace"},
+        "secrets.entries": {"value": None, "source": "default"},
     }
 
 
@@ -139,6 +147,161 @@ def test_a_row_that_is_not_a_tag_filter_is_refused_naming_it(configs, tmp_path):
     write(tmp_path, "flows:\n  global:\n  - shop\n  - 'Not A Tag!'\n")
     error = configs.load(NAME).error
     assert "`flows.global`" in error and "Not A Tag!" in error
+
+
+# ---- secrets -----------------------------------------------------------------
+
+
+def mapped(**entry):
+    return json.dumps({"secrets": {"entries": {"app": entry}}})
+
+
+LEASH = ["https://app.example.com"]
+
+
+def test_a_mapping_is_a_row_of_names_paths_and_sites_never_a_value(configs, tmp_path):
+    write(tmp_path, mapped(
+        description="The app's admin", allowed_urls=LEASH,
+        keys={"password": {"file": "/mnt/app/password"},
+              "token": {"env": "APP_TOKEN", "masked": False}},
+    ))
+    assert configs.rows(configs.load(NAME))["secrets.entries"] == {
+        "value": {"app": {
+            "description": "The app's admin",
+            "allowed_urls": ["https://app.example.com"],
+            "keys": {"password": {"from": "file", "path": "/mnt/app/password"},
+                     "token": {"from": "env", "name": "APP_TOKEN", "masked": False}},
+        }},
+        "source": "workspace",
+    }
+
+
+@pytest.mark.parametrize(("entry", "where", "says"), [
+    ({"allowed_urls": LEASH, "keys": {"password": {"value": "hunter2"}}},
+     "secrets.entries.app.keys", "never holds a secret's value"),
+    ({"allowed_urls": LEASH, "keys": {"password": {"masked": False}}},
+     "secrets.entries.app.keys", "names no `file` or `env`"),
+    ({"allowed_urls": LEASH, "keys": {"password": {"file": "/p", "env": "P"}}},
+     "secrets.entries.app.keys", "exactly one of"),
+    ({"allowed_urls": LEASH, "keys": {"password": {"file": "/p", "masked": "hunter2"}}},
+     "secrets.entries.app.keys", "exactly one of"),
+    ({"allowed_urls": LEASH, "keys": {"password": {"file": "/p"}}, "colour": "red"},
+     "secrets.entries.app.colour", "not a field of a workspace secret"),
+    ({"keys": {"password": {"file": "/p"}}}, "secrets.entries.app.allowed_urls", "required"),
+    ({"allowed_urls": [], "keys": {"password": {"file": "/p"}}},
+     "secrets.entries.app.allowed_urls", "names no site"),
+    ({"allowed_urls": ["https://app.example.com/login"], "keys": {"password": {"file": "/p"}}},
+     "secrets.entries.app.allowed_urls", "not a bare origin"),
+    ({"allowed_urls": LEASH, "keys": {}}, "secrets.entries.app.keys", "names no key"),
+])
+def test_a_mapping_the_server_could_not_hold_safely_is_refused_naming_where(
+    configs, tmp_path, entry, where, says
+):
+    write(tmp_path, mapped(**entry))
+    loaded = configs.load(NAME)
+    assert loaded.config is None
+    assert f"`{where}`" in loaded.error and says in loaded.error
+    assert "hunter2" not in loaded.error
+    assert "FromFile" not in loaded.error
+
+
+def test_save_asks_the_guard_before_it_writes(configs, tmp_path):
+    path = write(tmp_path, "flows:\n  global: [shop]\n")
+
+    def guard(name, config):
+        assert name == NAME and "app" in config.secrets.entries
+        raise ValueError("refused by the guard")
+
+    configs.guard = guard
+    with pytest.raises(ValueError, match="refused by the guard"):
+        configs.save(NAME, mapped(allowed_urls=LEASH, keys={"p": {"file": "/p"}}))
+    assert path.read_text() == "flows:\n  global: [shop]\n"
+
+
+DENIED_WHICH = "the service-account token"
+
+
+def _refusing(denied):
+    return Configs(LocalFlowStore(denied.parent / "store"), denied=Denied(
+        paths=((denied.resolve(), DENIED_WHICH),),
+        envs=(("AUTH_TOKEN", "the server token"),),
+    ))
+
+
+@pytest.fixture
+def sa(tmp_path):
+    folder = tmp_path / "denied"
+    folder.mkdir()
+    (folder / "token").write_text("t")
+    (tmp_path / "elsewhere").mkdir()
+    return folder
+
+
+@pytest.mark.parametrize("how", ["symlink", "dotdot", "relative"])
+def test_a_path_trick_into_a_denied_directory_is_refused(tmp_path, sa, monkeypatch, how):
+    configs = _refusing(sa)
+    if how == "symlink":
+        (tmp_path / "link").symlink_to(sa / "token")
+        ref = str(tmp_path / "link")
+    elif how == "dotdot":
+        ref = f"{tmp_path}/elsewhere/../denied/token"
+    else:
+        monkeypatch.chdir(tmp_path / "elsewhere")
+        ref = "../denied/token"
+    with pytest.raises(ValueError) as refused:
+        configs.save(NAME, mapped(allowed_urls=LEASH, keys={"k": {"file": ref}}))
+    assert str(refused.value) == (
+        "`secrets.entries.app.keys.k`: it names one of the server's own credentials "
+        "(the service-account token), so a workspace cannot map it")
+    assert not (tmp_path / "store" / "workspaces" / NAME / CONFIG_FILE).exists()
+
+
+def test_a_key_on_a_secret_volume_stays_denied_after_the_secret_is_updated(tmp_path):
+    """Kubelet's layout: ``key -> ..data/key``, ``..data -> ..<stamp>``. An update
+    points ``..data`` at a new folder and deletes the old one, after boot."""
+    volume = tmp_path / "volume"
+    (volume / "..2026_12_01").mkdir(parents=True)
+    (volume / "..2026_12_01" / "key").write_text("old")
+    (volume / "..data").symlink_to("..2026_12_01")
+    (volume / "key").symlink_to("..data/key")
+    settings = SimpleNamespace(secrets=SimpleNamespace(
+        temp=SimpleNamespace(key=TempKeyFile(file=str(volume / "key")))))
+    configs = Configs(LocalFlowStore(tmp_path / "store"),
+                      denied=config_module.server_credentials(settings))
+    (volume / "..2026_12_02").mkdir()
+    (volume / "..2026_12_02" / "key").write_text("new")
+    (volume / "..data").unlink()
+    (volume / "..data").symlink_to("..2026_12_02")
+    shutil.rmtree(volume / "..2026_12_01")
+    with pytest.raises(ValueError, match=r"\(the temp-secret key\)"):
+        configs.save(NAME, mapped(allowed_urls=LEASH, keys={"k": {"file": str(volume / "key")}}))
+
+
+def test_a_near_miss_is_not_refused_and_saves(tmp_path, sa):
+    configs = _refusing(sa)
+    (tmp_path / "deniedX").mkdir()
+    text = mapped(allowed_urls=LEASH, keys={
+        "a": {"file": str(tmp_path / "deniedX" / "token")}, "b": {"env": "AUTH_TOKEN_X"}})
+    configs.save(NAME, text)
+    assert configs.read_text(NAME) == text
+
+
+def test_a_path_that_cannot_resolve_is_not_refused_and_loads(tmp_path, sa):
+    configs = _refusing(sa)
+    text = mapped(allowed_urls=LEASH, keys={"k": {"file": "a\u0000b"}})
+    assert "\\u0000" in text
+    configs.save(NAME, text)
+    assert configs.read_text(NAME) == text
+    assert configs.load(NAME).error is None
+
+
+def test_kept_names_are_the_workspaces_with_a_config(configs, tmp_path):
+    write(tmp_path, "", name="b")
+    write(tmp_path, "", name="a")
+    (tmp_path / "c").mkdir()
+    write(tmp_path, "", name="global")
+    assert configs.kept_names() == ["a", "b"]
+    assert Configs(None).kept_names() == []
 
 
 # ---- the cache -----------------------------------------------------------------
@@ -255,13 +418,6 @@ def test_with_no_data_dir_a_write_is_a_conflict():
             write_one()
 
 
-def test_kept_names_are_the_folders_holding_a_file(configs, tmp_path):
-    configs.save(NAME, "flows: {}\n")
-    (tmp_path / "laptop").mkdir()
-    write(tmp_path, "colour: blue\n", name="broken")
-    assert configs.kept_names() == ["broken", NAME]
-
-
 # ---- kept: a workspace with a config never expires ------------------------------
 
 
@@ -271,7 +427,7 @@ def _kept_stores(tmp_path, configs):
     fake = FakeRedis()
     redis = RedisStore(fake, prefix="p:", ttl=60)
     for store in (memory, redis):
-        store.kept = configs.kept
+        store.keepers = Keepers([ConfigKeeper(configs)])
     return memory, memory_now, redis, fake
 
 

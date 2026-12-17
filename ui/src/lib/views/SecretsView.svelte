@@ -1,14 +1,14 @@
 <script lang="ts">
   import { plural } from '../format'
   import SecretCard from '../SecretCard.svelte'
-  import { warnsOf } from '../secrets'
+  import { secretKey, warnsOf } from '../secrets'
   import type { Secret, SecretsData } from '../types'
 
   let { data }: { data: SecretsData } = $props()
   // One secret opens from the card already here rather than another `show`:
   // there is no single-secret resource to read (secrets.py, "one read").
   let open = $state<string | null>(null)
-  const chosen = $derived(data.secrets.find((s) => s.name === open))
+  const chosen = $derived(data.secrets.find((s) => secretKey(s) === open))
   const reach = (s: Secret) => plural((s.allowed_urls ?? []).length, 'site')
 </script>
 
@@ -19,9 +19,9 @@
   <div class="empty">No secrets are configured.</div>
 {:else}
   <div class="scroller" role="list">
-    {#each data.secrets as s (s.name)}
+    {#each data.secrets as s (secretKey(s))}
       <div class="slot" role="listitem">
-        <button type="button" class="card pick" aria-label={s.name} onclick={() => (open = s.name)}>
+        <button type="button" class="card pick" aria-label={s.name} onclick={() => (open = secretKey(s))}>
           <div class="row"><span>🔑</span><strong class="grow">{s.name}</strong></div>
           {#if s.description}<div class="desc small muted">{s.description}</div>{/if}
           <div class="small muted">{plural((s.keys ?? []).length, 'key')} · {reach(s)}</div>

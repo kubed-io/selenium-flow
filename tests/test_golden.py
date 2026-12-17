@@ -580,6 +580,8 @@ def test_the_admin_workspace_listing_is_what_it_was(tmp_path):
     seated(store, "reopened", record=reopened,
         history=visits("https://app.example.com/y", now=NOW - 20),
     )
+    # Pinned: each row's state and last use are judged by this clock.
+    server.workspaces.clock = lambda: NOW
     body = TestClient(server.mcp.server.http_app(), headers=AUTH).get("/admin/workspaces")
     assert body.status_code == 200
     compare("admin-workspaces.json", normalised(body.json()))

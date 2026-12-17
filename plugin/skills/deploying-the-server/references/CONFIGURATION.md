@@ -144,9 +144,13 @@ fails with "cannot stage the upload: no writable temporary directory".
 
 ## Secrets on the server
 
-An operator puts every secret on the server; no tool and no admin page creates,
-changes or reads one. A secret is a directory under one of `SECRETS_DIRS`,
-named for the secret, with one file per key:
+An operator puts the server's secrets on it, and every workspace sees them. An
+admin can also map a file or variable already on the server as one workspace's
+own secret, in that workspace's `workspace.yaml` (the `using-the-admin-ui`
+skill); no other workspace sees it, and a server secret of the same name wins.
+No tool creates, changes or reads a secret, and no page shows a value. A server
+secret is a directory under one of `SECRETS_DIRS`, named for the secret, with
+one file per key:
 
 ```
 /secrets/nextcloud/username
@@ -166,7 +170,7 @@ named for the secret, with one file per key:
 - A port counts as written: `https://host:443` and `https://host` are two
   origins. List each origin the browser signs in on.
 - A name in two directories comes from the first only. Every workspace on the
-  server sees every secret.
+  server sees every secret put here.
 
 On Kubernetes, mount each Secret as a directory, with `_allowed_urls` as one of
 its keys:
@@ -230,8 +234,8 @@ secrets:
           env: AUTH_TOKEN
 ```
 
-Every workspace sees every secret, so every caller of the server can then sign
-in to the admin page. Leave it out where that is too much.
+Every workspace sees a secret in the config file, so every caller of the
+server can then sign in to the admin page. Leave it out where that is too much.
 
 ## OIDC
 

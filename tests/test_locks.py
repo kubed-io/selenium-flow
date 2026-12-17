@@ -228,6 +228,7 @@ def test_the_same_holds_for_a_secret_typed_by_a_flow_step(leashed):
         {"name": "login", "steps": [step]},
         "abc",
         catalogue=leashed.catalogue,
+        library="a",
     )
     assert report["status"] == "ok", report
     moved_only_after_typing(leashed)

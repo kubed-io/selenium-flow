@@ -39,6 +39,25 @@ async def test_start_binds_the_shared_redis_and_moves_old_records(monkeypatch):
     assert raw(fake, "shop")["sessions"] == ["default", "tester", "sub-b"]
 
 
+async def test_start_binds_the_temp_secrets_to_the_same_redis(monkeypatch):
+    fake = FakeRedis()
+    server = SeleniumMCP({**GRID, "store": {"engine": "redis"}})
+    assert not server.temp_secrets.bound
+
+    class Shared:
+        def sync_client(self):
+            return fake
+
+    async def resolve(key):
+        return Shared()
+
+    monkeypatch.setattr(server.mcp, "resolve", resolve)
+    component = WorkspaceStoreComponent(server)
+    component.register(server.mcp, None)
+    await component.start(None)
+    assert server.temp_secrets.client is fake
+
+
 async def test_start_keeps_an_injected_client(monkeypatch):
     fake = FakeRedis()
     server = SeleniumMCP({**GRID}, store=RedisStore(fake))
@@ -47,6 +66,17 @@ async def test_start_keeps_an_injected_client(monkeypatch):
     component.register(server.mcp, None)
     await component.start(None)
     assert server.store.client is fake
+
+
+async def test_start_binds_the_temp_secrets_to_an_injected_stores_client(monkeypatch):
+    fake = FakeRedis()
+    server = SeleniumMCP({**GRID, "store": {"engine": "redis"}}, store=RedisStore(fake))
+    assert not server.temp_secrets.bound
+    monkeypatch.setattr(server.mcp, "resolve", pytest.fail)
+    component = WorkspaceStoreComponent(server)
+    component.register(server.mcp, None)
+    await component.start(None)
+    assert server.temp_secrets.client is fake
 
 
 def test_the_store_prefix_is_kubed_mcps_with_the_workspace_namespace():

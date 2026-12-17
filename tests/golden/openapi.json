@@ -5403,6 +5403,18 @@
           "restricted": {
             "description": "Whether the secret declares where it may be used. False means it cannot be used.",
             "type": "boolean"
+          },
+          "scope": {
+            "description": "Where it is defined: the server, for every workspace, or this workspace alone.",
+            "enum": [
+              "global",
+              "workspace"
+            ],
+            "type": "string"
+          },
+          "workspace": {
+            "description": "The workspace whose own secret this is. Present only on a workspace secret.",
+            "type": "string"
           }
         },
         "type": "object"
@@ -10988,7 +11000,7 @@
                 }
               }
             },
-            "description": "No workspace named, two names given, or a server started with no secrets.dirs and no secrets.entries, so there are no secrets to list."
+            "description": "No workspace named, two names given, or no secret is configured, mapped or added for this workspace, so there are none to list."
           },
           "401": {
             "content": {

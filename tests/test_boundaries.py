@@ -76,7 +76,7 @@ NO_PROTOCOL = (
         f"kubed.selenium_flow.{name}"
         for name in (
             "names", "urls", "errors", "faults", "binding", "secrets", "config",
-            "redaction", "telemetry",
+            "redaction", "telemetry", "temp_secrets",
         )
     ),
 )
@@ -126,6 +126,7 @@ NO_SELENIUM = tuple(
         "binding",
         "config",
         "secrets",
+        "temp_secrets",
     )
 )
 

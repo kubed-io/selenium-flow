@@ -274,12 +274,15 @@ def resolve_step(
     params: dict,
     catalogue=None,
     page: str | tuple[str, ...] | Callable[[], str | tuple[str, ...]] = "",
+    *,
+    workspace: str,
 ) -> tuple[dict, dict[str, Id]]:
     """A step's keyword arguments, and which of them must not be echoed.
 
     Parameters are substituted as text and guard nothing. A secret
-    (`args.secret`, only `write` has one) goes straight into `text`, and the
-    guard maps that argument to the secret's id for the result redaction.
+    (`args.secret`, only `write` has one) goes straight into `text`, read from
+    ``workspace``'s view, and the guard maps that argument to the secret's id
+    for the result redaction.
     """
     args = dict(step.get(ARGS) or {})
     # The secret is lifted out before substitution, so a parameter can never
@@ -295,7 +298,8 @@ def resolve_step(
     # keystroke.
     try:
         return binding.bind_into(
-            {**kwargs, SECRET_ARG: reference}, catalogue, page, tool, binding.AT_RUN
+            {**kwargs, SECRET_ARG: reference}, catalogue, page, tool, binding.AT_RUN,
+            workspace=workspace,
         )
     except secrets.Refused as exc:
         raise FlowError(f"step {label}: {exc}") from exc
@@ -519,6 +523,8 @@ def _drive(run: Run, call: _Call, step: dict, outcome: StepOutcome, method) -> b
             call.params,
             call.catalogue,
             lambda: binding.receiving(page_state(call.actions, call.session_id)),
+            # The caller's workspace: `run_for` sets it from the caller's name.
+            workspace=call.library,
         )
     except FlowError as exc:
         return run.stops(outcome, str(exc))
