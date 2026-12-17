@@ -39,7 +39,7 @@
 # three runs, each with 9 CACHED layers and nothing reinstalled. The two
 # effects are independent, and the first needs no cache at all, which is why
 # they are described separately.
-ARG PY_VERSION=3.14
+ARG PY_VERSION=3.15
 
 # ---- ui: the admin UI, built by npm (§F4.15). Its own stage so Node never
 #      reaches the runner; the lockfile alone first, so a UI edit does not
