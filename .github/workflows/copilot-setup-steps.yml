@@ -45,12 +45,12 @@ jobs:
         submodules: true
         persist-credentials: false
 
-    # 3.14 is the baseline everywhere — the image, the package build, and the
+    # 3.15 is the baseline everywhere — the image, the package build, and the
     # single leg a pull request runs. The agent should be on the same one.
     - name: Setup Python
       uses: actions/setup-python@v7
       with:
-        python-version: '3.14'
+        python-version: '3.15'
         cache: pip
         cache-dependency-path: pyproject.toml
 

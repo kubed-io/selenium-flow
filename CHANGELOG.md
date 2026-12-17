@@ -47,7 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING:** a read that finds nothing answers `-32602` `Resource not found: '<uri>': <reason>`, where it was `-32002` (#280).
 - A read the Grid cannot serve just now is not found, with `try again`; any other failed read answers `Internal server error` (#280).
 - Behind a gateway prefix, every `workspace://`, `session://`, `flow://` and `secret://` address the server writes carries it (`sf+workspace://…`), and reads (#280).
-- The server needs kubed-mcp 0.13 (#279, #280, #286).
+- The server needs kubed-mcp 0.15 and supports Python 3.15, which the image now runs (#279, #280, #286, #300).
 - `Sf-Show` (`X-MCP-Show`, `?show=`, `delivery.show`) lists the tools it names whatever the client can take (#286).
 - `GET /browser?wait=` answers at once when the server begins to stop (#286).
 - Completing a file, download or flow name now matches the start of the name, case-sensitively, where it matched anywhere in it (#280).
