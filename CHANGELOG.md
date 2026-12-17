@@ -25,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Install from PyPI, or find it in the MCP Registry**: `pip install kubed-selenium-flow`, `uvx kubed-selenium-flow`, or `io.kubed/selenium-flow`
+
 ## [0.4.0] - 2026-12-17
 
 - **Temp secrets in the admin UI:** add, move and delete them on the Secrets tab and on a workspace's new Secrets tab; the workspace list says what keeps each workspace and dims dormant ones (#293).
