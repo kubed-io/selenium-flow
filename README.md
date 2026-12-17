@@ -1,5 +1,7 @@
 # 🌊 Selenium Flow
 
+<!-- mcp-name: io.kubed/selenium-flow -->
+
 **One browser, many calls.** Drive a real Chrome or Firefox on [Selenium Grid](https://www.selenium.dev/documentation/grid/) from an agent over MCP, or from anything else over plain HTTP. Same actions, same server, one browser that stays exactly where you left it.
 
 [![🧪 Test](https://github.com/kubed-io/selenium-flow/actions/workflows/test.yml/badge.svg)](https://github.com/kubed-io/selenium-flow/actions/workflows/test.yml)
@@ -136,6 +138,20 @@ A client that speaks the agents extension also finds the explorer, a subagent th
 Open the server's root for every workspace: its browser, live screen, files, flows, saved site data, history and captured traffic. Sign in with the server's token or, for an admin role, through your OIDC provider.
 
 Hosts that render [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) get `show(uri)`, which draws any resource the server serves inline: your workspace, its files, flows, secrets and the skills. A client that can't read resources gets `list_resources` and `read_resource` instead.
+
+---
+
+## 📦 Install
+
+Three ways to run it as a stdio MCP server, each pointed at your Grid with `GRID_URL`:
+
+```bash
+pip install kubed-selenium-flow    # then run: selenium-flow
+uvx kubed-selenium-flow
+docker run -i --rm -e GRID_URL kubed/selenium-flow --transport stdio
+```
+
+It is `io.kubed/selenium-flow` in the [MCP Registry](https://registry.modelcontextprotocol.io). Client setup, and serving it over HTTP, are in [Installing](https://github.com/kubed-io/selenium-flow/wiki/Installing).
 
 ---
 

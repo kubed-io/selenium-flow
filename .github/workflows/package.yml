@@ -13,14 +13,13 @@ name: 🗿 Package
 #   workflow_dispatch  manual — package an arbitrary ref
 #   workflow_call      publish.yml calls this with the freshly-created release
 #                      tag, so the distribution is built from the exact released
-#                      commit; its release job then attaches the artifact to the
-#                      GitHub Release
+#                      commit; its pypi and release jobs upload this artifact,
+#                      byte for byte
 #
 # The artifact is the handoff, and it is deliberately the ONLY output. Nothing
-# here talks to a package index: the release job downloads what this produced and
-# publishes it, so there is exactly one build and the file a user downloads is
-# byte-for-byte the file that was tested. A PyPI job would slot in the same way —
-# `needs: package`, download the artifact, upload it — without this file changing.
+# here talks to a package index: publish.yml's jobs download what this produced
+# and publish it, so there is exactly one build and the file a user downloads is
+# byte-for-byte the file that was tested.
 #
 # The version is not an input: setuptools_scm derives it from git, so whatever
 # ref is checked out already carries its own version.
@@ -65,7 +64,8 @@ jobs:
       contents: read
     outputs:
       version: ${{ steps.version.outputs.version }}
-      package: ${{ steps.version.outputs.package }}
+      # a release-assets-* artifact: kubed-io/actions/release attaches every file in it
+      package: release-assets-pypi
       sdist: ${{ steps.files.outputs.sdist }}
       wheel: ${{ steps.files.outputs.wheel }}
     steps:
@@ -113,10 +113,7 @@ jobs:
       run: |
         version="$(python -m setuptools_scm)"
         echo "Building version: $version"
-        {
-          echo "version=$version"
-          echo "package=kubed_selenium_flow-${version}"
-        } >> "$GITHUB_OUTPUT"
+        echo "version=$version" >> "$GITHUB_OUTPUT"
 
     - name: Build
       run: python -m build
@@ -167,11 +164,12 @@ jobs:
         /tmp/verify/bin/pip install --quiet "$(echo dist/*.whl)"
         /tmp/verify/bin/python -c "import kubed.selenium_flow as m; print('imported', m.__file__)"
         /tmp/verify/bin/selenium-flow --help
+        /tmp/verify/bin/kubed-selenium-flow --help
 
     - name: Upload Package
       uses: actions/upload-artifact@v7
       with:
-        name: ${{ steps.version.outputs.package }}
+        name: release-assets-pypi
         path: dist/
         if-no-files-found: error
 

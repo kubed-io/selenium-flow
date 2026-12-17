@@ -7,17 +7,22 @@ name: 🧬 Publish Version
 #   test    → the full 3.11 → 3.15 matrix. A release is the one moment the
 #             compatibility sweep has to be green, so it gates everything below.
 #   ui      → ui.yml, gating beside test: the image and the wheel inline its build.
-#   version → roll CHANGELOG [Unreleased], commit + tag on main. The ONLY job
-#             that writes a file or a tag; it emits the tag consumed downstream.
+#   version → roll CHANGELOG [Unreleased], stamp server.json, commit + tag on main.
+#             The ONLY job that writes a file or a tag; it emits the tag consumed
+#             downstream.
 #   image   → check out that tag and push kubed/selenium-flow:<tag>
 #   package → check out that tag and build the sdist + wheel → GHA artifact
+#   pypi    → upload that artifact to PyPI; a prerelease skips it
 #   wiki    → regenerate and publish the wiki from that tag
-#   release → download the package artifact and cut the GitHub Release
+#   release → kubed-io/actions/release: the GitHub Release, with the package
+#             artifact; a dry run only summarizes it
+#   registry → kubed-io/actions/mcp-registry: list the tag's server.json in
+#              the MCP Registry; a dry run validates and logs in
 #
-# `release` runs last and needs no source checkout: it is pure artifact plus
-# secrets. That ordering is the point — the image is on Docker Hub and the
-# distribution is built BEFORE the Release exists, so the Release never links to
-# a tarball or an image tag that was never produced.
+# `release` and `registry` run last, and `release` needs no source checkout: it
+# is pure artifact. That ordering is the point — the image is on Docker Hub and
+# the distribution is built BEFORE the Release exists, so the Release never links
+# to a tarball or an image tag that was never produced.
 #
 # Run once with push=false (dry run: runs the tests, computes the next version,
 # and builds both the image and the package without pushing anything) then
@@ -27,6 +32,10 @@ name: 🧬 Publish Version
 # Nothing here pins a deployed tag: this repo ships an image and a package. The
 # tag that actually runs lives in the cluster repo at
 # apps/selenium/components/mcp/kustomization.yaml.
+#
+# PyPI uses trusted publishing, which PyPI binds to THIS file name and the
+# `pypi` environment — so the upload is a job here, never inside a called
+# workflow, and renaming this file breaks publishing until PyPI is updated.
 #
 # This is a public repo: credentials are org secrets, with no GCP hop. The
 # kubed.io App token is what lets version-bump commit to protected main and
@@ -134,6 +143,22 @@ jobs:
         fetch-depth: 0
         token: ${{ steps.app-token.outputs.token }}
 
+    # version-bump with push false only works the version out and writes nothing, so
+    # server.json can carry it before the release commit is made.
+    - name: Preview the Version
+      id: preview
+      uses: duplocloud/version-bump@main
+      with:
+        version: ${{ inputs.action }}
+        push: false
+        token: ${{ steps.app-token.outputs.token }}
+
+    - name: Stamp server.json
+      uses: kubed-io/actions/mcp-registry/version@main
+      with:
+        version: ${{ steps.preview.outputs.version }}
+
+    # server.json rides in the release commit, so the tag's file is the released version.
     - name: Bump Version
       id: bump
       uses: duplocloud/version-bump@main
@@ -141,6 +166,7 @@ jobs:
         version: ${{ inputs.action }}
         push: ${{ inputs.push }}
         token: ${{ steps.app-token.outputs.token }}
+        files: server.json
 
     # A step output is not subject to the job-output secret check, so the notes
     # are readable here even though they cannot be published as a job output.
@@ -213,32 +239,22 @@ jobs:
     secrets:
       GH_APP_KEY: ${{ secrets.GH_APP_KEY }}
 
-  # ---------------------------------------------------------------------------
-  # The outward-facing step, and the last one. No source checkout: it operates on
-  # the package artifact plus secrets, so the assets it attaches are the exact
-  # files package.yml built and verified rather than a second, unverified build.
-  # ---------------------------------------------------------------------------
-  release:
-    name: Release
+  # A prerelease tag (`-0`) skips PyPI: setuptools_scm reads X.Y.Z-0 as
+  # X.Y.Z.post0, a final release pip would install by default.
+  pypi:
+    name: PyPI
     needs:
     - version
-    - image
     - package
-    if: inputs.push
+    if: inputs.push && !contains(needs.version.outputs.tag, '-')
     runs-on: ubuntu-26.04
+    environment:
+      name: pypi
+      url: https://pypi.org/project/kubed-selenium-flow
     permissions:
-      contents: write   # create the GitHub Release on the existing tag
+      contents: read
+      id-token: write   # PyPI trusted publishing
     steps:
-
-    # Same identity and the same scoping as the `version` job — see there for
-    # why this is client-id rather than the deprecated app-id.
-    - name: Create GitHub App Token
-      id: app-token
-      uses: actions/create-github-app-token@v3
-      with:
-        client-id: ${{ vars.GH_CLIENT_ID }}
-        private-key: ${{ secrets.GH_APP_KEY }}
-        permission-contents: write
 
     - name: Download Package
       uses: actions/download-artifact@v8
@@ -246,83 +262,77 @@ jobs:
         name: ${{ needs.package.outputs.package }}
         path: dist
 
-    - name: Download the Release Notes
-      uses: actions/download-artifact@v8
+    - name: Publish to PyPI
+      uses: pypa/gh-action-pypi-publish@release/v1
+
+  # ---------------------------------------------------------------------------
+  # The GitHub Release. kubed-io/actions/release writes the body around the
+  # release-notes artifact and attaches every release-assets-* artifact of the run
+  # (package.yml's release-assets-pypi), so the assets are the exact files
+  # package.yml built and verified. A dry run runs it too: its summary shows the
+  # would-be release, and nothing is released.
+  # ---------------------------------------------------------------------------
+  release:
+    name: Release
+    needs:
+    - version
+    - image
+    - package
+    - pypi
+    # !cancelled() lets a skipped pypi (a dry run or a prerelease) through, which
+    # also drops the implicit success() check, so the image is checked by name.
+    if: ${{ !cancelled() && needs.image.result == 'success' && needs.package.result == 'success' && contains(fromJSON('["success","skipped"]'), needs.pypi.result) }}
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write   # create the GitHub Release on the existing tag
+    steps:
+
+    - name: Release
+      uses: kubed-io/actions/release@main
       with:
-        name: release-notes
-        path: notes
+        tag: ${{ needs.version.outputs.tag }}
+        dry_run: ${{ !inputs.push }}
+        badges: |
+          test.yml
+          quality.yml
+        footer: |
+          ## Install
 
-    - name: Show Release Assets
-      run: ls -l dist notes
+          Set `GRID_URL` first: [Installing](https://github.com/kubed-io/selenium-flow/wiki/Installing)
 
-    # Composed into a file rather than inlined into the action's `body:`, because
-    # the notes cannot travel as a job output — see the `version` job. Everything
-    # around them is static text about where to get what was just published.
-    - name: Compose the Release Body
-      env:
-        SERVER: ${{ github.server_url }}
-        REPO: ${{ github.repository }}
-        RUN_ID: ${{ github.run_id }}
-        TAG: ${{ needs.version.outputs.tag }}
-        WHEEL: ${{ needs.package.outputs.wheel }}
-      run: |
-        {
-          echo "[![Publish](${SERVER}/${REPO}/actions/workflows/publish.yml/badge.svg)](${SERVER}/${REPO}/actions/runs/${RUN_ID})"
-          echo "[![Image Builder](${SERVER}/${REPO}/actions/workflows/image.yml/badge.svg)](${SERVER}/${REPO}/actions/workflows/image.yml)"
-          echo "[![Tests](${SERVER}/${REPO}/actions/workflows/test.yml/badge.svg)](${SERVER}/${REPO}/actions/workflows/test.yml)"
-          echo "[![Quality](${SERVER}/${REPO}/actions/workflows/quality.yml/badge.svg)](${SERVER}/${REPO}/actions/workflows/quality.yml)"
-          echo
-          cat notes/release-notes.md
-          echo
-          echo "## Container image"
-          echo
-          echo "The image is what this repo ships, and what the cluster runs:"
-          echo
-          echo '```sh'
-          echo "docker pull kubed/selenium-flow:${TAG}"
-          echo '```'
-          echo
-          echo "## Python package"
-          echo
-          echo "Not on PyPI. The wheel and sdist are attached to this release:"
-          echo
-          echo '```sh'
-          echo "pip install ${SERVER}/${REPO}/releases/download/${TAG}/${WHEEL}"
-          echo '```'
-          echo
-          echo "Or straight from the tag:"
-          echo
-          echo '```sh'
-          echo "pip install git+${SERVER}/${REPO}.git@${TAG}"
-          echo '```'
-        } > body.md
-        cat body.md >> "$GITHUB_STEP_SUMMARY"
+          ```sh
+          pip install kubed-selenium-flow==${{ needs.version.outputs.version }}
+          selenium-flow
+          ```
 
-    - name: Create Release
-      uses: softprops/action-gh-release@v3.0.5
+          ```sh
+          uvx kubed-selenium-flow@${{ needs.version.outputs.version }}
+          ```
+
+          ```sh
+          docker run -i --rm -e GRID_URL kubed/selenium-flow:${{ needs.version.outputs.tag }} --transport stdio
+          ```
+
+          Listed in the [MCP Registry](https://registry.modelcontextprotocol.io) as `io.kubed/selenium-flow`. The manual is the [wiki](${{ github.server_url }}/${{ github.repository }}/wiki).
+
+  # Last, so a listing never points at a package that is not out yet. A prerelease
+  # skips it inside the action; a dry run validates and logs in, publishing nothing.
+  # Re-run safe: a version the registry already holds is reported and passes.
+  registry:
+    name: MCP Registry
+    needs:
+    - version
+    - image
+    - release
+    if: ${{ !cancelled() && needs.release.result == 'success' && needs.image.result == 'success' }}
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    steps:
+
+    - name: Publish to the MCP Registry
+      uses: kubed-io/actions/mcp-registry@main
       with:
-        token: ${{ steps.app-token.outputs.token }}
-        name: ${{ needs.version.outputs.tag }}
-        tag_name: ${{ needs.version.outputs.tag }}
-        prerelease: ${{ contains(needs.version.outputs.tag, '-') }}
-        body_path: body.md
-        files: |
-          dist/${{ needs.package.outputs.sdist }}
-          dist/${{ needs.package.outputs.wheel }}
-
-    # The notes are already in the summary, printed by "Compose the Release
-    # Body" — this is the what-shipped-where table that goes above them.
-    - name: Summary
-      env:
-        TAG: ${{ needs.version.outputs.tag }}
-        VERSION: ${{ needs.package.outputs.version }}
-        WHEEL: ${{ needs.package.outputs.wheel }}
-      run: |
-        cat >> "$GITHUB_STEP_SUMMARY" <<EOF
-        ## Publish
-
-        - **Tag**: \`${TAG}\`
-        - **Version**: \`${VERSION}\`
-        - **Image**: \`kubed/selenium-flow:${TAG}\`
-        - **Wheel**: \`${WHEEL}\`
-        EOF
+        tag: ${{ needs.version.outputs.tag }}
+        private_key: ${{ secrets.MCP_REGISTRY_KEY }}
+        dry_run: ${{ !inputs.push }}

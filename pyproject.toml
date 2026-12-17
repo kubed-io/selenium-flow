@@ -119,6 +119,8 @@ Changelog = "https://github.com/kubed-io/selenium-flow/blob/main/CHANGELOG.md"
 
 [project.scripts]
 selenium-flow = "kubed.selenium_flow.main:cli"
+# The same command under the package's name, which is the one `uvx kubed-selenium-flow` runs.
+kubed-selenium-flow = "kubed.selenium_flow.main:cli"
 
 # Where secrets come from (secrets.py, SEC-74). Entry points are installed
 # metadata: a checkout runs `pip install -e .` again after this table changes.

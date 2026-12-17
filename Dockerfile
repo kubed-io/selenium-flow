@@ -144,6 +144,8 @@ ENV SERVICE_GIT_REF=${GIT_SHA}
 # to 0.0.0.0 and 8000, and a config file can still set them.
 ENV TRANSPORT=http
 EXPOSE 8000
+# How the MCP Registry proves this image is the server it lists.
+LABEL io.modelcontextprotocol.server.name="io.kubed/selenium-flow"
 # Numeric UID, not the name: with runAsNonRoot set, the kubelet cannot verify a
 # non-numeric USER and refuses to start the container.
 USER 65534
