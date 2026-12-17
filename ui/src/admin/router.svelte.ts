@@ -1,7 +1,7 @@
 /* The hash, not the history API: every other path under this mount is a real
    endpoint, and a history route would need a catch-all that answers a mistyped
    API call with HTML. A hash never reaches the server. */
-export type Tab = 'session' | 'files' | 'flows' | 'site-data' | 'history' | 'config' | 'console' | 'network' | 'live'
+export type Tab = 'session' | 'files' | 'flows' | 'secrets' | 'site-data' | 'history' | 'config' | 'console' | 'network' | 'live'
 export type Route =
   | { view: 'list' }
   | { view: 'console' }
@@ -9,7 +9,7 @@ export type Route =
   | { view: 'settings' }
   | { view: 'workspace'; key: string; tab: Tab; flow: string | undefined; site: string | undefined; request: string | undefined; session?: string | undefined }
 
-const TABS: readonly string[] = ['session', 'files', 'flows', 'site-data', 'history', 'config', 'console', 'network', 'live']
+const TABS: readonly string[] = ['session', 'files', 'flows', 'secrets', 'site-data', 'history', 'config', 'console', 'network', 'live']
 
 export function parse(hash: string): Route {
   // The picked session rides on the address as `?session=`, after the path.

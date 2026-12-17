@@ -63,7 +63,7 @@ const modal = () => document.querySelector('.modal') as HTMLElement
 test('History is a workspace tab, after Flows, and counts the hosts listed', async () => {
   const { container } = setup()
   const tabs = [...container.querySelectorAll('#workspaceTabs button')].map((b) => b.firstChild!.textContent!.trim())
-  expect(tabs).toEqual(['Session', 'Live', 'Console', 'Network', 'Site data', 'Files', 'Flows', 'History', 'Config'])
+  expect(tabs).toEqual(['Session', 'Live', 'Console', 'Network', 'Site data', 'Files', 'Flows', 'Secrets', 'History', 'Config'])
   expect(screen.getByRole('tab', { name: /History/ })).toHaveAttribute('aria-selected', 'true')
   await loaded(container)
   expect(container.querySelector('#historyTotal')).toHaveTextContent('4')

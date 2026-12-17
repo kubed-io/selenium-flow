@@ -759,3 +759,51 @@ test('leaving the Live tab closes the socket', async () => {
   await r.rerender({ tab: 'files' })
   expect(FakeSocket.all[0].closed?.[0]).toBe(1000)
 })
+
+const opens = (calls: { method: string; path: string }[]) =>
+  calls.filter((c) => c.method === 'POST' && c.path === '/admin/workspaces/k/open')
+
+test('a dormant workspace is opened once, when its row says so (UI-84)', async () => {
+  const dormant = { ...row, state: 'dormant' }
+  const { container, calls, live } = setup({
+    'GET /admin/workspaces/k/files': { body: { ...FILES, workspace: dormant } },
+    'POST /admin/workspaces/k/open': { body: { ...row, name: 'woken', state: 'active' } },
+  })
+  await vi.waitFor(() => expect(opens(calls)).toHaveLength(1))
+  await vi.waitFor(() => expect(container.querySelector('#detailHeader')).toHaveTextContent('woken'))
+  live.data = { workspaces: [{ ...row, state: 'dormant' }] }
+  await tick()
+  await tick()
+  expect(opens(calls)).toHaveLength(1)
+})
+
+test('an active workspace is never opened', async () => {
+  const { container, calls } = setup({ 'GET /admin/workspaces/k/files': { body: { ...FILES, workspace: { ...row, state: 'active' } } } })
+  await vi.waitFor(() => expect(container.querySelector('#detailHeader')).toHaveTextContent('mine'))
+  await tick()
+  expect(opens(calls)).toHaveLength(0)
+})
+
+test('nothing is opened before the row arrives', async () => {
+  const gate = deferred<{ body: unknown }>()
+  const { calls } = setup({
+    'GET /admin/workspaces/k/files': () => gate.promise,
+    'POST /admin/workspaces/k/open': { body: { ...row, state: 'active' } },
+  })
+  await tick()
+  expect(opens(calls)).toHaveLength(0)
+  gate.resolve({ body: { ...FILES, workspace: { ...row, state: 'dormant' } } })
+  await vi.waitFor(() => expect(opens(calls)).toHaveLength(1))
+})
+
+test("a refused open shows the server's words and the page still renders", async () => {
+  const { container, live } = setup({
+    'GET /admin/workspaces/k/files': { body: { ...FILES, workspace: { ...row, state: 'dormant' } } },
+    'POST /admin/workspaces/k/open': { status: 404, body: { error: 'no workspace called k: it has no record and nothing keeps it' } },
+  })
+  await vi.waitFor(() => expect(container.querySelector('#openFailed')).toHaveTextContent('no workspace called k: it has no record and nothing keeps it'))
+  expect(container.querySelector('#workspaceTabs')).toBeInTheDocument()
+  expect(container.querySelector('#detailHeader')).toHaveTextContent('mine')
+  live.data = { workspaces: [{ ...row, state: 'active' }] }
+  await vi.waitFor(() => expect(container.querySelector('#openFailed')).toBeNull())
+})

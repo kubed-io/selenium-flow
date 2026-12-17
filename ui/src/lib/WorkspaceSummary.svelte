@@ -1,12 +1,14 @@
 <script lang="ts">
+  import { mastheadNote } from './format'
   import type { Snippet } from 'svelte'
   import type { WorkspaceRow } from './types'
 
   /* The workspace's masthead (UI-79): its name, a divider, its session chips
-     (`children`), and `never expires` when it is kept. No browser mark: the
+     (`children`), and a note (`never expires`, `dormant`, `kept until`) when one holds. No browser mark: the
      browser is a session's, and each chip names its own. */
   let { data, children }: { data: WorkspaceRow | null; children?: Snippet } = $props()
   const s = $derived(data ?? ({ key: '' } as WorkspaceRow))
+  const note = $derived(mastheadNote(s))
 </script>
 
 <div class="card">
@@ -18,7 +20,7 @@
     {:else}
       <span class="grow"></span>
     {/if}
-    {#if s.kept}<span class="small muted">never expires</span>{/if}
+    {#if note}<span class="small muted">{note}</span>{/if}
   </div>
 </div>
 

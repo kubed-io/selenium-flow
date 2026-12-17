@@ -14,6 +14,7 @@ test('parse (R2)', () => {
   expect(parse('#/workspaces/k/session')).toEqual({ view: 'workspace', key: 'k', tab: 'session', flow: undefined })
   expect(parse('#/workspaces/k/flows')).toEqual({ view: 'workspace', key: 'k', tab: 'flows', flow: undefined })
   expect(parse('#/workspaces/k/flows/my%2Fflow')).toEqual({ view: 'workspace', key: 'k', tab: 'flows', flow: 'my/flow' })
+  expect(parse('#/workspaces/k/secrets')).toEqual({ view: 'workspace', key: 'k', tab: 'secrets', flow: undefined })
   expect(parse('#/workspaces/x/site-data')).toEqual({ view: 'workspace', key: 'x', tab: 'site-data', flow: undefined })
   expect(parse('#/nonsense')).toEqual({ view: 'list' })
 })

@@ -17,7 +17,7 @@ from kubed.selenium_flow import faults
 from kubed.selenium_flow.flows.store import LocalFlowStore
 from kubed.selenium_flow.names import InvalidName
 from kubed.selenium_flow.workspace import config as config_module
-from kubed.selenium_flow.workspace.config import CONFIG_FILE, Configs
+from kubed.selenium_flow.workspace.config import CONFIG_FILE, Configs, Denied
 from kubed.selenium_flow.workspace.keepers import ConfigKeeper, Keepers
 from kubed.selenium_flow.workspace.store import MemoryStore, RedisStore, Workspace
 
@@ -213,6 +213,62 @@ def test_save_asks_the_guard_before_it_writes(configs, tmp_path):
     with pytest.raises(ValueError, match="refused by the guard"):
         configs.save(NAME, mapped(allowed_urls=LEASH, keys={"p": {"file": "/p"}}))
     assert path.read_text() == "flows:\n  global: [shop]\n"
+
+
+DENIED_WHICH = "the service-account token"
+
+
+def _refusing(denied):
+    return Configs(LocalFlowStore(denied.parent / "store"), denied=Denied(
+        paths=((denied.resolve(), DENIED_WHICH),),
+        envs=(("AUTH_TOKEN", "the server token"),),
+    ))
+
+
+@pytest.fixture
+def sa(tmp_path):
+    folder = tmp_path / "denied"
+    folder.mkdir()
+    (folder / "token").write_text("t")
+    (tmp_path / "elsewhere").mkdir()
+    return folder
+
+
+@pytest.mark.parametrize("how", ["symlink", "dotdot", "relative"])
+def test_a_path_trick_into_a_denied_directory_is_refused(tmp_path, sa, monkeypatch, how):
+    configs = _refusing(sa)
+    if how == "symlink":
+        (tmp_path / "link").symlink_to(sa / "token")
+        ref = str(tmp_path / "link")
+    elif how == "dotdot":
+        ref = f"{tmp_path}/elsewhere/../denied/token"
+    else:
+        monkeypatch.chdir(tmp_path / "elsewhere")
+        ref = "../denied/token"
+    with pytest.raises(ValueError) as refused:
+        configs.save(NAME, mapped(allowed_urls=LEASH, keys={"k": {"file": ref}}))
+    assert str(refused.value) == (
+        "`secrets.entries.app.keys.k`: it names one of the server's own credentials "
+        "(the service-account token), so a workspace cannot map it")
+    assert not (tmp_path / "store" / "workspaces" / NAME / CONFIG_FILE).exists()
+
+
+def test_a_near_miss_is_not_refused_and_saves(tmp_path, sa):
+    configs = _refusing(sa)
+    (tmp_path / "deniedX").mkdir()
+    text = mapped(allowed_urls=LEASH, keys={
+        "a": {"file": str(tmp_path / "deniedX" / "token")}, "b": {"env": "AUTH_TOKEN_X"}})
+    configs.save(NAME, text)
+    assert configs.read_text(NAME) == text
+
+
+def test_a_path_that_cannot_resolve_is_not_refused_and_loads(tmp_path, sa):
+    configs = _refusing(sa)
+    text = mapped(allowed_urls=LEASH, keys={"k": {"file": "a\u0000b"}})
+    assert "\\u0000" in text
+    configs.save(NAME, text)
+    assert configs.read_text(NAME) == text
+    assert configs.load(NAME).error is None
 
 
 def test_kept_names_are_the_workspaces_with_a_config(configs, tmp_path):
