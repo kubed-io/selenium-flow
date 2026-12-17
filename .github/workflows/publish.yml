@@ -12,12 +12,13 @@ name: 🧬 Publish Version
 #   image   → check out that tag and push kubed/selenium-flow:<tag>
 #   package → check out that tag and build the sdist + wheel → GHA artifact
 #   wiki    → regenerate and publish the wiki from that tag
-#   release → download the package artifact and cut the GitHub Release
+#   release → kubed-io/actions/release: the GitHub Release, with the package
+#             artifact; a dry run only summarizes it
 #
-# `release` runs last and needs no source checkout: it is pure artifact plus
-# secrets. That ordering is the point — the image is on Docker Hub and the
-# distribution is built BEFORE the Release exists, so the Release never links to
-# a tarball or an image tag that was never produced.
+# `release` runs last and needs no source checkout: it is pure artifact. That
+# ordering is the point — the image is on Docker Hub and the distribution is
+# built BEFORE the Release exists, so the Release never links to a tarball or an
+# image tag that was never produced.
 #
 # Run once with push=false (dry run: runs the tests, computes the next version,
 # and builds both the image and the package without pushing anything) then
@@ -214,9 +215,11 @@ jobs:
       GH_APP_KEY: ${{ secrets.GH_APP_KEY }}
 
   # ---------------------------------------------------------------------------
-  # The outward-facing step, and the last one. No source checkout: it operates on
-  # the package artifact plus secrets, so the assets it attaches are the exact
-  # files package.yml built and verified rather than a second, unverified build.
+  # The outward-facing step, and the last one. kubed-io/actions/release writes the
+  # body around the release-notes artifact and attaches every release-assets-*
+  # artifact of the run (package.yml's release-assets-pypi), so the assets are the
+  # exact files package.yml built and verified. A dry run runs it too: its summary
+  # shows the would-be release, and nothing is released.
   # ---------------------------------------------------------------------------
   release:
     name: Release
@@ -224,105 +227,34 @@ jobs:
     - version
     - image
     - package
-    if: inputs.push
     runs-on: ubuntu-26.04
     permissions:
       contents: write   # create the GitHub Release on the existing tag
     steps:
 
-    # Same identity and the same scoping as the `version` job — see there for
-    # why this is client-id rather than the deprecated app-id.
-    - name: Create GitHub App Token
-      id: app-token
-      uses: actions/create-github-app-token@v3
+    - name: Release
+      uses: kubed-io/actions/release@main
       with:
-        client-id: ${{ vars.GH_CLIENT_ID }}
-        private-key: ${{ secrets.GH_APP_KEY }}
-        permission-contents: write
+        tag: ${{ needs.version.outputs.tag }}
+        dry_run: ${{ !inputs.push }}
+        badges: |
+          test.yml
+          quality.yml
+        footer: |
+          ## Container image
 
-    - name: Download Package
-      uses: actions/download-artifact@v8
-      with:
-        name: ${{ needs.package.outputs.package }}
-        path: dist
+          ```sh
+          docker pull kubed/selenium-flow:${{ needs.version.outputs.tag }}
+          ```
 
-    - name: Download the Release Notes
-      uses: actions/download-artifact@v8
-      with:
-        name: release-notes
-        path: notes
+          ## Python package
 
-    - name: Show Release Assets
-      run: ls -l dist notes
+          ```sh
+          pip install ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ needs.version.outputs.tag }}/${{ needs.package.outputs.wheel }}
+          ```
 
-    # Composed into a file rather than inlined into the action's `body:`, because
-    # the notes cannot travel as a job output — see the `version` job. Everything
-    # around them is static text about where to get what was just published.
-    - name: Compose the Release Body
-      env:
-        SERVER: ${{ github.server_url }}
-        REPO: ${{ github.repository }}
-        RUN_ID: ${{ github.run_id }}
-        TAG: ${{ needs.version.outputs.tag }}
-        WHEEL: ${{ needs.package.outputs.wheel }}
-      run: |
-        {
-          echo "[![Publish](${SERVER}/${REPO}/actions/workflows/publish.yml/badge.svg)](${SERVER}/${REPO}/actions/runs/${RUN_ID})"
-          echo "[![Image Builder](${SERVER}/${REPO}/actions/workflows/image.yml/badge.svg)](${SERVER}/${REPO}/actions/workflows/image.yml)"
-          echo "[![Tests](${SERVER}/${REPO}/actions/workflows/test.yml/badge.svg)](${SERVER}/${REPO}/actions/workflows/test.yml)"
-          echo "[![Quality](${SERVER}/${REPO}/actions/workflows/quality.yml/badge.svg)](${SERVER}/${REPO}/actions/workflows/quality.yml)"
-          echo
-          cat notes/release-notes.md
-          echo
-          echo "## Container image"
-          echo
-          echo "The image is what this repo ships, and what the cluster runs:"
-          echo
-          echo '```sh'
-          echo "docker pull kubed/selenium-flow:${TAG}"
-          echo '```'
-          echo
-          echo "## Python package"
-          echo
-          echo "Not on PyPI. The wheel and sdist are attached to this release:"
-          echo
-          echo '```sh'
-          echo "pip install ${SERVER}/${REPO}/releases/download/${TAG}/${WHEEL}"
-          echo '```'
-          echo
-          echo "Or straight from the tag:"
-          echo
-          echo '```sh'
-          echo "pip install git+${SERVER}/${REPO}.git@${TAG}"
-          echo '```'
-        } > body.md
-        cat body.md >> "$GITHUB_STEP_SUMMARY"
+          Or straight from the tag:
 
-    - name: Create Release
-      uses: softprops/action-gh-release@v3.0.5
-      with:
-        token: ${{ steps.app-token.outputs.token }}
-        name: ${{ needs.version.outputs.tag }}
-        tag_name: ${{ needs.version.outputs.tag }}
-        prerelease: ${{ contains(needs.version.outputs.tag, '-') }}
-        body_path: body.md
-        files: |
-          dist/${{ needs.package.outputs.sdist }}
-          dist/${{ needs.package.outputs.wheel }}
-
-    # The notes are already in the summary, printed by "Compose the Release
-    # Body" — this is the what-shipped-where table that goes above them.
-    - name: Summary
-      env:
-        TAG: ${{ needs.version.outputs.tag }}
-        VERSION: ${{ needs.package.outputs.version }}
-        WHEEL: ${{ needs.package.outputs.wheel }}
-      run: |
-        cat >> "$GITHUB_STEP_SUMMARY" <<EOF
-        ## Publish
-
-        - **Tag**: \`${TAG}\`
-        - **Version**: \`${VERSION}\`
-        - **Image**: \`kubed/selenium-flow:${TAG}\`
-        - **Wheel**: \`${WHEEL}\`
-        EOF
+          ```sh
+          pip install git+${{ github.server_url }}/${{ github.repository }}.git@${{ needs.version.outputs.tag }}
+          ```
