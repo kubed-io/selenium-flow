@@ -266,7 +266,8 @@ test('a temp secret the server still lists after its expiry stays hidden and rel
 })
 
 test('a countdown months away does not reload at once', async () => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval', 'Date'] })
+  // setInterval stays real: the 30 s redraw would fire 259,200 times in 90 days.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] })
   const { calls } = fakeFetch({ 'GET /admin/secrets': { body: { enabled: true, count: 1, secrets: [
     temp('long', { expires_at: now() + 90 * 86400 }),
   ] } } })
