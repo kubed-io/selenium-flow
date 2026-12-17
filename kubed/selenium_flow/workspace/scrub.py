@@ -197,7 +197,7 @@ class Scrubber:
         Safe on the event loop: it takes a short lock and submits, and reads
         nothing itself.
         """
-        if self._catalogue is None:
+        if not self.active:
             return
         try:
             self.build(event.workspace, event.browser, event.new)
@@ -249,7 +249,7 @@ class Scrubber:
         and the forms `carries` already read for it, installed here, which
         capture is still to be handed."""
         future: Future = Future()
-        if self._catalogue is None or origin == "":
+        if not self.active or origin == "":
             future.set_result(Forms())
             return future, None, None
         if not isinstance(origin, str):  # unknown is never built as empty
@@ -354,8 +354,9 @@ class Scrubber:
 
     @property
     def active(self) -> bool:
-        """Whether there are secrets to look for at all (a catalogue)."""
-        return self._catalogue is not None
+        """Whether there are secrets to look for at all: a catalogue, and one
+        some kind built something into."""
+        return self._catalogue is not None and self._catalogue.active
 
     def _held_by(self, workspace: str) -> Forms:
         """What the workspace holds, whichever browser's, parked included; under
@@ -414,7 +415,7 @@ class Scrubber:
 
         Blocking, for a worker thread. Raises `faults.ScrubFailed`.
         """
-        if self._catalogue is None:
+        if not self.active:
             return Forms()
         origins = list(origins)
         return self._guarded(lambda: self._forms(workspace, browser, origins))
@@ -493,7 +494,7 @@ class Scrubber:
         That URL is withheld from the record. With nothing in scope
         the value comes back as it is, the same object, unscanned.
         """
-        if self._catalogue is None:
+        if not self.active:
             return value, False
         origins = list(origins)
 
@@ -513,7 +514,7 @@ class Scrubber:
         what it raises, outside the ``except`` that caught ``exc``: Python sets a
         raised exception's ``__context__`` to the one being handled.
         """
-        if self._catalogue is None:
+        if not self.active:
             return
         origins = list(origins)
         self._guarded(
@@ -527,7 +528,7 @@ class Scrubber:
         browser's slot. With nothing to look for the value comes back as it is,
         the same object, unscanned.
         """
-        if self._catalogue is None or value is None or value == "":
+        if not self.active or value is None or value == "":
             return value
 
         def scrubbing():
@@ -553,7 +554,7 @@ class Scrubber:
         rather than reading again; it writes nothing else. Raises
         `faults.ScrubFailed`.
         """
-        if self._catalogue is None or not isinstance(url, str) or not url:
+        if not self.active or not isinstance(url, str) or not url:
             return False
         origin = scope_origin(url)
 
@@ -599,7 +600,7 @@ class Scrubber:
         failed, as `build`'s is; with secrets off, at once, with no forms.
         """
         future: Future = Future()
-        if self._catalogue is None:
+        if not self.active:
             future.set_result(Forms())
         else:
             try:

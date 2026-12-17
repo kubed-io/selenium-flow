@@ -5,6 +5,7 @@ nothing else in the server writes the file. A refused file stays readable and
 editable here, since this is how it gets fixed.
 """
 
+import json
 from urllib.parse import quote
 
 import pytest
@@ -78,6 +79,26 @@ def test_put_refuses_what_does_not_validate_and_keeps_the_file(client, tmp_path,
     assert response.status_code == 400
     assert response.json()["error"]
     assert (tmp_path / "workspaces" / KEY / CONFIG_FILE).read_text() == VALID
+
+
+def test_a_save_that_names_a_global_secret_is_a_400_and_keeps_the_file(tmp_path):
+    from kubed.selenium_flow.server import SeleniumMCP
+
+    shared = tmp_path / "secrets" / "shared"
+    shared.mkdir(parents=True)
+    (shared / "p").write_text("glob-123")
+    server = SeleniumMCP({
+        "grid": {"url": "http://grid.invalid:4444"}, "auth": {"token": TOKEN},
+        "data": {"dir": str(tmp_path / "flows")},
+        "secrets": {"dirs": str(tmp_path / "secrets")},
+    })
+    client = TestClient(server.mcp.server.http_app())
+    resp = client.put("/admin/workspaces/desk/config", headers=AUTH, json={"text": json.dumps(
+        {"secrets": {"entries": {"shared": {"allowed_urls": ["https://a.example.com"],
+                                            "keys": {"p": {"env": "P"}}}}}})})
+    assert resp.status_code == 400
+    assert "a global secret is named `shared`" in resp.json()["error"]
+    assert client.get("/admin/workspaces/desk/config", headers=AUTH).json()["text"] is None
 
 
 def test_the_refusal_names_the_reason(client):

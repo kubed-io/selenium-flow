@@ -1256,6 +1256,14 @@ class FakeMonitor:
 class Anywhere:
     """A catalogue holding ``demo/password``, usable on any page."""
 
+    active = True  # a catalogue some kind built something into
+    off = False
+    empty = False
+
+    def view(self, workspace):
+        """Every workspace sees the same secrets."""
+        return self
+
     def entry(self, name):
         return {"name": name, "keys": ["password"], "allowed_urls": []}
 
@@ -1346,6 +1354,14 @@ class FakeCatalogue:
     cheap `revision()` calls separately.
     """
 
+    active = True  # a catalogue some kind built something into
+    off = False
+    empty = False
+
+    def view(self, workspace):
+        """Every workspace sees the same secrets."""
+        return self
+
     def __init__(self, scopes: dict, *, gate: threading.Event | None = None):
         self.scopes = scopes
         self.calls: dict = {"forms_for": [], "leashed": 0}
@@ -1407,6 +1423,14 @@ class BindingCatalogue(FakeCatalogue):
 
 class Vault:
     """Just enough catalogue to hand `secrets.bind` one restricted value."""
+
+    active = True  # a catalogue some kind built something into
+    off = False
+    empty = False
+
+    def view(self, workspace):
+        """Every workspace sees the same secrets."""
+        return self
 
     def __init__(self, value="hunter2"):
         self.secret = value

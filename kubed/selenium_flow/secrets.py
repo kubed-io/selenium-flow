@@ -62,7 +62,7 @@ from .config import (
     SecretEntry,
     SecretsSettings,
 )
-from .names import DISTRIBUTION, InvalidName, valid_name
+from .names import CONFIG_FILE, DISTRIBUTION, InvalidName, valid_name
 from .redaction import Forms
 from .urls import host_of, scope_origin, scope_origin_of
 from .workspace import locks, sessions
@@ -153,19 +153,26 @@ def _usable(entry: dict) -> bool:
 
 GROUP = "secrets.selenium_flow.kubed.io"
 ROLES: tuple[str, ...] = ("source", "overlay")
+SCOPES: tuple[str, ...] = ("global", "workspace")
+# The kinds this package registers itself: one missing is a stale install.
+BUILT_IN: tuple[str, ...] = ("filesystem", "config", "workspace")
 
 
 class SecretKind:
     """One place secrets come from, registered in the `GROUP` entry-point group.
 
     A source's secrets are whole and the first match wins; an overlay applies
-    over every source's secrets. `build` reads the kind's part of
-    `SecretsSettings` and returns what it makes, which may be nothing. `config`
-    is for a kind's own settings model, later.
+    over every source's secrets. A global kind's secrets are in every
+    workspace's view; a workspace kind's, in one workspace's alone, and a
+    workspace kind is always a source. `build` reads the kind's part of
+    `SecretsSettings` and returns what it makes, which may be nothing; a
+    workspace kind's also takes ``configs``. `config` is for a kind's own
+    settings model, later.
     """
 
     kind: ClassVar[str]
     role: ClassVar[Literal["source", "overlay"]]
+    scope: ClassVar[Literal["global", "workspace"]] = "global"
     order: ClassVar[int] = 100
     config: ClassVar[type[BaseModel] | None] = None
 
@@ -421,11 +428,13 @@ class ConfigEntries(SecretKind):
         return [cls(settings.entries, config_file)] if settings.entries else []
 
     def __init__(
-        self, entries: dict[str, SecretEntry], location: str | None, environ=None
+        self, entries: dict[str, SecretEntry], location: str | None, environ=None,
+        *, source: str = "config",
     ):
         self.entries = dict(entries)
         self.location = location or "config"
         self._environ = environ  # None: os.environ, read at the moment of use
+        self.source = source  # what each entry's origin names it
 
     def _env(self):
         return os.environ if self._environ is None else self._environ
@@ -486,7 +495,7 @@ class ConfigEntries(SecretKind):
             }
             entry["origins"] = [
                 *entry["origins"],
-                {"source": "config", "location": self.location},
+                {"source": self.source, "location": self.location},
             ]
             if conf.description is not None:
                 entry["description"] = conf.description
@@ -524,6 +533,83 @@ class ConfigEntries(SecretKind):
             entries[name] = entry
             owners[name] = key_owners
         return from_config
+
+
+class WorkspaceMappings(SecretKind):
+    """`secrets.entries` in a workspace's `workspace.yaml`: whole secrets of
+    that workspace alone, merged over nothing.
+
+    Each is built as `ConfigEntries` builds a secret no directory has, its
+    origin naming the workspace's file, and each key is read at the moment it
+    is used. It may read any file or variable the server's process can: an
+    admin who can write a workspace's config can point a secret at anything
+    the server can open. A refused file, or a name that cannot be a folder,
+    maps nothing.
+    """
+
+    kind = "workspace"
+    role = "source"
+    scope = "workspace"
+
+    @classmethod
+    def build(
+        cls, settings: SecretsSettings, *, config_file: str | None, configs=None
+    ) -> list[Any]:
+        return [cls(configs)] if configs is not None and configs.enabled else []
+
+    def __init__(self, configs, environ=None):
+        self.configs = configs
+        self._environ = environ  # None: os.environ, read at the moment of use
+
+    def _mapped(self, workspace: str) -> ConfigEntries | None:
+        """The workspace's mappings as it is now, or None when it maps none."""
+        try:
+            loaded = self.configs.load(workspace)
+        except InvalidName:
+            return None
+        if loaded.error is not None or loaded.config is None:
+            return None
+        section = loaded.config.secrets
+        if section is None or not section.entries:
+            return None
+        return ConfigEntries(
+            section.entries, f"{workspace}/{CONFIG_FILE}", self._environ,
+            source="workspace",
+        )
+
+    def _built(self, workspace: str) -> dict[str, dict]:
+        mapped = self._mapped(workspace)
+        if mapped is None:
+            return {}
+        entries: dict[str, dict] = {}
+        mapped.apply(entries, {})
+        return entries
+
+    def names(self, workspace: str) -> list[str]:
+        return sorted(self._built(workspace))
+
+    def entry(self, workspace: str, name: str) -> dict | None:
+        return self._built(workspace).get(name)
+
+    def value(self, workspace: str, name: str, key: str) -> str | None:
+        mapped = self._mapped(workspace)
+        conf = None if mapped is None else mapped.entries.get(name)
+        ref = None if conf is None else conf.keys.get(key)
+        return None if ref is None else mapped.value(ref)
+
+    def stamp(self, workspace: str, name: str) -> tuple:
+        mapped = self._mapped(workspace)
+        conf = None if mapped is None else mapped.entries.get(name)
+        if conf is None:
+            return ()
+        return tuple(ConfigEntries.stamp(ref) for _, ref in sorted(conf.keys.items()))
+
+    def token(self, workspace: str) -> Hashable:
+        """The file's revision: one `stat` when warm, moved by every save."""
+        try:
+            return self.configs.load(workspace).revision
+        except InvalidName:
+            return None
 
 
 class View:
@@ -995,34 +1081,68 @@ class Catalogue:
 
 
 def kinds() -> list[type[SecretKind]]:
-    """The registered kinds in the order they are applied: sources, then
-    overlays, each by `order` and then name."""
-    found = list(SECRET_KINDS.discover().values())
+    """The registered kinds in the order they are applied: global, then
+    workspace; within each, sources then overlays, each by `order` and then
+    name. A built-in kind missing, or a kind with no known role or scope, stops
+    the boot."""
+    discovered = SECRET_KINDS.discover()
+    for name in BUILT_IN:
+        if name not in discovered:
+            raise RuntimeError(
+                f"{GROUP}: the built-in kind {name!r} is not installed; install "
+                "kubed-selenium-flow (pip install -e . in a checkout)"
+            )
+    found = list(discovered.values())
     for kind in found:
-        if kind.role not in ROLES:
+        role = getattr(kind, "role", None)
+        scope = getattr(kind, "scope", None)
+        if role not in ROLES:
             raise TypeError(
-                f"{GROUP}: {kind.kind!r} has role {kind.role!r}; "
+                f"{GROUP}: {kind.kind!r} has role {role!r}; "
                 f"a kind is one of {', '.join(ROLES)}"
             )
-    return sorted(found, key=lambda k: (ROLES.index(k.role), k.order, k.kind))
+        if scope not in SCOPES:
+            raise TypeError(
+                f"{GROUP}: {kind.kind!r} has scope {scope!r}; "
+                f"a kind's scope is one of {', '.join(SCOPES)}"
+            )
+        if scope == "workspace" and role != "source":
+            raise TypeError(
+                f"{GROUP}: {kind.kind!r} is a workspace kind with role {role!r}; "
+                "a workspace kind is a source, and never merges over another secret"
+            )
+    return sorted(found, key=lambda k: (
+        SCOPES.index(k.scope), ROLES.index(k.role), k.order, k.kind
+    ))
 
 
 def from_settings(
-    conf: SecretsSettings, config_file: str | None = None
-) -> Catalogue | None:
-    """The catalogue built from the registered kinds, or None when none of them
-    made anything."""
+    conf: SecretsSettings, config_file: str | None = None, configs=None
+) -> Catalogue:
+    """The catalogue built from the registered kinds, always: inactive when
+    none of them made anything. ``configs`` is the server's workspace configs,
+    which a workspace kind reads."""
     sources: list[Any] = []
     overlays: list[Any] = []
+    workspace_sources: list[Any] = []
     for kind in kinds():
+        if kind.scope == "workspace":
+            workspace_sources.extend(
+                kind.build(conf, config_file=config_file, configs=configs)
+            )
+            continue
         made = kind.build(conf, config_file=config_file)
         (sources if kind.role == "source" else overlays).extend(made)
-    if not sources and not overlays:
-        log.info("secrets: off (set secrets.dirs or secrets.entries to enable them)")
-        return None
-    log.info("secrets: %s director%s, %s from config", len(conf.dirs),
-              "y" if len(conf.dirs) == 1 else "ies", len(conf.entries))
-    return Catalogue(sources, overlays=overlays)
+    if not (sources or overlays or workspace_sources):
+        log.info(
+            "secrets: none configured (set secrets.dirs or secrets.entries, or "
+            "map one in a workspace's workspace.yaml)"
+        )
+    else:
+        log.info("secrets: %s director%s, %s from config%s", len(conf.dirs),
+                  "y" if len(conf.dirs) == 1 else "ies", len(conf.entries),
+                  ", mapped per workspace" if workspace_sources else "")
+    return Catalogue(sources, overlays=overlays, workspace_sources=workspace_sources)
 
 
 # ---------------------------------------------------------------------------
@@ -1097,9 +1217,12 @@ def register(
     from .workspace.workspaces import Caller, values_of
 
     def listing(caller) -> dict:
-        if catalogue is None:
+        if not catalogue.active:
             raise ValueError(OFF)
-        return catalogue.listing(caller.name)
+        view = catalogue.view(caller.name)
+        if view.off:
+            raise ValueError(OFF)
+        return view.listing()
 
     @mcp.custom_route(f"{prefix}/secrets", methods=["GET"], name="secrets")
     async def secrets_route(request):
@@ -1139,11 +1262,11 @@ class Refused(ValueError):
     """
 
 
-def check(catalogue, reference, tool: str = "write") -> dict:
-    """The catalogue entry a `secret` reference names, or refuse.
+def check(view, reference, tool: str = "write") -> dict:
+    """The entry a `secret` reference names in ``view``, or refuse.
 
     Everything that needs no page: the reference's shape, the tool, the
-    catalogue, the entry, the key, and the leash being usable at all. `bind`
+    view, the entry, the key, and the leash being usable at all. `bind`
     asks it first, and `binding.bind_into` asks it before the page is read, so
     a refused secret costs no WebDriver round trip.
     """
@@ -1167,9 +1290,9 @@ def check(catalogue, reference, tool: str = "write") -> dict:
             f"{', '.join(sorted(BINDABLE))} may receive one, because it is the "
             "only action that types a value into a field and nothing else"
         )
-    if catalogue is None:
+    if view is None or view.off:
         raise Refused(OFF)
-    entry = catalogue.entry(name)
+    entry = view.entry(name)
     if entry is None:
         raise Refused(
             f"there is no secret called {name!r}. secret://secrets shows what there is."

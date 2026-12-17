@@ -126,7 +126,7 @@ def test_the_config_capabilities_and_version_reach_every_open():
 def test_no_settings_is_every_default(monkeypatch):
     monkeypatch.setenv("DATA_DIR", "/nowhere")
     server = SeleniumMCP()
-    assert server.flows is None and server.secrets is None and server.auth_token is None
+    assert server.flows is None and server.secrets.active is False and server.auth_token is None
 
 
 def test_main_refuses_a_bad_config_with_the_reason(tmp_path, capsys, cli_logs):
@@ -153,11 +153,13 @@ def test_the_startup_log_counts_dirs_and_config_entries_separately(monkeypatch, 
     d.mkdir()
     cfg = tmp_path / "c.yaml"
     cfg.write_text(
+        f"data:\n  dir: {tmp_path / 'data'}\n"
         f"secrets:\n  dirs: [{d}]\n  entries:\n    a: {{}}\n    b: {{}}\n    c: {{}}\n"
     )
     with caplog.at_level(logging.INFO, logger="kubed.selenium_flow.main"):
         assert main_module.cli(["--config-file", str(cfg)]) == 0
-    assert "secrets=1 dir, 3 from config" in caplog.text
+    # A data dir builds the workspace kind, so the line ends with the suffix.
+    assert "secrets=1 dir, 3 from config, mapped per workspace" in caplog.text
 
 
 CREDENTIALED = {

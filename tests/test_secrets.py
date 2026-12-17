@@ -313,13 +313,14 @@ def test_a_symlinked_secret_directory_is_refused(tmp_path, tmp_path_factory):
 
 
 def test_secrets_are_off_unless_directories_are_named():
-    assert secrets.from_settings(SecretsSettings()) is None
-    assert secrets.from_settings(SecretsSettings(dirs="   ")) is None
+    assert secrets.from_settings(SecretsSettings()).active is False
+    assert secrets.from_settings(SecretsSettings(dirs="   ")).active is False
+    assert secrets.from_settings(SecretsSettings()).view("a").off
 
 
 def test_naming_directories_turns_them_on(tmp_path):
     catalogue = secrets.from_settings(SecretsSettings(dirs=str(tmp_path)))
-    assert catalogue is not None
+    assert catalogue.active
     assert len(catalogue.sources) == 1
 
 
@@ -365,13 +366,21 @@ def test_a_kind_is_refused_under_another_name_or_outside_the_base():
         secrets.SECRET_KINDS.add("plain", type("Plain", (), {"kind": "plain"}))
 
 
-def test_a_kind_with_no_known_role_stops_the_boot():
-    class Odd(FilesystemSource):
-        kind = "odd"
-        role = "cache"
+def test_a_built_in_kind_missing_stops_the_boot(monkeypatch):
+    found = {k.kind: k for k in secrets.kinds()}
+    del found["config"]
+    monkeypatch.setattr(secrets.SECRET_KINDS, "discover", lambda: found)
+    with pytest.raises(RuntimeError, match="the built-in kind 'config' is not installed"):
+        secrets.kinds()
 
-    with secrets.SECRET_KINDS.add("odd", Odd), pytest.raises(TypeError, match="odd"):
-        secrets.from_settings(SecretsSettings())
+
+@pytest.mark.parametrize("attrs", [{"role": "cache"}, {"role": None}, {"scope": None},
+                                   {"scope": "tenant"},
+                                   {"scope": "workspace", "role": "overlay"}])
+def test_a_kind_with_no_known_role_or_scope_stops_the_boot(attrs):
+    Odd = type("Odd", (FilesystemSource,), {"kind": "odd", **attrs})
+    with secrets.SECRET_KINDS.add("odd", Odd), pytest.raises(TypeError, match="'odd'"):
+        secrets.kinds()
 
 
 def test_kinds_in_one_role_go_by_order_then_name():
@@ -385,7 +394,7 @@ def test_kinds_in_one_role_go_by_order_then_name():
 
     with secrets.SECRET_KINDS.add("zz-early", Early), secrets.SECRET_KINDS.add("aa-late", Late):
         assert [k.kind for k in secrets.kinds()] == [
-            "zz-early", "filesystem", "aa-late", "config"]
+            "zz-early", "filesystem", "aa-late", "config", "workspace"]
 
 
 # ---- the surface ---------------------------------------------------------------
@@ -486,7 +495,7 @@ async def test_with_no_directories_the_catalogue_says_so():
     from kubed.selenium_flow.server import SeleniumMCP
 
     server = untabbed(SeleniumMCP({"grid": {"url": "http://grid.invalid:4444"}}))
-    assert server.secrets is None
+    assert server.secrets.active is False
     with pytest.raises(MCPError, match=r"secrets\.dirs"):
         await server.mcp.server.read_resource(secrets.LIST_URI)
 

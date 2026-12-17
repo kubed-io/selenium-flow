@@ -67,7 +67,7 @@ def register(
     @guarded
     async def admin_secrets(_request: Request) -> JSONResponse:
         """The catalogue: every secret this server knows, never a value."""
-        if catalogue is None:
+        if not catalogue.active:
             return JSONResponse({"enabled": False, "count": 0, "secrets": []})
         try:
             listed = await run_in_threadpool(catalogue.listing)

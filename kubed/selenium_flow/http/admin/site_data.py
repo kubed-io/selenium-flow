@@ -22,7 +22,7 @@ log = logging.getLogger(__name__)
 
 
 async def secret_rows(catalogue) -> list[dict]:
-    if catalogue is None:
+    if not catalogue.active:
         return []
     return (await run_in_threadpool(catalogue.listing))["secrets"]
 

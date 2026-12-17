@@ -1,12 +1,17 @@
 """A view per workspace: the global secrets and the workspace's own, held as one
 snapshot. Global wins a name clash, refusing the workspace's entry whole."""
 
+import json
 from types import SimpleNamespace
 
 import pytest
 
 from kubed.selenium_flow import secrets
-from kubed.selenium_flow.secrets import Catalogue, FilesystemSource
+from kubed.selenium_flow.config import SecretsSettings
+from kubed.selenium_flow.flows.store import LocalFlowStore
+from kubed.selenium_flow.names import CONFIG_FILE
+from kubed.selenium_flow.secrets import Catalogue, FilesystemSource, WorkspaceMappings
+from kubed.selenium_flow.workspace.config import Configs
 
 from .fakes import MappedSource
 from .test_secrets import make_secret
@@ -22,8 +27,27 @@ def _frozen():
     clock[0] = 0.0
 
 
+@pytest.fixture
+def configs(tmp_path):
+    return Configs(LocalFlowStore(tmp_path / "data"))
+
+
 def scoped(listing) -> list:
     return [(e["name"], e["scope"]) for e in listing["secrets"]]
+
+
+def write_config(tmp_path, ws, text):
+    """``ws``'s `workspace.yaml`, written whole and renamed over the old one,
+    as a save writes it."""
+    folder = tmp_path / "data" / ws
+    folder.mkdir(parents=True, exist_ok=True)
+    fresh = folder / (CONFIG_FILE + ".new")
+    fresh.write_text(text, encoding="utf-8")
+    fresh.replace(folder / CONFIG_FILE)
+
+
+def mapping(tmp_path, ws, **entries):
+    write_config(tmp_path, ws, json.dumps({"secrets": {"entries": entries}}))
 
 
 def test_a_view_holds_the_global_secrets_and_its_own_never_another_workspaces(tmp_path):
@@ -183,3 +207,53 @@ def test_a_workspace_secret_naming_no_site_is_told_to_fix_its_workspace_yaml():
     assert entry["refused"] == (
         "its allowed sites do not parse, so it cannot be used: fix "
         "`secrets.entries.app.allowed_urls` in a/workspace.yaml, which names no usable site.")
+
+
+# ---- the mapping kind: a workspace.yaml's secrets.entries --------------------
+
+
+def mapped_catalogue(configs):
+    return Catalogue([], clock=lambda: clock[0], workspace_sources=WorkspaceMappings.build(
+        SecretsSettings(), config_file=None, configs=configs))
+
+
+def test_a_mapped_file_is_a_secret_of_its_workspace_alone(tmp_path, configs):
+    key = tmp_path / "pw"
+    key.write_text("mapped-123\n")
+    mapping(tmp_path, "a", app={"allowed_urls": [A], "keys": {"password": {"file": str(key)}}})
+    catalogue = secrets.from_settings(SecretsSettings(), None, configs)
+    assert catalogue.active
+    entry = catalogue.view("a").entry("app")
+    assert entry["origins"] == [{"source": "workspace", "location": "a/workspace.yaml"}]
+    assert (entry["scope"], entry["workspace"]) == ("workspace", "a")
+    assert catalogue.view("a").value("app", "password") == "mapped-123"
+    assert catalogue.view("b").entry("app") is None
+
+
+def test_a_saved_mapping_is_seen_at_the_next_view(tmp_path, configs):
+    mapping(tmp_path, "a", app={"allowed_urls": [A], "keys": {"p": {"env": "P"}}})
+    catalogue = mapped_catalogue(configs)
+    assert catalogue.view("a").entry("app")["allowed_urls"] == [A]
+    mapping(tmp_path, "a", app={"allowed_urls": ["https://b.example.com"],
+                                "keys": {"p": {"env": "P"}}})
+    assert catalogue.view("a").entry("app")["allowed_urls"] == ["https://b.example.com"]
+
+
+def test_a_rotated_mapped_file_moves_the_revision(tmp_path, configs):
+    key = tmp_path / "pw"
+    key.write_text("mapped-123\n")
+    mapping(tmp_path, "a", app={"allowed_urls": [A], "keys": {"password": {"file": str(key)}}})
+    catalogue = mapped_catalogue(configs)
+    before = catalogue.view("a").revision()
+    fresh = tmp_path / "pw.new"
+    fresh.write_text("mapped-456\n")
+    fresh.replace(key)
+    clock[0] += secrets.CACHE_SECONDS + 1
+    assert catalogue.view("a").revision() != before
+
+
+def test_a_refused_config_or_an_unfoldered_name_maps_nothing(tmp_path, configs):
+    write_config(tmp_path, "a", "secrets: [")
+    catalogue = secrets.from_settings(SecretsSettings(), None, configs)
+    assert catalogue.view("a").listing()["count"] == 0
+    assert catalogue.view("../x").listing()["count"] == 0

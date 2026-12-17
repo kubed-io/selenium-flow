@@ -30,11 +30,13 @@ log = logging.getLogger(__name__)
 
 
 def _secrets_summary(catalogue, conf: SecretsSettings) -> str:
-    """"off", or how many directories and how many config entries feed it."""
-    if catalogue is None:
+    """"off", or how many directories and how many config entries feed it,
+    and whether workspaces map their own."""
+    if not catalogue.active:
         return "off"
     dirs, entries = len(conf.dirs), len(conf.entries)
-    return f"{dirs} dir{'s' if dirs != 1 else ''}, {entries} from config"
+    mapped = ", mapped per workspace" if catalogue.workspace_sources else ""
+    return f"{dirs} dir{'s' if dirs != 1 else ''}, {entries} from config{mapped}"
 
 
 def _telemetry_summary(telemetry: TelemetrySettings) -> str:

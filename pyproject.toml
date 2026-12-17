@@ -124,6 +124,7 @@ selenium-flow = "kubed.selenium_flow.main:cli"
 [project.entry-points."secrets.selenium_flow.kubed.io"]
 filesystem = "kubed.selenium_flow.secrets:FilesystemSource"
 config = "kubed.selenium_flow.secrets:ConfigEntries"
+workspace = "kubed.selenium_flow.secrets:WorkspaceMappings"
 
 [tool.setuptools_scm]
 

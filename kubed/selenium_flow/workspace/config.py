@@ -204,10 +204,11 @@ def _value(config: WorkspaceConfig | None, path: str):
 
 def _secret_rows(config: WorkspaceConfig | None) -> dict | None:
     """The mappings a config holds, as names, paths and sites: never a value."""
-    if config is None or config.secrets is None or not config.secrets.entries:
+    section = None if config is None else config.secrets
+    if section is None or not section.entries:
         return None
     entries = {}
-    for name, entry in config.secrets.entries.items():
+    for name, entry in section.entries.items():
         row = {}
         if entry.description is not None:
             row["description"] = entry.description

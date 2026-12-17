@@ -411,12 +411,16 @@ class SeleniumMCP:
                 name="recordings",
             )
 
-        # The catalogue of secrets an agent may bind (names, never values), or
-        # None. Built before the workspaces, whose every answer is checked for
-        # the secrets in scope where it ran.
+        # The catalogue of secrets an agent may bind (names, never values). It
+        # always exists, inactive when nothing is configured anywhere. Built
+        # after the configs, whose `secrets.entries` its workspace kind maps,
+        # and before the workspaces, whose every answer is checked for the
+        # secrets in scope where it ran. A save naming a global secret is
+        # refused through the configs' guard, so `workspace/` never imports it.
         self.secrets = secrets.from_settings(
-            settings.secrets, config_file(self.sources)
+            settings.secrets, config_file(self.sources), self.configs
         )
+        self.configs.guard = self.secrets.refuse_clash
 
         self.workspaces = Workspaces(
             self.actions,
@@ -458,8 +462,8 @@ class SeleniumMCP:
                 lambda: grid.status(timeout=SHOWN_TIMEOUT, retry=False)
             )
         # Capture holds a page's events until the secrets in scope there are
-        # in its masker. With secrets off it holds nothing.
-        if self.secrets is not None:
+        # in its masker. With the catalogue inactive it holds nothing.
+        if self.secrets.active:
             self.capture.heard = self.workspaces.capture_heard
         # A browser that ended (quit, reaped, or found gone) takes its origin
         # and its secret forms with it.
