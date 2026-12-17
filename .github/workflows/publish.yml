@@ -16,11 +16,13 @@ name: 🧬 Publish Version
 #   wiki    → regenerate and publish the wiki from that tag
 #   release → kubed-io/actions/release: the GitHub Release, with the package
 #             artifact; a dry run only summarizes it
+#   registry → kubed-io/actions/mcp-registry: list the tag's server.json in
+#              the MCP Registry; a dry run validates and logs in
 #
-# `release` runs last and needs no source checkout: it is pure artifact. That
-# ordering is the point — the image is on Docker Hub and the distribution is
-# built BEFORE the Release exists, so the Release never links to a tarball or an
-# image tag that was never produced.
+# `release` and `registry` run last, and `release` needs no source checkout: it
+# is pure artifact. That ordering is the point — the image is on Docker Hub and
+# the distribution is built BEFORE the Release exists, so the Release never links
+# to a tarball or an image tag that was never produced.
 #
 # Run once with push=false (dry run: runs the tests, computes the next version,
 # and builds both the image and the package without pushing anything) then
@@ -264,11 +266,11 @@ jobs:
       uses: pypa/gh-action-pypi-publish@release/v1
 
   # ---------------------------------------------------------------------------
-  # The outward-facing step, and the last one. kubed-io/actions/release writes the
-  # body around the release-notes artifact and attaches every release-assets-*
-  # artifact of the run (package.yml's release-assets-pypi), so the assets are the
-  # exact files package.yml built and verified. A dry run runs it too: its summary
-  # shows the would-be release, and nothing is released.
+  # The GitHub Release. kubed-io/actions/release writes the body around the
+  # release-notes artifact and attaches every release-assets-* artifact of the run
+  # (package.yml's release-assets-pypi), so the assets are the exact files
+  # package.yml built and verified. A dry run runs it too: its summary shows the
+  # would-be release, and nothing is released.
   # ---------------------------------------------------------------------------
   release:
     name: Release
@@ -294,20 +296,41 @@ jobs:
           test.yml
           quality.yml
         footer: |
-          ## Container image
+          ## Install
 
           ```sh
-          docker pull kubed/selenium-flow:${{ needs.version.outputs.tag }}
+          pip install kubed-selenium-flow==${{ needs.version.outputs.version }}
+          selenium-flow
           ```
-
-          ## Python package
 
           ```sh
-          pip install ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ needs.version.outputs.tag }}/${{ needs.package.outputs.wheel }}
+          uvx kubed-selenium-flow@${{ needs.version.outputs.version }}
           ```
-
-          Or straight from the tag:
 
           ```sh
-          pip install git+${{ github.server_url }}/${{ github.repository }}.git@${{ needs.version.outputs.tag }}
+          docker run -i --rm -e GRID_URL kubed/selenium-flow:${{ needs.version.outputs.tag }} --transport stdio
           ```
+
+          Listed in the [MCP Registry](https://registry.modelcontextprotocol.io) as `io.kubed/selenium-flow`.
+
+  # Last, so a listing never points at a package that is not out yet. A prerelease
+  # skips it inside the action; a dry run validates and logs in, publishing nothing.
+  # Re-run safe: a version the registry already holds is reported and passes.
+  registry:
+    name: MCP Registry
+    needs:
+    - version
+    - image
+    - release
+    if: ${{ !cancelled() && needs.release.result == 'success' && needs.image.result == 'success' }}
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    steps:
+
+    - name: Publish to the MCP Registry
+      uses: kubed-io/actions/mcp-registry@main
+      with:
+        tag: ${{ needs.version.outputs.tag }}
+        private_key: ${{ secrets.MCP_REGISTRY_KEY }}
+        dry_run: ${{ !inputs.push }}

@@ -141,6 +141,20 @@ Hosts that render [MCP Apps](https://modelcontextprotocol.io/extensions/apps/ove
 
 ---
 
+## 📦 Install
+
+Three ways to run it as a stdio MCP server, each pointed at your Grid with `GRID_URL`:
+
+```bash
+pip install kubed-selenium-flow    # then run: selenium-flow
+uvx kubed-selenium-flow
+docker run -i --rm -e GRID_URL kubed/selenium-flow --transport stdio
+```
+
+It is `io.kubed/selenium-flow` in the [MCP Registry](https://registry.modelcontextprotocol.io). Client setup, and serving it over HTTP, are in [Installing](https://github.com/kubed-io/selenium-flow/wiki/Installing).
+
+---
+
 ## 🚀 Quick start
 
 ```bash
