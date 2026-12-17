@@ -289,6 +289,8 @@ def test_nothing_the_store_does_logs_a_value(caplog):
     ({"name": "app", "keys": {"_p": "hunter2"}, "allowed_urls": [A]}, "cannot be empty or start with _"),
     ({"name": "app", "keys": {"p": ""}, "allowed_urls": [A]}, "key `p` has no value"),
     ({"name": "app", "keys": {"p": 12345}, "allowed_urls": [A]}, "key `p` has no value"),
+    # UTF-8 cannot hold a lone surrogate: sealing it would raise an error that quotes it.
+    ({"name": "app", "keys": {"p": "hunter2\ud800"}, "allowed_urls": [A]}, "key `p` has no value"),
     ({"name": "app", "keys": {"p": "hunter2"}, "allowed_urls": []}, "`allowed_urls` names no site"),
     ({"name": "app", "keys": {"p": "hunter2"}, "allowed_urls": ["https://u:hunter2@app.example.com/x"]},
      "is not a bare origin"),

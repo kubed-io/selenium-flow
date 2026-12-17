@@ -97,7 +97,7 @@ def test_a_save_that_names_a_global_secret_is_a_400_and_keeps_the_file(tmp_path)
         {"secrets": {"entries": {"shared": {"allowed_urls": ["https://a.example.com"],
                                             "keys": {"p": {"env": "P"}}}}}})})
     assert resp.status_code == 400
-    assert "a global secret is named `shared`" in resp.json()["error"]
+    assert "`secrets.entries.shared`: a global secret is named `shared`" in resp.json()["error"]
     assert client.get("/admin/workspaces/desk/config", headers=AUTH).json()["text"] is None
 
 

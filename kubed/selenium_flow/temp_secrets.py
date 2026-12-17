@@ -233,6 +233,12 @@ def parse(body: object) -> NewTempSecret:
     for key, value in keys.items():
         if not isinstance(value, str) or not value:
             raise ValueError(NO_VALUE.format(key=key))
+        try:
+            # A lone surrogate: sealing or typing it would raise an error
+            # that quotes it.
+            value.encode("utf-8")
+        except UnicodeEncodeError:
+            raise ValueError(NO_VALUE.format(key=key)) from None
     urls = body.get("allowed_urls")
     if (
         not isinstance(urls, list)
