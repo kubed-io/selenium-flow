@@ -28,9 +28,10 @@
   const next = $derived(Math.min(...live.filter((s) => s.temp && s.expires_at).map((s) => s.expires_at! * 1000)))
   // The chips come from the cards drawn, so a chip never leads to an empty list.
   const scopes = $derived([...new Set(live.map(scopeOf).filter((w) => w !== 'global'))].sort())
+  const hasGlobal = $derived(live.some((s) => scopeOf(s) === 'global'))
   // A picked workspace no longer drawn falls back to all, and is forgotten, so
   // one that comes back is not silently picked again.
-  const pick = $derived(picked !== null && (picked === 'global' || scopes.includes(picked)) ? picked : null)
+  const pick = $derived(picked !== null && ((picked === 'global' && hasGlobal) || scopes.includes(picked)) ? picked : null)
   const shown = $derived(pick === null ? live : live.filter((s) => scopeOf(s) === pick))
 
   onMount(() => {
@@ -181,7 +182,7 @@
   {/if}
   {#if workspace === null && live.length}
     <div class="tags">
-      {#each [null, 'global', ...scopes] as w (w ?? '\0all')}
+      {#each [null, ...(hasGlobal ? ['global'] : []), ...scopes] as w (w ?? '\0all')}
         <button type="button" class={['tag', pick === w && 'on']} aria-pressed={pick === w} onclick={() => (picked = w)}>{w ?? 'all'}</button>
       {/each}
     </div>
@@ -195,3 +196,7 @@
     {/each}
   {/if}
 {/if}
+
+<style>
+  .field { display: flex; flex-direction: column; gap: 4px; margin: 0 0 8px; }
+</style>

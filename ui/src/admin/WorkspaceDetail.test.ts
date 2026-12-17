@@ -797,11 +797,13 @@ test('nothing is opened before the row arrives', async () => {
 })
 
 test("a refused open shows the server's words and the page still renders", async () => {
-  const { container } = setup({
+  const { container, live } = setup({
     'GET /admin/workspaces/k/files': { body: { ...FILES, workspace: { ...row, state: 'dormant' } } },
     'POST /admin/workspaces/k/open': { status: 404, body: { error: 'no workspace called k: it has no record and nothing keeps it' } },
   })
   await vi.waitFor(() => expect(container.querySelector('#openFailed')).toHaveTextContent('no workspace called k: it has no record and nothing keeps it'))
   expect(container.querySelector('#workspaceTabs')).toBeInTheDocument()
   expect(container.querySelector('#detailHeader')).toHaveTextContent('mine')
+  live.data = { workspaces: [{ ...row, state: 'active' }] }
+  await vi.waitFor(() => expect(container.querySelector('#openFailed')).toBeNull())
 })

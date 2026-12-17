@@ -350,6 +350,7 @@ export class WorkspaceModel {
 
   #showRow(row: WorkspaceRow) {
     this.row = row
+    if (row.state !== 'dormant') this.wakeError = null
     this.headed = true
     const siteRev = JSON.stringify(this.#siteStamp(row))
     const siteMoved = siteRev !== this.#shownSiteData
