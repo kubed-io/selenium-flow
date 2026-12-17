@@ -22,3 +22,16 @@ export const secretPath = (s: Secret): string =>
 // Where a new temp secret is POSTed: a workspace's, or the global.
 export const addPath = (workspace: string | null): string =>
   workspace === null ? '/admin/secrets' : workspacePath(workspace, '/secrets')
+
+export type SecretAction = 'move' | 'delete' | 'edit'
+
+// What a card offers: a temp secret in a workspace can move to global or go; a
+// global one goes only from the top-level tab (a workspace's tab does not own
+// it); a workspace's own mapping is edited in its Config, on that tab only.
+export function actionsFor(s: Secret, workspace: string | null): SecretAction[] {
+  if (s.temp) {
+    if (s.scope === 'workspace') return ['move', 'delete']
+    return s.scope === 'global' && workspace === null ? ['delete'] : []
+  }
+  return s.scope === 'workspace' && workspace !== null ? ['edit'] : []
+}
