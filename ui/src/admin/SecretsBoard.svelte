@@ -7,11 +7,13 @@
   import { Shown, type ModalSpec } from './modal'
   import { actionsFor, addPath, DEFAULT_TTL, MAX_WAIT, PLAINTEXT, secretPath, SITES_HINT, TTLS } from './secrets'
 
-  let { data, error, workspace, reload, api, ask, refuseIfGone, isGone }: {
+  let { data, error, workspace, reload, api, ask, refuseIfGone, isGone, onedit }: {
     data: SecretsPayload | null; error: string | null; workspace: string | null; reload: () => Promise<void>
     api: Api; ask: <T>(spec: ModalSpec<T>) => void
     // A workspace's tab passes both: a confirm clicked as the workspace goes says so.
     refuseIfGone?: () => void; isGone?: () => boolean
+    // A workspace's mapping is edited in its Config: the tab switches there.
+    onedit?: (name: string) => void
   } = $props()
 
   // `now` ticks every 30 s so each `expires in` is redrawn; the one timer below
@@ -154,8 +156,15 @@
       <button type="button" data-move title="Move to global" aria-label="Move to global" onclick={() => move(s)}>🌐</button>
     {:else if a === 'delete'}
       <button type="button" class="danger" data-drop title="Delete this secret" aria-label="Delete this secret" onclick={() => drop(s)}>🗑️</button>
+    {:else if a === 'edit'}
+      <button type="button" data-edit-config onclick={() => onedit?.(s.name)}>Edit in Config</button>
     {/if}
   {/each}
+{/snippet}
+
+{#snippet addAndWarn(d: SecretsPayload)}
+  <button type="button" onclick={openAdd}>Add temp secret</button>
+  {#if d.temp?.warn_plaintext}<span class="small plaintext">{PLAINTEXT}</span>{/if}
 {/snippet}
 
 {#if error}
@@ -164,10 +173,11 @@
   <div class="empty">Loading…</div>
 {:else}
   {#if workspace === null}
-    <div class="row"><h2 class="grow">Secrets</h2>
-      <button type="button" onclick={openAdd}>Add temp secret</button>
-      {#if data.temp?.warn_plaintext}<span class="small plaintext">{PLAINTEXT}</span>{/if}</div>
+    <div class="row"><h2 class="grow">Secrets</h2>{@render addAndWarn(data)}</div>
     <p class="small muted">What flows can type without anyone seeing it: names, keys and where each may be used, never a value.</p>
+  {:else}
+    <div class="row">{@render addAndWarn(data)}</div>
+    <p class="small muted">What this workspace's agent can type: its own secrets, then the global ones. Never a value.</p>
   {/if}
   {#if workspace === null && live.length}
     <div class="tags">
@@ -181,7 +191,7 @@
   {:else}
     {#each shown as s (secretKey(s))}
       {#snippet cardActs()}{@render acts(s)}{/snippet}
-      <SecretCard secret={s} {now} actions={actionsFor(s, workspace).some((a) => a !== 'edit') ? cardActs : undefined} />
+      <SecretCard secret={s} {now} actions={actionsFor(s, workspace).length ? cardActs : undefined} />
     {/each}
   {/if}
 {/if}

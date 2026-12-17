@@ -75,11 +75,11 @@ const chipText = (c: Element) => c.textContent!.replace(/\s+/g, ' ').trim()
 /* The admin routes that act on one session (UI-18): each must name it. */
 const PER_SESSION = /\/admin\/workspaces\/k\/(session|live|console|network|site-data|files\/downloads)(\/|$)/
 
-test('the tabs: Session, Live, Console, Network, Site data, a divider, Files, Flows, History, Config', async () => {
+test('the tabs: Session, Live, Console, Network, Site data, a divider, Files, Flows, Secrets, History, Config', async () => {
   const { container } = setup([SAM])
   const bar = container.querySelector('#workspaceTabs')!
   const seen = [...bar.children].map((e) => (e.matches('button') ? e.firstChild!.textContent!.trim() : '|'))
-  expect(seen).toEqual(['Session', 'Live', 'Console', 'Network', 'Site data', '|', 'Files', 'Flows', 'History', 'Config'])
+  expect(seen).toEqual(['Session', 'Live', 'Console', 'Network', 'Site data', '|', 'Files', 'Flows', 'Secrets', 'History', 'Config'])
   expect(bar.querySelector('.divider')).toHaveAttribute('aria-hidden', 'true')
 })
 
