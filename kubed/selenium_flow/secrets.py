@@ -776,7 +776,7 @@ class Catalogue:
     secret.
 
     The catalogue's own `entry`, `value`, `unresolved`, `allows`, `revision`,
-    `forms_for` and `leashed` answer for the global view, `view("")`.
+    `forms_for` and `leashed` answer for the global view, `shared_view()`.
     """
 
     def __init__(self, sources: list[SecretSource], ttl: int = CACHE_SECONDS,
@@ -944,10 +944,20 @@ class Catalogue:
     def view(self, workspace: str) -> View:
         """``workspace``'s secrets as one snapshot: the global ones, then each
         workspace source's own, checked for a clash before they are combined.
-        `view("")` holds the global secrets alone.
+        An empty name is refused: the global secrets alone are `shared_view()`.
 
         A token that raises fails the view, and nothing serves the old one.
         """
+        if not workspace:
+            raise ValueError("a secrets view needs a workspace name")
+        return self._build(workspace)
+
+    def shared_view(self) -> View:
+        """The global secrets alone, no workspace's own."""
+        return self._build("")
+
+    def _build(self, workspace: str) -> View:
+        """The view of ``workspace``, or of no workspace when it is empty."""
         shared, shared_owners, revision = self._snapshot()
         owned: dict[str, dict] = {}
         owned_owners: dict[str, dict] = {}
@@ -1022,7 +1032,7 @@ class Catalogue:
                 stamps.append((name, stamp))
         return stamps
 
-    def listing(self, workspace: str = "") -> dict:
+    def listing(self, workspace: str) -> dict:
         """``workspace``'s view, as a caller may see it. Names and keys, never
         values."""
         return self.view(workspace).listing()
@@ -1034,8 +1044,7 @@ class Catalogue:
         A workspace whose view cannot be built is logged by its name and the
         failure's type, and left out: one broken store never hides the rest.
         The global view's failure is the listing's."""
-        # `listing("")` is the global view's entries by name, its `shared()`.
-        listed = list(self.listing()["secrets"])
+        listed = list(self.shared_view().shared())
         for workspace in sorted(set(workspaces)):
             # Outside the try: a global failure is the listing's, not a skip.
             self._snapshot()
@@ -1057,7 +1066,7 @@ class Catalogue:
         entries = None if section is None else getattr(section, "entries", None)
         if not entries:
             return
-        shared = self.view("")
+        shared = self.shared_view()
         clashing = [name for name in sorted(entries) if shared.entry(name) is not None]
         if clashing:
             raise ValueError("; ".join(
@@ -1066,33 +1075,33 @@ class Catalogue:
             ))
 
     def entry(self, name: str) -> dict | None:
-        return self.view("").entry(name)
+        return self.shared_view().entry(name)
 
     def value(self, name: str, key: str) -> str | None:
         """One value, for the binding path. No surface reaches this."""
-        return self.view("").value(name, key)
+        return self.shared_view().value(name, key)
 
     def unresolved(self, name: str, key: str) -> str | None:
         """Why a config-defined key has no value, or None."""
-        return self.view("").unresolved(name, key)
+        return self.shared_view().unresolved(name, key)
 
     def allows(self, name: str, url: str) -> bool:
         """Whether this global secret may be used on the page the browser is on."""
-        return self.view("").allows(name, url)
+        return self.shared_view().allows(name, url)
 
     def revision(self) -> int:
         """The global view's revision (`View.revision`)."""
-        return self.view("").revision()
+        return self.shared_view().revision()
 
     def forms_for(self, origin_: str) -> Forms:
         """The global view's forms for this origin (`View.forms_for`), each
         value read through `value`."""
-        return self.view("")._forms_for(origin_, self.value)
+        return self.shared_view()._forms_for(origin_, self.value)
 
     def leashed(self) -> Forms:
         """Every form of every usable global secret (`View.leashed`), each value
         read through `value`."""
-        return self.view("")._forms(lambda entry: True, self.value)
+        return self.shared_view()._forms(lambda entry: True, self.value)
 
 
 def kinds() -> list[type[SecretKind]]:

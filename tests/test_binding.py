@@ -49,7 +49,7 @@ def at_run(args, schemas):
         raise AssertionError("a refused bind read the page")
 
     with pytest.raises(FlowError) as caught:
-        resolve_step({"tool": "write", "args": args}, {}, Nobody(), page)
+        resolve_step({"tool": "write", "args": args}, {}, Nobody(), page, workspace="a")
     return caught.value
 
 

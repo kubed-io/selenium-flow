@@ -1264,6 +1264,10 @@ class Anywhere:
         """Every workspace sees the same secrets."""
         return self
 
+    def shared_view(self):
+        """The shared library's view: the same one."""
+        return self
+
     def entry(self, name):
         return {"name": name, "keys": ["password"], "allowed_urls": []}
 
@@ -1362,6 +1366,10 @@ class FakeCatalogue:
         """Every workspace sees the same secrets."""
         return self
 
+    def shared_view(self):
+        """The shared library's view: the same one."""
+        return self
+
     def __init__(self, scopes: dict, *, gate: threading.Event | None = None):
         self.scopes = scopes
         self.calls: dict = {"forms_for": [], "leashed": 0}
@@ -1430,6 +1438,10 @@ class Vault:
 
     def view(self, workspace):
         """Every workspace sees the same secrets."""
+        return self
+
+    def shared_view(self):
+        """The shared library's view: the same one."""
         return self
 
     def __init__(self, value="hunter2"):

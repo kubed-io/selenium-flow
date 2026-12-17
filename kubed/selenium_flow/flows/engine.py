@@ -275,7 +275,7 @@ def resolve_step(
     catalogue=None,
     page: str | tuple[str, ...] | Callable[[], str | tuple[str, ...]] = "",
     *,
-    workspace: str = "",
+    workspace: str,
 ) -> tuple[dict, dict[str, Id]]:
     """A step's keyword arguments, and which of them must not be echoed.
 

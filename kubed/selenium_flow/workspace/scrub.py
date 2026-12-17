@@ -369,8 +369,12 @@ class Scrubber:
     def _view(self, key: str):
         """The catalogue's view for the workspace of session key ``key``: one
         snapshot, built now. It reads (a `stat`, a token), so never under the
-        lock, and it raises what the build raised."""
-        return self._catalogue.view(sessions.split(key)[0])
+        lock, and it raises what the build raised. An unnamed read is scrubbed
+        with the shared view."""
+        workspace = sessions.split(key)[0]
+        if not workspace:
+            return self._catalogue.shared_view()
+        return self._catalogue.view(workspace)
 
     def _held_by(self, workspace: str) -> Forms:
         """What the workspace holds, whichever browser's, parked included; under
