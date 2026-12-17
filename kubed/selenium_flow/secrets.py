@@ -1037,6 +1037,8 @@ class Catalogue:
         # `listing("")` is the global view's entries by name, its `shared()`.
         listed = list(self.listing()["secrets"])
         for workspace in sorted(set(workspaces)):
+            # Outside the try: a global failure is the listing's, not a skip.
+            self._snapshot()
             try:
                 own = self.view(workspace).own()
             except Exception as exc:  # noqa: BLE001 - one workspace, logged and skipped

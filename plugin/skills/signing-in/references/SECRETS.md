@@ -1,7 +1,8 @@
 # Secrets
 
 A secret is a named set of keys, such as `nextcloud` with `username` and
-`password`, that an operator put on the server. You name the secret where the
+`password`, that an operator put on the server, or an admin mapped for your
+workspace. You name the secret where the
 value would go and the server types it. No tool, resource or report returns a
 value, so it is never in your transcript.
 
@@ -13,20 +14,35 @@ Read `secret://secrets`:
 {"name": "nextcloud", "keys": ["password", "username"],
  "description": "Admin login for Nextcloud",
  "allowed_urls": ["https://nextcloud.example.com"], "restricted": true,
- "source": "filesystem"}
+ "scope": "global"}
 ```
 
 | Field | Means |
 |---|---|
 | `keys` | what you may pass as `key` |
 | `allowed_urls` | the only origins it may be typed on |
-| `refused` | why it cannot be used and how an operator fixes it; tell the person, do not retry |
+| `scope` | `global` (the server's, seen by every workspace) or `workspace` (this workspace's own) |
+| `refused` | why it cannot be used and how an operator or an admin fixes it; tell the person, do not retry |
 | `restricted: false` | no sites declared, so it is `refused` |
 | `allowed_urls_rejected` | its site list has a bad line, so it is `refused` |
 
-If the listing says secrets are not enabled, the server has none. Filesystem
-secrets are visible to every workspace on the server, so treat each name as
-shared.
+If the listing says secrets are not enabled, nothing is configured on the
+server or mapped for your workspace. An entry's `scope` says whether it is the
+server's, shared by every workspace, or your workspace's own.
+
+An admin maps a workspace's own secret in its `workspace.yaml`, naming a file or
+an environment variable on the server, never a value:
+
+```yaml
+secrets:
+  entries:
+    app:
+      description: The app's admin          # optional
+      allowed_urls: [https://app.example.com]
+      keys:
+        password: {file: /mnt/app/password}
+        token: {env: APP_TOKEN, masked: false}
+```
 
 ## Typing one
 
@@ -75,10 +91,10 @@ A secret is typed only when the browser is on one of its `allowed_urls`, compare
 as an exact origin: scheme, host and port. `https://nextcloud.example.com.evil.test`
 does not match, and neither does `http://`. A refusal names the page it was on
 and the origins it accepts, so check where the browser is first.
-Only an operator sets or changes a secret's `allowed_urls`, on the server: no
-tool and no admin page can
-(the `deploying-the-server` skill, *Secrets on the server*). When the page is right
-and the origin is not allowed, tell the person the origin it needs.
+Only an operator sets or changes a global secret's `allowed_urls`, on the
+server (the `deploying-the-server` skill, *Secrets on the server*), and an admin
+sets your workspace's own, in its `workspace.yaml`. No tool can. When the page
+is right and the origin is not allowed, tell the person the origin it needs.
 
 Inside a frame, both the page's and the frame's origin must be allowed. A `write`
 into an element that hosts another document (`iframe`, `frame`, `object`,

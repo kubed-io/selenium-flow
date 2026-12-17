@@ -28,3 +28,6 @@ export const reasonOf = (s: Secret) => [
   ...(s.keys_unresolved?.map((u) => `${u.key}: ${u.reason}`) ?? []),
 ].filter((r): r is string => r !== null).join('; ')
 export const fromOf = (s: Secret) => (s.origins ?? []).map((o) => `${o.source} · ${o.location}`).join(' + ')
+
+// One card's identity: a global secret and a workspace's clashing one share a name.
+export const secretKey = (s: Secret) => `${s.scope ?? ''}:${s.workspace ?? ''}:${s.name}`

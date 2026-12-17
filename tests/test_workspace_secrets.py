@@ -375,3 +375,22 @@ def test_a_workspace_whose_view_cannot_be_built_is_left_out_of_the_admin_listing
         ["a"])
     assert [(e["name"], e["scope"]) for e in listed["secrets"]] == [("shared", "global")]
     assert "workspace a cannot be listed" in caplog.text
+
+
+def test_a_global_failure_mid_listing_fails_the_listing_not_the_workspaces(tmp_path):
+    make_secret(tmp_path, "g", password="glob-111", _allowed_urls=A)
+
+    class Breaks(FilesystemSource):
+        calls = 0
+
+        def token(self):
+            self.calls += 1
+            if self.calls > 1:
+                raise OSError("store unreachable")
+            return 0
+
+    mapped = MappedSource({"a": {"x": ([A], {"password": "ws-a-1"})},
+                           "b": {"y": ([A], {"password": "ws-b-1"})}})
+    cat = Catalogue([Breaks(tmp_path)], clock=lambda: clock[0], workspace_sources=[mapped])
+    with pytest.raises(OSError):
+        cat.listing_all(["a", "b"])

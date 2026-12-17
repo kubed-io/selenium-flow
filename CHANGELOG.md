@@ -25,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Workspace secrets:** map a file or env var already on the server as a secret for one workspace, under `secrets.entries` in its `workspace.yaml`; only that workspace sees it, and a global secret of the same name wins (#292).
+- Secret listings carry each secret's `scope`, and `GET /admin/workspaces/{key}/secrets` lists one workspace's (#292).
+- With a `data.dir`, capture holds a page's events until the secrets in scope are read, as it did with secrets configured, so a mapped secret is masked (#292).
 - **BREAKING:** a workspace folder nothing keeps (no config, saved flow or kept file), unused and untouched for `workspace.ttl`, is now deleted with its screenshots and recordings, from the first admin list read or open after the upgrade: keep what you need into Files first (#291).
 - **Workspaces with saved flows or kept files stay on the admin list**, dormant once unused; `POST /admin/workspaces/{key}/open` makes one active (#291).
 - **BREAKING:** `await_control` and `POST /browser/await-control` are gone; read `workspace://current/control?wait=` instead (#281).
