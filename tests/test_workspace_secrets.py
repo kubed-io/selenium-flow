@@ -2,16 +2,19 @@
 snapshot. Global wins a name clash, refusing the workspace's entry whole."""
 
 import json
+import logging
+import threading
 from types import SimpleNamespace
 
 import pytest
 
-from kubed.selenium_flow import secrets
+from kubed.selenium_flow import faults, redaction, secrets
 from kubed.selenium_flow.config import SecretsSettings
 from kubed.selenium_flow.flows.store import LocalFlowStore
 from kubed.selenium_flow.names import CONFIG_FILE
 from kubed.selenium_flow.secrets import Catalogue, FilesystemSource, WorkspaceMappings
 from kubed.selenium_flow.workspace.config import Configs
+from kubed.selenium_flow.workspace.scrub import Scrubber
 
 from .fakes import MappedSource
 from .test_secrets import make_secret
@@ -257,3 +260,78 @@ def test_a_refused_config_or_an_unfoldered_name_maps_nothing(tmp_path, configs):
     catalogue = secrets.from_settings(SecretsSettings(), None, configs)
     assert catalogue.view("a").listing()["count"] == 0
     assert catalogue.view("../x").listing()["count"] == 0
+
+
+def test_a_scrub_reads_its_own_workspaces_secrets_and_never_anothers():
+    mapped = MappedSource({"a": {"x": ([A], {"password": "alpha-value-1"})},
+                           "b": {"y": ([A], {"password": "bravo-value-2"})}})
+    scrubber = Scrubber(Catalogue([], workspace_sources=[mapped]), ttl=60)
+    try:
+        text = "alpha-value-1 bravo-value-2"
+        assert scrubber.resource("a/default", text) == "[secret:x/password] bravo-value-2"
+        assert scrubber.resource("b/default", text) == "alpha-value-1 [secret:y/password]"
+        assert redaction.scrub(text, scrubber.every("a/default").result(5)) == (
+            "[secret:x/password] bravo-value-2")
+    finally:
+        scrubber.close()
+
+
+def test_a_workspace_with_nothing_in_scope_gets_the_very_object():
+    mapped = MappedSource({"a": {"x": ([A], {"password": "alpha-value-1"})}})
+    scrubber = Scrubber(Catalogue([], workspace_sources=[mapped]), ttl=60)
+    try:
+        value = {"url": f"{A}/", "text": "alpha-value-1"}
+        assert scrubber.result("b/default", "b1", value, [A]) == (value, False)
+        assert scrubber.result("b/default", "b1", value, [A])[0] is value
+    finally:
+        scrubber.close()
+
+
+def test_an_emptied_view_still_masks_what_the_browser_kept():
+    mapped = MappedSource({"a": {"x": ([A], {"password": "alpha-value-1"})}})
+    scrubber = Scrubber(Catalogue([], workspace_sources=[mapped]), ttl=60)
+    try:
+        scrubber.opened("a/default", "b1")
+        scrubber.build("a/default", "b1", A).result(5)
+        mapped.change({})
+        shown, _ = scrubber.result("a/default", "b1", {"text": "alpha-value-1"}, [A])
+        assert shown == {"text": "[secret:x/password]"}
+    finally:
+        scrubber.close()
+
+
+def test_a_slow_read_in_one_workspace_never_serves_another():
+    gate = threading.Event()
+    entered = threading.Event()
+    mapped = MappedSource({"a": {"x": ([A], {"password": "alpha-value-1"})},
+                           "b": {"y": ([A], {"password": "bravo-value-2"})}},
+                          gate={"a": gate}, entered={"a": entered})
+    scrubber = Scrubber(Catalogue([], workspace_sources=[mapped]), ttl=60)
+    slow = threading.Thread(target=scrubber.resource, args=("a/default", "x"))
+    slow.start()
+    try:
+        assert entered.wait(5), "a's leashed read never started"
+        assert scrubber.resource("b/default", "bravo-value-2") == "[secret:y/password]"
+    finally:
+        gate.set()
+        slow.join(5)
+        scrubber.close()
+
+
+def test_a_token_that_raises_fails_the_scrub_closed(tmp_path, caplog):
+    caplog.set_level(logging.DEBUG)
+    make_secret(tmp_path, "g", password="glob-111", _allowed_urls=A)
+
+    class Broken(FilesystemSource):
+        def token(self):
+            raise OSError("store unreachable glob-111")
+
+    scrubber = Scrubber(Catalogue([Broken(tmp_path)]), ttl=60)
+    try:
+        with pytest.raises(faults.ScrubFailed):
+            scrubber.result("a/default", "b1", {"text": "x"}, [A])
+        with pytest.raises(faults.ScrubFailed):
+            scrubber.resource("a/default", "x")
+        assert "glob-111" not in caplog.text
+    finally:
+        scrubber.close()

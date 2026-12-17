@@ -12,7 +12,7 @@ from kubed.selenium_flow.core.actions import BODY_CAP
 from kubed.selenium_flow.http.admin import capture as admin_capture
 from kubed.selenium_flow.workspace import sessions
 
-from .capture_events import done, log, nav_started, req
+from .capture_events import done, log, nav_started, req, settled
 from .conftest import TOKEN
 from .fakes import TOKEN_SESSION, seated
 
@@ -59,6 +59,7 @@ def fail_in(server, workspace):
         done("r1", 500),
         workspace=workspace,
     )
+    asyncio.run(settled(server.capture, "s1"))
 
 
 @pytest.fixture

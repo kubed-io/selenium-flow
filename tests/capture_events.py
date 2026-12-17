@@ -9,6 +9,9 @@ ones it must never show (``cookies``, whose values it only learns to mask, and
 
 from __future__ import annotations
 
+import asyncio
+import time
+
 
 def _headers(pairs) -> list[dict]:
     return [{"name": n, "value": {"type": "string", "value": v}} for n, v in pairs]
@@ -193,3 +196,28 @@ def _ended(rid, url, timings):
     if timings is not None:
         request["timings"] = timings
     return request
+
+
+async def settled(capture, session_id, seconds=2.0):
+    """Wait until ``capture`` holds nothing for ``session_id``: on a server with
+    secrets, a page's events wait for the scrubber's read, which lands on a
+    scrubber thread (ingested with no loop running) or through the loop that
+    ingested them. So it polls in small sleeps that yield to the loop; from a
+    synchronous fixture, run it with `asyncio.run`. Fails past ``seconds``."""
+    deadline = time.monotonic() + seconds
+
+    def known():
+        return capture._sessions.get(session_id) or next(
+            (h for h in capture._parked.values() if h.session_id == session_id), None
+        )
+
+    assert known() is not None, f"no capture session {session_id!r}"
+    while (held := known()) is not None and (
+        held.waiting or held.asked
+    ):
+        if time.monotonic() > deadline:
+            raise AssertionError(
+                f"capture still holds {session_id}'s events after {seconds}s: "
+                f"waiting on {sorted(map(str, held.waiting))}, asked {sorted(map(str, held.asked))}"
+            )
+        await asyncio.sleep(0.005)

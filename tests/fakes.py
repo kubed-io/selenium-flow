@@ -1451,14 +1451,18 @@ class MappedSource:
 
     ``tokens`` counts `token` calls. `change` swaps the content and moves the
     token, as a save does. ``gate`` holds, per workspace, an event `value`
-    waits on before it reads.
+    waits on before it reads, and ``entered`` an event `value` sets just before
+    it waits.
     """
 
     kind = "workspace"
 
-    def __init__(self, mapped: dict, *, gate: dict | None = None):
+    def __init__(
+        self, mapped: dict, *, gate: dict | None = None, entered: dict | None = None
+    ):
         self.mapped = mapped
         self.gate: dict[str, threading.Event] = dict(gate or {})
+        self.entered: dict[str, threading.Event] = dict(entered or {})
         self.tokens = 0
         self._token = 0
         self._versions: dict = {}  # (workspace, name, key) -> times it changed
@@ -1510,6 +1514,9 @@ class MappedSource:
         }
 
     def value(self, workspace: str, name: str, key: str) -> str | None:
+        entered = self.entered.get(workspace)
+        if entered is not None:
+            entered.set()
         gate = self.gate.get(workspace)
         if gate is not None:
             gate.wait(5)

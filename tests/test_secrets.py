@@ -971,7 +971,7 @@ def test_an_http_write_whose_scrub_fails_answers_the_fixed_sentence(bound_http, 
     def broken(self):
         raise OSError("cannot stat hunter2")
 
-    monkeypatch.setattr(secrets.Catalogue, "revision", broken)
+    monkeypatch.setattr(secrets.View, "revision", broken)
     response = client.post(
         "/browser/write",
         json={"selector": {"css": "#password"}, "secret": {"name": "nextcloud", "key": "password"}},
@@ -1744,10 +1744,10 @@ async def test_an_mcp_write_whose_scrub_fails_answers_the_fixed_sentence(
 
     server, _ = _direct(tmp_path, monkeypatch, write)
 
-    def broken():
+    def broken(self):
         raise OSError(f"cannot stat {VALUE}")
 
-    monkeypatch.setattr(server.secrets, "revision", broken)
+    monkeypatch.setattr(secrets.View, "revision", broken)
     async with Client(server.mcp.server) as client:
         result = await client.call_tool(
             "write",

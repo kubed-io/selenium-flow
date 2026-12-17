@@ -590,11 +590,11 @@ class Workspaces:
         # None with no flow store.
         self.tags = tags
         # Where each workspace's browser is, and the secrets in scope there.
-        # ``catalogue`` is the secrets catalogue, duck-typed (`forms_for`,
-        # `leashed`, `revision`), or None with secrets off: then every answer is
-        # left unscanned. The scrubber is the first to hear an origin change.
-        # Both forget a browser after the workspace's TTL (the default for a
-        # store without `ttl`).
+        # ``catalogue`` is the secrets catalogue, duck-typed (`view`, `active`),
+        # or None with secrets off: then every answer is left unscanned, as it is
+        # with a catalogue no kind built anything for. The scrubber is the first
+        # to hear an origin change. Both forget a browser after the workspace's
+        # TTL (the default for a store without `ttl`).
         ttl = getattr(self.store, "ttl", DEFAULT_TTL_SECONDS)
         self.origins = Origins(ttl=ttl)
         self.scrubber = Scrubber(catalogue, capture, origins=self.origins, ttl=ttl)
@@ -626,7 +626,7 @@ class Workspaces:
         either way, so it is safe on the loop."""
         origin = self.origins.arrived(workspace, session_id, url, frame=frame)
         if origin is None:
-            self.scrubber.every(done)
+            self.scrubber.every(workspace, done)
         else:
             self.scrubber.build(workspace, session_id, origin, done)
 
