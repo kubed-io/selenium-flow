@@ -38,6 +38,7 @@ from kubed.selenium_flow.faults import BidiUnavailable, SocketClosed
 from kubed.selenium_flow.live.tunnel import Tunnel
 from kubed.selenium_flow.redaction import Forms
 from kubed.selenium_flow.telemetry import Telemetry
+from kubed.selenium_flow.temp_secrets import MemoryKeys
 from kubed.selenium_flow.urls import origin_of, scope_origin
 from kubed.selenium_flow.workspace import sessions
 from kubed.selenium_flow.workspace.store import DEFAULT_PREFIX, Session, Workspace
@@ -453,6 +454,21 @@ class Clock:
 
     def __call__(self):
         return self.now
+
+
+class FlakyKeys(MemoryKeys):
+    """The temp secrets' store client, which a test can take down: while
+    ``down``, every command raises, as redis-py does when Redis is unreachable."""
+
+    COMMANDS = frozenset(
+        {"get", "mget", "set", "delete", "incr", "expire", "sadd", "srem", "smembers"}
+    )
+    down: bool = False
+
+    def __getattribute__(self, name):
+        if name in FlakyKeys.COMMANDS and object.__getattribute__(self, "down"):
+            raise ConnectionError("store unreachable")
+        return super().__getattribute__(name)
 
 
 class FakeRedis:
@@ -1264,6 +1280,10 @@ class Anywhere:
         """Every workspace sees the same secrets."""
         return self
 
+    def shared_view(self):
+        """The shared library's view: the same one."""
+        return self
+
     def entry(self, name):
         return {"name": name, "keys": ["password"], "allowed_urls": []}
 
@@ -1362,6 +1382,10 @@ class FakeCatalogue:
         """Every workspace sees the same secrets."""
         return self
 
+    def shared_view(self):
+        """The shared library's view: the same one."""
+        return self
+
     def __init__(self, scopes: dict, *, gate: threading.Event | None = None):
         self.scopes = scopes
         self.calls: dict = {"forms_for": [], "leashed": 0}
@@ -1430,6 +1454,10 @@ class Vault:
 
     def view(self, workspace):
         """Every workspace sees the same secrets."""
+        return self
+
+    def shared_view(self):
+        """The shared library's view: the same one."""
         return self
 
     def __init__(self, value="hunter2"):

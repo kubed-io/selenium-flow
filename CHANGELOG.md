@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Temp secrets:** an admin can type a secret into the admin API, for every workspace or one, and it expires after a stretch without use (#294).
 - **Workspace secrets:** map a file or env var already on the server as a secret for one workspace, under `secrets.entries` in its `workspace.yaml`; only that workspace sees it, and a global secret of the same name wins (#292).
 - Secret listings carry each secret's `scope`, and `GET /admin/workspaces/{key}/secrets` lists one workspace's (#292).
 - With a `data.dir`, capture holds a page's events until the secrets in scope are read, as it did with secrets configured, so a mapped secret is masked (#292).

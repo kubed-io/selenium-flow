@@ -10,6 +10,7 @@ import pytest
 
 from kubed.selenium_flow import binding, faults, redaction, secrets
 from kubed.selenium_flow.config import SecretsSettings
+from kubed.selenium_flow.flows import engine
 from kubed.selenium_flow.flows.store import LocalFlowStore
 from kubed.selenium_flow.names import CONFIG_FILE
 from kubed.selenium_flow.secrets import Catalogue, FilesystemSource, WorkspaceMappings
@@ -61,8 +62,26 @@ def test_a_view_holds_the_global_secrets_and_its_own_never_another_workspaces(tm
     assert scoped(cat.view("a").listing()) == [("mine", "workspace"), ("shared", "global")]
     assert cat.view("a").entry("mine")["workspace"] == "a"
     assert cat.view("a").entry("theirs") is None
-    assert cat.view("").entry("mine") is None
+    assert cat.shared_view().entry("mine") is None
     assert cat.view("a").value("mine", "password") == "mine-222"
+
+
+def test_a_view_needs_a_workspace_name(tmp_path):
+    make_secret(tmp_path, "shared", password="glob-111", _allowed_urls=A)
+    cat = Catalogue([FilesystemSource(tmp_path)])
+    with pytest.raises(ValueError, match="a secrets view needs a workspace name"):
+        cat.view("")
+    assert scoped(cat.shared_view().listing()) == [("shared", "global")]
+
+
+@pytest.mark.parametrize("call", [
+    lambda cat: binding.bind_into({"secret": {"name": "x", "key": "k"}}, cat, A, "write"),
+    lambda cat: engine.resolve_step({"tool": "write", "args": {}}, {}, cat, A),
+    lambda cat: cat.listing(),
+])
+def test_every_view_taking_path_must_name_its_workspace(call):
+    with pytest.raises(TypeError):
+        call(Catalogue([]))
 
 
 def test_a_clash_leaves_the_global_secret_whole_and_refuses_the_workspaces(tmp_path):

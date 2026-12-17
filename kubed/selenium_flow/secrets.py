@@ -155,7 +155,9 @@ GROUP = "secrets.selenium_flow.kubed.io"
 ROLES: tuple[str, ...] = ("source", "overlay")
 SCOPES: tuple[str, ...] = ("global", "workspace")
 # The kinds this package registers itself: one missing is a stale install.
-BUILT_IN: tuple[str, ...] = ("filesystem", "config", "workspace")
+BUILT_IN: tuple[str, ...] = (
+    "filesystem", "config", "workspace", "temp", "temp-workspace"
+)
 
 
 class SecretKind:
@@ -168,6 +170,11 @@ class SecretKind:
     `SecretsSettings` and returns what it makes, which may be nothing; a
     workspace kind's also takes ``configs``. `config` is for a kind's own
     settings model, later.
+
+    `wants` names what else `build` takes from the server, as keywords:
+    ``temp``, the temp secrets' store. A source that sets `shadowed_listed`
+    has a name an earlier source or an overlay holds listed refused
+    (`SHADOWED`), never dropped silently.
     """
 
     kind: ClassVar[str]
@@ -175,6 +182,8 @@ class SecretKind:
     scope: ClassVar[Literal["global", "workspace"]] = "global"
     order: ClassVar[int] = 100
     config: ClassVar[type[BaseModel] | None] = None
+    wants: ClassVar[tuple[str, ...]] = ()
+    shadowed_listed: ClassVar[bool] = False
 
     @classmethod
     def build(cls, settings: SecretsSettings, *, config_file: str | None) -> list[Any]:
@@ -390,6 +399,12 @@ class WorkspaceOwner:
 
     def stamp(self, name: str) -> tuple:
         return self.source.stamp(self.workspace, name)
+
+    def used(self, name: str, key: str) -> None:
+        """A bind used this key: passed to the source, if it marks a use."""
+        used = getattr(self.source, "used", None)
+        if used is not None:
+            used(self.workspace, name, key)
 
 
 class ConfigKey:
@@ -611,6 +626,10 @@ class WorkspaceMappings(SecretKind):
         except InvalidName:
             return None
 
+    def workspaces(self) -> list[str]:
+        """The workspaces that keep a config, which is where a mapping lives."""
+        return self.configs.kept_names()
+
 
 class View:
     """One workspace's secrets: the global ones and its own, as one snapshot.
@@ -622,15 +641,18 @@ class View:
 
     `listing` holds the global secrets and this workspace's own, a clash
     included: a workspace secret named as a global one is listed refused, and
-    is never in `entry`, `value` or the scrub's forms.
+    is never in `entry`, `value` or the scrub's forms. So is a shadowed global
+    temp secret, listed after the secret that holds its name.
     """
 
     def __init__(self, workspace: str, shared: dict, owned: dict, clashes: list,
-                 owners: dict, revision: int, off: bool):
+                 owners: dict, revision: int, off: bool, shadowed: Sequence = ()):
         self.workspace = workspace
         self._shared = shared  # the global entries, never edited here
         self._owned = owned  # this workspace's own usable-or-refused entries
         self._clashes = clashes  # its entries refused for a global name
+        # Global entries refused for a name another global secret holds.
+        self._shadowed = list(shadowed)
         self._entries = {**shared, **owned} if owned else shared
         self._owners = owners
         self._revision = revision
@@ -643,15 +665,17 @@ class View:
 
     @property
     def off(self) -> bool:
-        """Whether nothing is configured globally and this workspace maps
-        nothing, refused entries included."""
+        """Whether no global secret is configured or held and this workspace
+        maps or holds none, refused entries included."""
         return self._off
 
     def listing(self) -> dict:
-        """The view, as a caller may see it: by name, then global first.
-        Names and keys, never values."""
+        """The view, as a caller may see it: by name, then global first, a
+        shadowed entry after the one holding its name. Names and keys, never
+        values."""
+        # Sorted is stable: a shadowed entry, global too, stays after its holder.
         listed = sorted(
-            [*self._entries.values(), *self._clashes],
+            [*self._entries.values(), *self._shadowed, *self._clashes],
             key=lambda e: (e["name"], e.get("scope") != "global"),
         )
         return {"count": len(listed), "workspace": self.workspace, "secrets": listed}
@@ -661,8 +685,11 @@ class View:
         return sorted([*self._owned.values(), *self._clashes], key=lambda e: e["name"])
 
     def shared(self) -> list[dict]:
-        """The global entries, by name."""
-        return [self._shared[name] for name in sorted(self._shared)]
+        """The global entries by name, a shadowed one after its holder."""
+        return sorted(
+            [*(self._shared[name] for name in sorted(self._shared)), *self._shadowed],
+            key=lambda e: e["name"],
+        )
 
     def entry(self, name: str) -> dict | None:
         return self._entries.get(name)
@@ -677,6 +704,18 @@ class View:
         if owner is None:
             return None
         return owner.value(name, key)
+
+    def used(self, name: str, key: str) -> None:
+        """A bind used this key: tell its owner, if it marks a use (a temp
+        secret's TTL slides). A failure is logged by its type and never fails
+        the bind."""
+        used = getattr(self._owners.get(name, {}).get(key), "used", None)
+        if used is None:
+            return
+        try:
+            used(name, key)
+        except Exception as exc:  # noqa: BLE001 - a use is best effort
+            log.warning("could not mark %s/%s used: %s", name, key, type(exc).__name__)
 
     def unresolved(self, name: str, key: str) -> str | None:
         """Why a config-defined key has no value, or None."""
@@ -712,7 +751,8 @@ class View:
 
         A refused or unleashed secret is never read. A key that cannot be read
         adds nothing, and is logged by its exception's type alone: a value must
-        not reach a log line, and a secret never read cannot have been typed.
+        not reach a log line, and a secret never read cannot have been typed. A temp
+        secret's failed read raises instead: it can fail after it was typed.
         ``read`` reads one value, `value` unless the catalogue's own methods
         pass theirs.
         """
@@ -726,10 +766,12 @@ class View:
                     continue
                 try:
                     value = read(name, key)
-                except Exception as exc:  # noqa: BLE001 - one key must not fail all
+                except Exception as exc:  # one key must not fail all
                     log.warning(
                         "could not read %s/%s: %s", name, key, type(exc).__name__
                     )
+                    if entry.get("temp"):
+                        raise
                     continue
                 forms = forms | Forms.of(value, (name, key))
         return forms
@@ -775,8 +817,12 @@ class Catalogue:
     as it is, so the scrub masks it everywhere and every marker means one
     secret.
 
+    Nothing is shadowed silently. A source that sets `shadowed_listed` (the
+    temp kinds) has a name an earlier source or an overlay holds listed with
+    `SHADOWED`, never used; an overlay never merges onto one of its entries.
+
     The catalogue's own `entry`, `value`, `unresolved`, `allows`, `revision`,
-    `forms_for` and `leashed` answer for the global view, `view("")`.
+    `forms_for` and `leashed` answer for the global view, `shared_view()`.
     """
 
     def __init__(self, sources: list[SecretSource], ttl: int = CACHE_SECONDS,
@@ -790,10 +836,11 @@ class Catalogue:
             *overlays, *([config] if config is not None else [])
         ]
         self.workspace_sources: list[WorkspaceSource] = list(workspace_sources)
-        # The global snapshot: expiry, entries, owners, revision and the tokens
-        # it was built at. None means rebuild.
-        self._cache: tuple[float, dict, dict, int, tuple] | None = None
+        # The global snapshot: expiry, entries, owners, revision, the tokens it
+        # was built at, and the shadowed entries. None means rebuild.
+        self._cache: tuple[float, dict, dict, int, tuple, list] | None = None
         self._warned: set[str] = set()  # refused names already logged
+        self._warned_shadowed: set[str] = set()  # shadowed names already logged
         # (why, workspace, name) already logged, for a workspace's own entries.
         self._warned_in: set[tuple[str, str, str]] = set()
         # (source, workspace) -> (token, expiry, entries, owners, revision)
@@ -812,8 +859,12 @@ class Catalogue:
 
     @property
     def off(self) -> bool:
-        """Whether no global kind built anything. No I/O."""
-        return not (self.sources or self.overlays)
+        """Whether no global kind built anything that holds secrets for good:
+        a source or overlay with a `token` (the temp kind) can hold none, so
+        it alone leaves this on, and a view is off until it holds one. No I/O."""
+        return not any(
+            not hasattr(p, "token") for p in (*self.sources, *self.overlays)
+        )
 
     @property
     def _tokened(self) -> list:
@@ -823,6 +874,12 @@ class Catalogue:
     @staticmethod
     def _refusal(entry: dict, leash_from_config: bool) -> str | None:
         """Why a secret cannot be used for its leash, naming where to fix it."""
+        if entry["origins"] and entry["origins"][0]["source"] == "temp":
+            if entry.get("restricted") and entry.get("allowed_urls") and not entry.get(
+                "allowed_urls_rejected"
+            ):
+                return None
+            return UNPARSED.format(fix=_TEMP_UNPARSED)
         mapped = next(
             (o for o in entry["origins"] if o["source"] == "workspace"), None
         )
@@ -845,8 +902,9 @@ class Catalogue:
             )
         return None
 
-    def _snapshot(self) -> tuple[dict, dict, int]:
-        """Every global secret, the source of each of its keys, and the revision.
+    def _snapshot(self) -> tuple[dict, dict, int, list]:
+        """Every global secret, the source of each of its keys, the revision,
+        and the shadowed entries.
 
         The entries and the owners come from one read, so a bind checks the
         leash of the same secret whose value it returns. Owners are per key:
@@ -857,27 +915,50 @@ class Catalogue:
         and of its leash, so it moves when a key is rotated or `allowed_urls`
         changes, at most every `CACHE_SECONDS`. A source or overlay with a
         `token()` has it read once per call: one that moved rebuilds at once,
-        and the tokens join the revision.
+        and the tokens join the revision. A token that raises fails the call.
+
+        A `shadowed_listed` source's entry whose name an earlier source holds,
+        or an overlay makes an entry of, is shadowed: listed refused, never in
+        the entries or the owners. Its entries are taken out before the
+        overlays run, so an overlay never merges onto one.
         """
         tokened = self._tokened
         tokens = tuple(p.token() for p in tokened)
         now = self._clock()
         cached = self._cache
         if cached is not None and now < cached[0] and cached[4] == tokens:
-            return cached[1], cached[2], cached[3]
+            return cached[1], cached[2], cached[3], cached[5]
         entries: dict[str, dict] = {}
         owners: dict[str, dict] = {}
         from_config: set[str] = set()  # leash declared by an overlay
+        listed: list[dict] = []  # entries to list shadowed
+        # A `shadowed_listed` source's entries, kept out of the overlays.
+        aside: dict[str, tuple[dict, dict]] = {}
         for source in self.sources:
+            shadowed_listed = getattr(source, "shadowed_listed", False)
             for name in source.names():
-                if name in entries:
+                held = name in entries or name in aside
+                if held and not shadowed_listed:
                     continue  # first match wins
                 entry = source.entry(name)
-                if entry is not None:
+                if entry is None:
+                    continue
+                if held:
+                    listed.append(entry)
+                elif shadowed_listed:
+                    aside[name] = (entry, dict.fromkeys(entry["keys"], source))
+                else:
                     entries[name] = entry
                     owners[name] = dict.fromkeys(entry["keys"], source)
         for overlay in self.overlays:
             from_config |= overlay.apply(entries, owners)
+        for name, (entry, owned) in aside.items():
+            if name in entries:  # an overlay made an entry of it
+                listed.append(entry)
+            else:
+                entries[name] = entry
+                owners[name] = owned
+        shadowed = [self._shadow(entry, entries[entry["name"]]) for entry in listed]
         for name, entry in entries.items():
             entry["scope"] = "global"
             refused = self._refusal(entry, name in from_config)
@@ -891,8 +972,22 @@ class Catalogue:
             tuple(self._leashes(entries)),
         )
         revision = hash((*stamped, tokens) if tokened else stamped)
-        self._cache = (now + self._ttl, entries, owners, revision, tokens)
-        return entries, owners, revision
+        self._cache = (now + self._ttl, entries, owners, revision, tokens, shadowed)
+        return entries, owners, revision, shadowed
+
+    def _shadow(self, entry: dict, holder: dict) -> dict:
+        """``entry``, shadowed by ``holder``: listed refused, logged once by its
+        name and the holder's source."""
+        name = entry["name"]
+        if name not in self._warned_shadowed:
+            self._warned_shadowed.add(name)
+            log.warning(
+                "secret %s cannot be used: a %s secret holds its name",
+                name, holder["origins"][0]["source"] if holder["origins"] else "?",
+            )
+        return {
+            **entry, "scope": "global", "refused": SHADOWED.format(name=name),
+        }
 
     def _part(self, source: WorkspaceSource, workspace: str) -> tuple[dict, dict, int]:
         """One workspace source's secrets in ``workspace``: entries, owners and
@@ -944,27 +1039,47 @@ class Catalogue:
     def view(self, workspace: str) -> View:
         """``workspace``'s secrets as one snapshot: the global ones, then each
         workspace source's own, checked for a clash before they are combined.
-        `view("")` holds the global secrets alone.
+        An empty name is refused: the global secrets alone are `shared_view()`.
 
         A token that raises fails the view, and nothing serves the old one.
         """
-        shared, shared_owners, revision = self._snapshot()
+        if not workspace:
+            raise ValueError("a secrets view needs a workspace name")
+        return self._build(workspace)
+
+    def shared_view(self) -> View:
+        """The global secrets alone, no workspace's own."""
+        return self._build("")
+
+    def _build(self, workspace: str) -> View:
+        """The view of ``workspace``, or of no workspace when it is empty."""
+        shared, shared_owners, revision, shadowed = self._snapshot()
         owned: dict[str, dict] = {}
         owned_owners: dict[str, dict] = {}
         revisions = []
+        clashes = []
         if workspace:
             for source in self.workspace_sources:
                 entries, owners, part = self._part(source, workspace)
                 revisions.append(part)
+                shadowed_listed = getattr(source, "shadowed_listed", False)
                 for name, entry in entries.items():
                     if name not in owned:  # first match wins
                         owned[name] = entry
                         owned_owners[name] = owners[name]
-        clashes = []
+                    elif shadowed_listed:  # never dropped silently
+                        clashes.append({**entry, "refused": SHADOWED.format(name=name)})
+                        self._warn_once(
+                            "shadowed", workspace, name,
+                            "secret %s in workspace %s cannot be used: another "
+                            "of its secrets holds its name",
+                        )
         for name in sorted(owned):
             if name not in shared:
                 continue
-            clashes.append({**owned.pop(name), "refused": CLASH.format(name=name)})
+            entry = owned.pop(name)
+            clash = CLASH_TEMP if entry.get("temp") else CLASH
+            clashes.append({**entry, "refused": clash.format(name=name)})
             del owned_owners[name]
             self._warn_once(
                 "clash", workspace, name,
@@ -979,7 +1094,8 @@ class Catalogue:
             clashes,
             owners,
             hash((revision, hash(tuple(revisions)))),
-            off=self.off and not (owned or clashes),
+            off=self.off and not shared and not (owned or clashes),
+            shadowed=shadowed,
         )
 
     @staticmethod
@@ -1022,7 +1138,7 @@ class Catalogue:
                 stamps.append((name, stamp))
         return stamps
 
-    def listing(self, workspace: str = "") -> dict:
+    def listing(self, workspace: str) -> dict:
         """``workspace``'s view, as a caller may see it. Names and keys, never
         values."""
         return self.view(workspace).listing()
@@ -1034,8 +1150,7 @@ class Catalogue:
         A workspace whose view cannot be built is logged by its name and the
         failure's type, and left out: one broken store never hides the rest.
         The global view's failure is the listing's."""
-        # `listing("")` is the global view's entries by name, its `shared()`.
-        listed = list(self.listing()["secrets"])
+        listed = list(self.shared_view().shared())
         for workspace in sorted(set(workspaces)):
             # Outside the try: a global failure is the listing's, not a skip.
             self._snapshot()
@@ -1051,48 +1166,105 @@ class Catalogue:
         return {"count": len(listed), "secrets": listed}
 
     def refuse_clash(self, workspace: str, config) -> None:
-        """Refuse a workspace config that names a global secret in its
-        `secrets.entries`, one clause per name; a config with none passes."""
+        """Refuse a workspace config that names a global secret, or one of the
+        workspace's temp secrets, in its `secrets.entries`: one clause per name,
+        by name. A config with none passes."""
         section = None if config is None else getattr(config, "secrets", None)
         entries = None if section is None else getattr(section, "entries", None)
         if not entries:
             return
-        shared = self.view("")
-        clashing = [name for name in sorted(entries) if shared.entry(name) is not None]
-        if clashing:
+        shared = self.shared_view()
+        clauses = {
+            name: CLASH.format(name=name)
+            for name in entries if shared.entry(name) is not None
+        }
+        for source in self.workspace_sources:
+            if not getattr(source, "shadowed_listed", False):
+                continue
+            for name in source.names(workspace):
+                if name in entries:
+                    clauses.setdefault(name, TEMP_HELD.format(name=name))
+        if clauses:
             raise ValueError("; ".join(
-                f"`secrets.entries.{name}`: " + CLASH.format(name=name)
-                for name in clashing
+                f"`secrets.entries.{name}`: {clauses[name]}" for name in sorted(clauses)
             ))
 
+    def holders(self) -> list[str]:
+        """Every workspace a workspace source holds secrets for: a config that
+        maps them, a temp secret. For the admin listing. Reads the stores."""
+        held: set[str] = set()
+        for source in self.workspace_sources:
+            held.update(getattr(source, "workspaces", list)())
+        return sorted(held)
+
+    def holder_of(self, name: str, workspace: str | None = None) -> str | None:
+        """Who holds ``name``, as a 409 says it, or None: a global secret,
+        shadowed ones included, and then, with ``workspace``, that workspace's
+        own, clashes included. Read from the entry's first origin."""
+        shared = self.shared_view()
+        entry = shared.entry(name) or next(
+            (e for e in shared._shadowed if e["name"] == name), None
+        )
+        if entry is not None:
+            return _GLOBAL_HOLDERS.get(_first_source(entry), "a global secret")
+        if workspace:
+            entry = next(
+                (e for e in self.view(workspace).own() if e["name"] == name), None
+            )
+            if entry is not None:
+                return _OWN_HOLDERS.get(
+                    _first_source(entry), "a secret in this workspace"
+                )
+        return None
+
     def entry(self, name: str) -> dict | None:
-        return self.view("").entry(name)
+        return self.shared_view().entry(name)
 
     def value(self, name: str, key: str) -> str | None:
         """One value, for the binding path. No surface reaches this."""
-        return self.view("").value(name, key)
+        return self.shared_view().value(name, key)
 
     def unresolved(self, name: str, key: str) -> str | None:
         """Why a config-defined key has no value, or None."""
-        return self.view("").unresolved(name, key)
+        return self.shared_view().unresolved(name, key)
 
     def allows(self, name: str, url: str) -> bool:
         """Whether this global secret may be used on the page the browser is on."""
-        return self.view("").allows(name, url)
+        return self.shared_view().allows(name, url)
 
     def revision(self) -> int:
         """The global view's revision (`View.revision`)."""
-        return self.view("").revision()
+        return self.shared_view().revision()
 
     def forms_for(self, origin_: str) -> Forms:
         """The global view's forms for this origin (`View.forms_for`), each
         value read through `value`."""
-        return self.view("")._forms_for(origin_, self.value)
+        return self.shared_view()._forms_for(origin_, self.value)
 
     def leashed(self) -> Forms:
         """Every form of every usable global secret (`View.leashed`), each value
         read through `value`."""
-        return self.view("")._forms(lambda entry: True, self.value)
+        return self.shared_view()._forms(lambda entry: True, self.value)
+
+
+def _first_source(entry: dict) -> str | None:
+    origins = entry.get("origins") or []
+    return origins[0]["source"] if origins else None
+
+
+# `holder_of`'s answers, by the holding entry's first origin's source. The temp
+# two are public: the admin's delete tells its own holder by them.
+TEMP_GLOBAL_HOLDER = "a global temp secret"
+TEMP_OWN_HOLDER = "a temp secret in this workspace"
+_GLOBAL_HOLDERS = {
+    "filesystem": "a secret in secrets.dirs",
+    "config": "a secret in secrets.entries",
+    "temp": TEMP_GLOBAL_HOLDER,
+}
+_OWN_HOLDERS = {
+    "workspace": "a secret this workspace maps in its workspace.yaml",
+    "temp": TEMP_OWN_HOLDER,
+}
 
 
 def kinds() -> list[type[SecretKind]]:
@@ -1132,21 +1304,31 @@ def kinds() -> list[type[SecretKind]]:
 
 
 def from_settings(
-    conf: SecretsSettings, config_file: str | None = None, configs=None
+    conf: SecretsSettings, config_file: str | None = None, configs=None, temp=None
 ) -> Catalogue:
     """The catalogue built from the registered kinds, always: inactive when
     none of them made anything. ``configs`` is the server's workspace configs,
-    which a workspace kind reads."""
+    which a workspace kind reads; ``temp`` is the temp secrets' store, which a
+    kind that `wants` it is given, and without which the temp kinds build
+    nothing."""
+    extra = {"temp": temp}
     sources: list[Any] = []
     overlays: list[Any] = []
     workspace_sources: list[Any] = []
     for kind in kinds():
+        for k in getattr(kind, "wants", ()):
+            if k not in extra:
+                raise TypeError(
+                    f"secret kind {kind.kind!r} wants {k!r}, which this server "
+                    "does not give"
+                )
+        given = {k: extra[k] for k in getattr(kind, "wants", ())}
         if kind.scope == "workspace":
             workspace_sources.extend(
-                kind.build(conf, config_file=config_file, configs=configs)
+                kind.build(conf, config_file=config_file, configs=configs, **given)
             )
             continue
-        made = kind.build(conf, config_file=config_file)
+        made = kind.build(conf, config_file=config_file, **given)
         (sources if kind.role == "source" else overlays).extend(made)
     if not (sources or overlays or workspace_sources):
         log.info(
@@ -1154,15 +1336,21 @@ def from_settings(
             "map one in a workspace's workspace.yaml)"
         )
     else:
-        log.info("secrets: %s director%s, %s from config%s", len(conf.dirs),
+        mapped = any(s.kind == "workspace" for s in workspace_sources)
+        held = "" if temp is None else f", temp in {temp.engine}" + (
+            ", encrypted" if temp.encrypted else ""
+        )
+        log.info("secrets: %s director%s, %s from config%s%s", len(conf.dirs),
                   "y" if len(conf.dirs) == 1 else "ies", len(conf.entries),
-                  ", mapped per workspace" if workspace_sources else "")
+                  ", mapped per workspace" if mapped else "", held)
     return Catalogue(sources, overlays=overlays, workspace_sources=workspace_sources)
 
 
 # ---------------------------------------------------------------------------
-# The surface: one read. No get-one, create, update or delete: an agent that
-# could write a secret could write one whose _allowed_urls it chose.
+# The surface: one read. No tool and no Token-door route gets one, creates,
+# updates or deletes a secret: an agent that could write a secret could write
+# one whose _allowed_urls it chose. The admin adds temp secrets (SEC-80), and no
+# agent ever chooses a leash.
 
 LIST_URI = "secret://secrets"
 
@@ -1198,10 +1386,24 @@ _WORKSPACE_UNPARSED = (
     "fix `secrets.entries.{name}.allowed_urls` in {location}, which names no "
     "usable site."
 )
+_TEMP_UNPARSED = "delete this temp secret and add it again with its sites."
 
 # A workspace secret's `refused` when a global secret has its name, and the
 # clause a save naming one is refused with. Global wins: never merged.
 CLASH = "a global secret is named `{name}`: rename this one in the workspace's config"
+# The same, for a workspace's temp secret, which is not in its config.
+CLASH_TEMP = (
+    "a global secret is named `{name}`: delete this temp secret and add it under "
+    "another name"
+)
+# A temp secret's `refused` when a mounted, configured or mapped secret holds its
+# name: listed, never used, and never dropped silently.
+SHADOWED = (
+    "a mounted or configured secret is named `{name}`: delete this temp secret and "
+    "add it under another name"
+)
+# A save's clause when it maps a name one of the workspace's temp secrets holds.
+TEMP_HELD = "a temp secret in this workspace is named `{name}`: delete it first"
 
 LIST_DESCRIPTION = (
     "The secrets you can bind to a field, by name.\n\n"
@@ -1225,6 +1427,7 @@ def register(
 ) -> None:
     """Serve the catalogue's endpoint. Its resource is
     `mcp.libraries.SecretLibrary`'s: secret:// is a library."""
+    from starlette.concurrency import run_in_threadpool
     from starlette.responses import JSONResponse
 
     from . import errors, faults
@@ -1247,7 +1450,7 @@ def register(
             caller = Caller.from_request(*values_of(request))
             if configs is not None and caller.named:
                 configs.check(caller.named)
-            return JSONResponse(listing(caller))
+            return JSONResponse(await run_in_threadpool(listing, caller))
         except Exception as exc:  # noqa: BLE001 - errors.py decides what it means
             return JSONResponse(
                 {"error": faults.message(exc)}, status_code=errors.status_for(exc)
@@ -1259,8 +1462,9 @@ def register(
 
 # Raised by the listing and by the bind, as different exception types.
 OFF = (
-    "secrets are not enabled for this workspace: the server has no secrets.dirs or "
-    "secrets.entries, and this workspace's workspace.yaml maps none"
+    "secrets are not enabled for this workspace: the server has no secrets.dirs, "
+    "secrets.entries or global temp secret, and this workspace maps none in its "
+    "workspace.yaml and has no temp secret"
 )
 
 # Only `write` types a value into a field. `execute_script` could read it back,
@@ -1376,6 +1580,11 @@ def bind(view, reference, url: str | tuple[str, ...], tool: str = "write") -> st
             f"the secret {name!r} cannot read {key!r}: {reason}" if reason
             else f"the secret {name!r} has no readable value for {key!r}"
         )
+    # Only a bind slides a temp secret's TTL. A view without the hook (a fake,
+    # an older one) marks nothing; `View.used` never raises.
+    used = getattr(view, "used", None)
+    if used is not None:
+        used(name, key)
 
     # The audit trail: what was used, where, by which action. Never `value`.
     log.info(

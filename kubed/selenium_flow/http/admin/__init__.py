@@ -8,7 +8,8 @@ whatever renders a URL and cannot send a header.
 One module per tab: ``page`` (the shell), ``workspaces`` (the list and its live
 stream), ``site_data`` (history and saved site data), ``files``, ``flows``, ``config``,
 ``capture`` (console, network and the live tail), ``live`` (the live view's
-socket onto a browser's VNC stream), and ``signed`` (the file links).
+socket onto a browser's VNC stream), ``secrets`` (the temp secrets' writes),
+and ``signed`` (the file links).
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from . import capture as capture_tab
 from . import config as config_tab
 from . import files, flows, page, signed, site_data
 from . import live as live_view
+from . import secrets as temp_secrets_tab
 from . import workspaces as workspace_list
 from .workspaces import library
 
@@ -49,6 +51,7 @@ def register(
     live=None,
     tunnels=None,
     monitor=None,
+    temp=None,
 ) -> workspace_list.Broadcast:
     """Mount the admin pages, their JSON API, and the signed file routes.
 
@@ -69,21 +72,27 @@ def register(
     async def admin_secrets(_request: Request) -> JSONResponse:
         """The catalogue: every secret this server knows, the global ones and
         each kept workspace's own, never a value."""
+        flag = {"temp": temp.flag()} if temp is not None else {}
         if not catalogue.active:
-            return JSONResponse({"enabled": False, "count": 0, "secrets": []})
+            return JSONResponse(
+                {"enabled": False, "count": 0, "secrets": [], **flag}
+            )
 
-        def listed() -> dict:
-            kept = workspaces.configs.kept_names() if workspaces is not None else []
-            return catalogue.listing_all(kept)
+        def listed() -> tuple[dict, bool]:
+            # Both read store tokens: here, in the threadpool, not on the loop.
+            holders = catalogue.holders()
+            enabled = not catalogue.shared_view().off or bool(holders)
+            return catalogue.listing_all(holders), enabled
 
         try:
-            found = await run_in_threadpool(listed)
+            found, enabled = await run_in_threadpool(listed)
         except Exception as exc:  # noqa: BLE001 - errors.py says what it means
             return answer.refused(exc, "secrets", log)
         return JSONResponse({
-            "enabled": True,
+            "enabled": enabled,
             "count": found["count"],
             "secrets": found["secrets"],
+            **flag,
         })
 
     @mcp.custom_route(
@@ -99,14 +108,15 @@ def register(
         try:
             workspace = library(key)
             view = await run_in_threadpool(catalogue.view, workspace)
-            listed = view.own() + view.shared()
+            listed = await run_in_threadpool(lambda: view.own() + view.shared())
         except Exception as exc:  # noqa: BLE001 - errors.py says what it means
             return answer.refused(exc, f"the secrets of {key}", log)
         return JSONResponse({
-            "enabled": catalogue.active,
+            "enabled": not view.off,
             "count": len(listed),
             "workspace": workspace,
             "secrets": listed,
+            **({"temp": temp.flag()} if temp is not None else {}),
         })
 
     @mcp.custom_route(
@@ -127,6 +137,10 @@ def register(
         mcp, actions, workspaces, flow_store, token, prefix, guarded, door,
         live_enabled=bool(live and live.enabled),
     )
+    if catalogue is not None and temp is not None:
+        temp_secrets_tab.mount(
+            mcp, catalogue, temp, prefix, guarded, broadcast.changes
+        )
     site_data.mount(mcp, workspaces, catalogue, prefix, guarded, broadcast.changes)
     files.mount(
         mcp, actions, workspaces, flow_store, token, prefix, link_ttl,

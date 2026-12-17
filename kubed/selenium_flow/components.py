@@ -26,8 +26,9 @@ if TYPE_CHECKING:
 
 
 class WorkspaceStoreComponent(Component):
-    """Binds kubed-mcp's Redis client into the workspace store, then moves the
-    records kept in the shape before WS-81, before the first call."""
+    """Binds kubed-mcp's Redis client into the workspace store and into the temp
+    secrets' store (the same client), then moves the records kept in the shape
+    before WS-81, before the first call."""
 
     name = "workspaces"
 
@@ -50,14 +51,28 @@ class WorkspaceStoreComponent(Component):
     async def start(self, section: BaseModel | None) -> None:
         server = self._bound()
         store = server.store
+        temp = server.temp_secrets
+        wants_redis = (isinstance(store, RedisStore) and not store.bound) or (
+            temp.engine == "redis" and not temp.bound
+        )
+        shared = None
+        if wants_redis and self._mcp is None:
+            raise RuntimeError(
+                "the workspace store component started before it was registered"
+            )
         # An injected store keeps its client: a test's fake must never be
         # swapped for a real Redis.
         if isinstance(store, RedisStore) and not store.bound:
-            if self._mcp is None:
-                raise RuntimeError(
-                    "the workspace store component started before it was registered"
-                )
-            store.bind((await self._mcp.resolve(Redis)).sync_client())
+            shared = await self._mcp.resolve(Redis)
+            store.bind(shared.sync_client())
+        if temp.engine == "redis" and not temp.bound:
+            # The temp secrets share the workspace store's client (design 1).
+            if isinstance(store, RedisStore) and store.bound:
+                temp.bind(store.client)
+            else:
+                if shared is None:
+                    shared = await self._mcp.resolve(Redis)
+                temp.bind(shared.sync_client())
         await asyncio.to_thread(server.workspaces.migrate_all)
 
 

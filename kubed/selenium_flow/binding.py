@@ -139,7 +139,7 @@ def bind_into(
     tool: str,
     say: Wording = AT_RUN,
     *,
-    workspace: str = "",
+    workspace: str,
 ) -> tuple[dict, dict[str, Id]]:
     """``kwargs`` with their secret typed into `text`, and which of them are guarded.
 

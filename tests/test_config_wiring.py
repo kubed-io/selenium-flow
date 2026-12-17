@@ -126,7 +126,7 @@ def test_the_config_capabilities_and_version_reach_every_open():
 def test_no_settings_is_every_default(monkeypatch):
     monkeypatch.setenv("DATA_DIR", "/nowhere")
     server = SeleniumMCP()
-    assert server.flows is None and server.secrets.active is False and server.auth_token is None
+    assert server.flows is None and server.secrets.active is True and server.auth_token is None
 
 
 def test_main_refuses_a_bad_config_with_the_reason(tmp_path, capsys, cli_logs):
@@ -142,7 +142,7 @@ def test_the_startup_log_says_secrets_off_when_none_are_configured(monkeypatch, 
     monkeypatch.setattr(SeleniumMCP, "run", lambda self, **kw: None)
     with caplog.at_level(logging.INFO, logger="kubed.selenium_flow.main"):
         assert main_module.cli([]) == 0
-    assert "secrets=off" in caplog.text
+    assert "secrets=0 dirs, 0 from config, temp in memory" in caplog.text
 
 
 def test_the_startup_log_counts_dirs_and_config_entries_separately(monkeypatch, caplog, tmp_path, cli_logs):
@@ -159,7 +159,7 @@ def test_the_startup_log_counts_dirs_and_config_entries_separately(monkeypatch, 
     with caplog.at_level(logging.INFO, logger="kubed.selenium_flow.main"):
         assert main_module.cli(["--config-file", str(cfg)]) == 0
     # A data dir builds the workspace kind, so the line ends with the suffix.
-    assert "secrets=1 dir, 3 from config, mapped per workspace" in caplog.text
+    assert "secrets=1 dir, 3 from config, mapped per workspace, temp in memory" in caplog.text
 
 
 CREDENTIALED = {

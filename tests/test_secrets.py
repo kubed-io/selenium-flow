@@ -189,7 +189,7 @@ def test_the_first_directory_wins_like_path(tmp_path):
     make_secret(second, "shared", token="from-second")
     make_secret(second, "only-in-second", token="t")
     catalogue = Catalogue([FilesystemSource(first), FilesystemSource(second)])
-    assert [s["name"] for s in catalogue.listing()["secrets"]] == [
+    assert [s["name"] for s in catalogue.shared_view().listing()["secrets"]] == [
         "only-in-second",
         "shared",
     ]
@@ -208,7 +208,7 @@ def test_a_directory_that_does_not_exist_is_not_an_error(tmp_path):
     """An operator naming a mount that is not there should get no secrets, not
     a server that will not start."""
     catalogue = Catalogue([FilesystemSource(tmp_path / "nope")])
-    assert catalogue.listing()["secrets"] == []
+    assert catalogue.shared_view().listing()["secrets"] == []
 
 
 # ---- the catalogue is cached, values are not ----------------------------------
@@ -221,10 +221,10 @@ def test_the_catalogue_is_cached_but_a_value_is_read_every_time(tmp_path):
     clock = iter([0.0, 1.0, 2.0, 3.0, 4.0, 5.0])
     catalogue = Catalogue([FilesystemSource(tmp_path)], ttl=100,
                           clock=lambda: next(clock))
-    assert catalogue.listing()["count"] == 1
+    assert catalogue.shared_view().listing()["count"] == 1
     make_secret(tmp_path, "added-later", token="t")
     # Still cached.
-    assert catalogue.listing()["count"] == 1
+    assert catalogue.shared_view().listing()["count"] == 1
     # But the value is not.
     make_secret(tmp_path, "app", token="rotated")
     assert catalogue.value("app", "token") == "rotated"
@@ -234,10 +234,10 @@ def test_the_cache_expires(tmp_path):
     make_secret(tmp_path, "app", token="t")
     now = [0.0]
     catalogue = Catalogue([FilesystemSource(tmp_path)], ttl=30, clock=lambda: now[0])
-    assert catalogue.listing()["count"] == 1
+    assert catalogue.shared_view().listing()["count"] == 1
     make_secret(tmp_path, "later", token="t")
     now[0] = 31.0
-    assert catalogue.listing()["count"] == 2
+    assert catalogue.shared_view().listing()["count"] == 2
 
 
 # ---- allowed URLs, matched by origin ------------------------------------------
@@ -394,7 +394,8 @@ def test_kinds_in_one_role_go_by_order_then_name():
 
     with secrets.SECRET_KINDS.add("zz-early", Early), secrets.SECRET_KINDS.add("aa-late", Late):
         assert [k.kind for k in secrets.kinds()] == [
-            "zz-early", "filesystem", "aa-late", "config", "workspace"]
+            "zz-early", "filesystem", "aa-late", "temp", "config", "workspace",
+            "temp-workspace"]
 
 
 # ---- the surface ---------------------------------------------------------------
@@ -495,7 +496,7 @@ async def test_with_no_directories_the_catalogue_says_so():
     from kubed.selenium_flow.server import SeleniumMCP
 
     server = untabbed(SeleniumMCP({"grid": {"url": "http://grid.invalid:4444"}}))
-    assert server.secrets.active is False
+    assert server.secrets.active is True
     with pytest.raises(MCPError, match=r"secrets\.dirs"):
         await server.mcp.server.read_resource(secrets.LIST_URI)
 
@@ -583,7 +584,7 @@ def test_an_unreadable_directory_does_not_take_down_the_catalogue(tmp_path):
     locked.chmod(0o000)
     try:
         catalogue = Catalogue([FilesystemSource(tmp_path)])
-        names = [s["name"] for s in catalogue.listing()["secrets"]]
+        names = [s["name"] for s in catalogue.shared_view().listing()["secrets"]]
         assert "readable" in names
     finally:
         locked.chmod(0o755)
@@ -674,7 +675,7 @@ def test_an_unleashed_secret_is_refused_by_bind_before_the_page_is_read(tmp_path
     read = []
     with pytest.raises(secrets.Refused, match="cannot be used: no allowed sites"):
         binding.bind_into({"secret": {"name": "open", "key": "password"}}, catalogue,
-                          lambda: read.append(1) or ("https://a",), "write", binding.DIRECT)
+                          lambda: read.append(1) or ("https://a",), "write", binding.DIRECT, workspace="a")
     assert read == []
 
 
@@ -703,8 +704,8 @@ def test_an_empty_leash_is_told_how_to_fill_it(tmp_path):
 def test_a_refused_secret_is_logged_once(tmp_path, caplog):
     catalogue = make(tmp_path, {"open": {"password": "x"}}, ttl=0)
     with caplog.at_level("WARNING"):
-        catalogue.listing()
-        catalogue.listing()
+        catalogue.shared_view().listing()
+        catalogue.shared_view().listing()
     assert len([r for r in caplog.records if "open cannot be used" in r.getMessage()]) == 1
 
 
@@ -1583,7 +1584,7 @@ def test_a_flow_step_is_held_to_the_page_and_the_frame(tmp_path, top, frame, nam
     }}
     report = run(
         actions, {"name": "login", "steps": [step]}, "b",
-        catalogue=Catalogue([FilesystemSource(tmp_path)]),
+        catalogue=Catalogue([FilesystemSource(tmp_path)]), library="a",
     )
     assert report["status"] == "failed"
     assert f"may not be used on {named}" in report["steps"][0]["error"]
@@ -1654,7 +1655,7 @@ def test_a_flow_step_never_types_a_secret_into_a_frame_element(targeting):
     step = {"tool": "write", "args": {
         "selector": {"css": "iframe#xo"}, "secret": {"name": "nextcloud", "key": "password"},
     }}
-    report = run(actions, {"name": "login", "steps": [step]}, "b", catalogue=catalogue)
+    report = run(actions, {"name": "login", "steps": [step]}, "b", catalogue=catalogue, library="a")
     assert report["status"] == "failed"
     assert report["steps"][0]["error"] == FRAME_REFUSAL
     assert typed_into(driver) == []
@@ -1890,7 +1891,7 @@ def test_a_directory_secret_with_a_config_file_key_lists_and_rotates(tmp_path):
     conf = ConfigEntries(
         {"a": SecretEntry(keys={"password": FromFile(file=str(keyfile))})}, None)
     catalogue = Catalogue([FilesystemSource(root)], clock=lambda: clock[0], config=conf)
-    assert catalogue.listing()["count"] == 1
+    assert catalogue.shared_view().listing()["count"] == 1
     assert catalogue.allows("a", "https://a.test/x")
     assert catalogue.forms_for("https://a.test").ids == {
         ("a", "username"), ("a", "password")}

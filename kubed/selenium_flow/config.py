@@ -145,6 +145,24 @@ class SecretEntry(Section):
         return key_names(keys)
 
 
+class TempKeyFile(Section):
+    file: str
+
+
+class TempKeyEnv(Section):
+    env: str
+
+
+class TempSettings(Section):
+    """Temp secrets' settings: the key that seals their values, if any.
+
+    A file or an env var naming the key, never the key: `{value}` matches
+    neither and is refused. `temp_secrets.read_key` reads it at boot.
+    """
+
+    key: TempKeyFile | TempKeyEnv | None = None
+
+
 @config("auth")
 class AuthSettings(Section):
     token: SecretStr | None = Field(
@@ -452,6 +470,11 @@ class SecretsSettings(Section):
     # no flag.
     entries: dict[str, SecretEntry] = Field(
         default_factory=dict, doc="Secrets defined in the config file."
+    )
+    # Structure too, for the same reason.
+    temp: TempSettings = Field(
+        default_factory=TempSettings,
+        doc="Temp secrets: the key that seals their values in the store, if any.",
     )
 
     @field_validator("entries")

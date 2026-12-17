@@ -60,9 +60,9 @@ dependencies = [
   # asyncio client with pings. It already arrives with fastmcp,
   # whose floor this is; declared because the module imports it.
   "websockets>=15",
-  # Imported directly by live/rfb.py for VNC's DES. It arrives with FastMCP's
-  # JWT verifier; declared because the module imports it. 43 is where
-  # hazmat.decrepit arrived.
+  # Imported directly by live/rfb.py for VNC's DES and by temp_secrets.py for
+  # AES-256-GCM. It arrives with FastMCP's JWT verifier; declared because the
+  # modules import it. 43 is where hazmat.decrepit arrived.
   "cryptography>=43",
 ]
 
@@ -125,6 +125,8 @@ selenium-flow = "kubed.selenium_flow.main:cli"
 filesystem = "kubed.selenium_flow.secrets:FilesystemSource"
 config = "kubed.selenium_flow.secrets:ConfigEntries"
 workspace = "kubed.selenium_flow.secrets:WorkspaceMappings"
+temp = "kubed.selenium_flow.temp_secrets:TempSecrets"
+temp-workspace = "kubed.selenium_flow.temp_secrets:WorkspaceTempSecrets"
 
 [tool.setuptools_scm]
 

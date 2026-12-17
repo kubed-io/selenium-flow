@@ -70,14 +70,14 @@ def test_an_unresolved_key_is_listed_with_its_reason_and_refused_with_it():
 def test_an_inline_value_is_marked_and_never_listed():
     cat = _catalogue(None, {"demo": {"allowed_urls": ["https://d.example"], "keys": {"password": {"value": "s3cret"}}}})
     assert cat.entry("demo")["inline_keys"] == ["password"]
-    assert "s3cret" not in str(cat.listing())
+    assert "s3cret" not in str(cat.shared_view().listing())
     assert cat.value("demo", "password") == "s3cret"
 
 
 def test_an_env_key_is_read_at_bind_time_not_at_listing():
     environ = {"U": "one"}
     cat = _catalogue(None, {"d": {"allowed_urls": ["https://x.example"], "keys": {"u": {"env": "U"}}}}, environ)
-    cat.listing()
+    cat.shared_view().listing()
     environ["U"] = "two"
     assert secrets.bind(cat, {"name": "d", "key": "u"}, "https://x.example", tool="write") == "two"
 
