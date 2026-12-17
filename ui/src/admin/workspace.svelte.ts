@@ -89,6 +89,9 @@ export class WorkspaceModel {
   #shownEntry: string | null = null
   // undefined until a row is seen.
   #shownConfig: string | undefined = undefined
+  /* Why opening this dormant workspace was refused; null until it is. */
+  wakeError = $state<string | null>(null)
+  #woken = false
   #disposed = false
   readonly key: string
   #api: Api
@@ -110,6 +113,20 @@ export class WorkspaceModel {
     this.siteDataError = null
     void this.loadSiteData()
     void this.loadSession()
+  }
+
+  /* Opens a dormant workspace, at most once for this model. The answer is its row. */
+  async wake(): Promise<void> {
+    if (this.#disposed || this.#woken) return
+    this.#woken = true
+    try {
+      const row = await this.#api<WorkspaceRow>(workspacePath(this.key, '/open'), 'POST')
+      if (this.#disposed) return
+      this.#showRow(row)
+    } catch (e) {
+      if (this.#disposed) return
+      this.wakeError = e instanceof Error ? e.message : String(e)
+    }
   }
 
   loadSession(): Promise<void> {

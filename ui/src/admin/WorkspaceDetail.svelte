@@ -157,6 +157,11 @@
     }
   })
 
+  // A dormant workspace is opened once, when its row says so.
+  $effect(() => {
+    if (m.headed && m.row.state === 'dormant') untrack(() => void m.wake())
+  })
+
   // The hash edited by hand while here.
   $effect(() => {
     const f = flow
@@ -448,6 +453,7 @@
       {/if}
     {/if}
   </div>
+  {#if m.wakeError}<div id="openFailed" class="small error">{m.wakeError}</div>{/if}
   {#if m.config?.error}
     <div id="configInvalid" class="card row">
       <span class="grow small">This workspace's config is invalid: {m.config.error}. Calls naming it are refused until it is fixed.</span>
