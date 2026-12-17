@@ -39,10 +39,21 @@ export interface SessionInfo {
   site_data_rev?: string | null
 }
 
+/** One thing that keeps a workspace listed; `until` in epoch seconds, null when it does not lapse. */
+export interface Keep {
+  kind: 'config' | 'flows' | 'files' | 'temp_secrets' | (string & {})
+  count: number
+  until: number | null
+}
+
 export interface WorkspaceRow {
   key: string
-  /** A workspace with a config: it never expires. */
+  /** A workspace that has a config: it never expires. */
   kept?: boolean
+  /** `dormant`: listed only because something keeps it; no session is open in it. */
+  state?: 'active' | 'dormant'
+  /** What keeps it, in the server's order. */
+  kept_by?: Keep[]
   name?: string | null
   owner?: string | null
   browser?: string | null
