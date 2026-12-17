@@ -556,10 +556,9 @@ class WorkspaceMappings(SecretKind):
 
     Each is built as `ConfigEntries` builds a secret no directory has, its
     origin naming the workspace's file, and each key is read at the moment it
-    is used. It may read any file or variable the server's process can: an
-    admin who can write a workspace's config can point a secret at anything
-    the server can open. A refused file, or a name that cannot be a folder,
-    maps nothing.
+    is used. It may read any file or variable the server's process can, except
+    the server's own credentials, which `Configs` refuses. A refused file, or
+    a name that cannot be a folder, maps nothing.
     """
 
     kind = "workspace"

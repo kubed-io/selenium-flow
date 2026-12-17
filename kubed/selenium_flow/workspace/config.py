@@ -24,7 +24,14 @@ import yaml
 from cachetools import LRUCache
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from ..config import FromEnv, FromFile, bare_origins, key_names
+from ..config import (
+    FromEnv,
+    FromFile,
+    TempKeyEnv,
+    TempKeyFile,
+    bare_origins,
+    key_names,
+)
 from ..faults import Conflict
 from ..flows.library import load_typed, yaml_complaint
 from ..flows.store import WorkspaceLayout, open_regular
@@ -33,7 +40,14 @@ from ..names import CONFIG_FILE, GLOBAL_WORKSPACE, InvalidName, valid_name
 
 log = logging.getLogger(__name__)
 
-__all__ = ["CONFIG_FILE", "Configs", "Loaded", "WorkspaceConfig"]
+__all__ = [
+    "CONFIG_FILE",
+    "Configs",
+    "Denied",
+    "Loaded",
+    "WorkspaceConfig",
+    "server_credentials",
+]
 
 OFF = "this server keeps no workspace folders: data.dir is unset"
 REFUSED = (
@@ -43,6 +57,8 @@ REFUSED = (
 CAP = 2**20
 # Workspaces whose parsed config is kept.
 CACHED = 1024
+# Where a pod holds its service-account token: a directory, all of it denied.
+SERVICE_ACCOUNT = Path("/var/run/secrets/kubernetes.io/serviceaccount")
 
 
 class _Strict(BaseModel):
@@ -227,6 +243,60 @@ def _secret_rows(config: WorkspaceConfig | None) -> dict | None:
     return entries
 
 
+class Denied(NamedTuple):
+    """The server's own credentials a workspace's mapping may not name, each
+    with what it is: env names, and resolved paths (a directory denies all
+    inside it)."""
+
+    envs: tuple[tuple[str, str], ...] = ()
+    paths: tuple[tuple[Path, str], ...] = ()
+
+    def refusal(self, config: WorkspaceConfig | None) -> str | None:
+        """The sentence refusing a config that maps one of them, or None.
+        It names keys, never a value or a path."""
+        section = None if config is None else config.secrets
+        if section is None or not section.entries:
+            return None
+        envs = dict(self.envs)
+        said = []
+        for name, entry in sorted(section.entries.items()):
+            for key, ref in sorted(entry.keys.items()):
+                which = None
+                if isinstance(ref, FromEnv):
+                    which = envs.get(ref.env)
+                else:
+                    try:
+                        where = Path(ref.file).resolve()
+                    except (OSError, ValueError, RuntimeError):
+                        # unresolvable: the server cannot open it either
+                        continue
+                    which = next(
+                        (w for p, w in self.paths if where.is_relative_to(p)), None
+                    )
+                if which is not None:
+                    said.append(
+                        f"`secrets.entries.{name}.keys.{key}`: it names one of "
+                        f"the server's own credentials ({which}), "
+                        "so a workspace cannot map it"
+                    )
+        return "; ".join(said) or None
+
+
+DENIES_NOTHING = Denied()
+
+
+def server_credentials(settings) -> Denied:
+    """What a workspace may not map, from the server's loaded settings."""
+    envs = [("AUTH_TOKEN", "the server token")]
+    paths = [(SERVICE_ACCOUNT.resolve(), "the service-account token")]
+    key = settings.secrets.temp.key
+    if isinstance(key, TempKeyEnv):
+        envs.append((key.env, "the temp-secret key"))
+    elif isinstance(key, TempKeyFile):
+        paths.append((Path(key.file).resolve(), "the temp-secret key"))
+    return Denied(tuple(envs), tuple(paths))
+
+
 class Configs:
     """Every workspace's config, read just in time from its folder.
 
@@ -234,11 +304,20 @@ class Configs:
     built, or None with no ``data.dir``: then there is no config anywhere.
     ``admin`` is where the admin UI is reached, for the link to a workspace's
     Config tab, or "" when the server does not know its public URL.
+    ``denied`` is what no mapping may name: a file that names it is refused on
+    save and on load. Set at construction so no read is cached unchecked.
     """
 
-    def __init__(self, layout: WorkspaceLayout | None, admin: str = ""):
+    def __init__(
+        self,
+        layout: WorkspaceLayout | None,
+        admin: str = "",
+        *,
+        denied: Denied = DENIES_NOTHING,
+    ):
         self._layout = layout
         self._admin = admin
+        self._denied = denied
         self._cache: LRUCache = LRUCache(maxsize=CACHED)
         self._lock = threading.Lock()
         # Asked of a config after it validates and before it is written; it
@@ -293,9 +372,13 @@ class Configs:
         except ValueError as exc:
             return Loaded(None, str(exc), revision)
         try:
-            return Loaded(parse(text), None, revision)
+            config = parse(text)
         except ValueError as exc:
             return Loaded(None, str(exc), revision)
+        said = self._denied.refusal(config)
+        if said is not None:
+            return Loaded(None, said, revision)
+        return Loaded(config, None, revision)
 
     @staticmethod
     def _text(path: Path) -> str:
@@ -404,7 +487,11 @@ class Configs:
     def save(self, name: str, text: str) -> None:
         """Validate ``text`` and write it whole, renamed over the old file."""
         path = self._path(name)
-        self.guard(name, self.validate(text))
+        config = self.validate(text)
+        said = self._denied.refusal(config)
+        if said is not None:
+            raise ValueError(said)
+        self.guard(name, config)
         self._layout.write_config(name, text)
         log.info("workspace %s: its config was saved (%s)", name, path.name)
 
