@@ -43,7 +43,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Literal, NamedTuple
@@ -76,7 +76,7 @@ from . import locks, sessions
 from . import settings as settings_module
 from .calls import Calls, Timing, told
 from .config import Configs
-from .keepers import Keepers
+from .keepers import Keep, Keepers
 from .origins import OriginChanged, Origins
 from .scrub import Scrubber
 from .store import (
@@ -509,6 +509,13 @@ def _exact(name: str) -> str:
             "spaces"
         )
     return name
+
+
+def dormant(keeps: Sequence[Keep], used: float, now: float, ttl: float) -> bool:
+    """Whether a workspace is dormant (WS-96): something keeps it, and it was
+    last used longer than the store's ``ttl`` ago. One nothing keeps is
+    active while it lasts."""
+    return bool(keeps) and now - used > ttl
 
 
 class Workspaces:
@@ -1034,13 +1041,26 @@ class Workspaces:
         return stored, None if note is _OLD else note
 
     def wake(self, name: str) -> Workspace:
-        """Make ``name`` active now (WS-97): stamp its last use, making its
-        record when absent and a keeper keeps it. Raises `faults.NotFound` for a
-        workspace with no record and no keeper, and `InvalidName` for a name
-        `valid_name` would change."""
+        """Make ``name`` active now (WS-97). An active workspace is answered as
+        it is, with nothing written: looking is not a use (WS-95). A dormant
+        one has its last use stamped, its record made when absent and a keeper
+        keeps it. Raises `faults.NotFound` for a workspace with no record and
+        no keeper, and `InvalidName` for a name `valid_name` would change."""
         _exact(name)
         keeps = self.keepers.keeps(name)
         now = self.clock()
+        # Read before the write, as the list reads it: the head's record
+        # stands in for a last use an old pod never stamped.
+        record = self.store.get(name)
+        if record is not None:
+            head = (
+                self.store.get(sessions.key_of(name, record.head))
+                if record.head
+                else None
+            )
+            ttl = getattr(self.store, "ttl", DEFAULT_TTL_SECONDS)
+            if not dormant(keeps, record.used(head), now, ttl):
+                return record
 
         def stamp(r: Workspace | None):
             return replace(r or Workspace(), used_at=now), None
@@ -1329,9 +1349,10 @@ class Workspaces:
 
     def pinged(self, name: str, session_id: str) -> None:
         """Record a keep-alive ping the Grid answered, on the record that still
-        holds that session. Never a call: ``called_at`` stays. A ping is use
-        (WS-88), so it slides the workspace's record too, and its head's with
-        it (`_visit`)."""
+        holds that session. Never a call: ``called_at`` stays. A ping keeps the
+        workspace alive (WS-88), so it slides the workspace's record too, and
+        its head's with it (`_visit`); it is no use, so the workspace's last
+        use stays (WS-95)."""
 
         def mark(r: Session) -> tuple[Session | None, bool]:
             if r.session_id != session_id:
@@ -1339,7 +1360,7 @@ class Workspaces:
             return replace(r, pinged_at=time.time()), True
 
         if self.store.change(name, mark)[1]:
-            self._visit(name)
+            self._visit(name, use=False)
 
     def _recorded(self, key: str, settings: dict) -> dict:
         """The arguments a recorded open adds: the video's name, and a note
@@ -2784,6 +2805,7 @@ class Workspaces:
         *urls: str | None,
         since: str | None = None,
         tell: bool = False,
+        use: bool = True,
     ) -> tuple[str | None, dict | None]:
         """The session ``key`` landing on ``urls``, written to its
         workspace's history tagged with its name (WS-54), through that record's
@@ -2792,13 +2814,16 @@ class Workspaces:
         of a move off the head, taken off the record in that same write, so
         only one of two racing calls gets it (`Workspace.told`, WS-86).
         Written with no page too, which slides the workspace's expiry and its
-        head's (WS-87); nothing is written when the workspace has no record."""
+        head's (WS-87); nothing is written when the workspace has no record.
+        Stamps the workspace's last use unless ``use`` is False (WS-95)."""
         workspace, name = sessions.split(key)
         ttl, sub_ttl = self.store.ttl, self.store.sub_ttl
 
         def at(r: Workspace) -> tuple[Workspace, tuple[str | None, dict | None]]:
             page = _hinted(r.page(name) if since is None else since, urls)
-            fresh = r.visited(*urls, ttl=ttl, session=name, sub_ttl=sub_ttl)
+            fresh = r.visited(
+                *urls, ttl=ttl, session=name, sub_ttl=sub_ttl, use=use
+            )
             moved = None
             if tell:
                 fresh, moved = fresh.told(name)
@@ -3003,7 +3028,9 @@ class Workspaces:
         End button, and ``open_session`` replacing one. The browser is quit on
         the Grid and the record detached, keeping the browser choice and the
         last page for whatever opens next. A workspace is never removed; it
-        expires on ``WORKSPACE_TTL``, slid forward on every use.
+        expires on ``WORKSPACE_TTL``, slid forward on every use. The caller's
+        End and ``open_session``'s replace are uses; the admin's End is none,
+        and writes nothing to the workspace's record (WS-95).
 
         It never waits its turn (`workspace.locks`): a call driving the browser
         is told it is ending (a long `assert` raises its cancellation at its
@@ -3062,13 +3089,15 @@ class Workspaces:
             self._ended(name, target, "ended")
         else:
             self._let_go(target)
-        try:
-            # Ending is use, as a call is: it slides the workspace's record too.
-            self._visit(name)
-        except Exception as exc:  # noqa: BLE001 - the browser has ended either way
-            log.warning(
-                "the workspace of %s did not slide: %s",
-                sessions.logged(name), type(exc).__name__,
-            )
+        if not admin:
+            try:
+                # The caller's own End is use, as a call is: it slides the
+                # workspace's record too. The admin's is not (WS-95).
+                self._visit(name)
+            except Exception as exc:  # noqa: BLE001 - the browser has ended either way
+                log.warning(
+                    "the workspace of %s did not slide: %s",
+                    sessions.logged(name), type(exc).__name__,
+                )
         log.info("ended the browser for workspace %s", sessions.logged(name))
         return target

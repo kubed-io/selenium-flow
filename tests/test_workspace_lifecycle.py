@@ -3,18 +3,22 @@ open, and a workspace nothing keeps leaving no trace (WS-95 to WS-98)."""
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 from starlette.testclient import TestClient
 
+from kubed.selenium_flow.http.admin import workspaces as admin
 from kubed.selenium_flow.workspace.store import Session, Workspace
 from kubed.selenium_flow.workspace.workspaces import Caller
 
 from .conftest import TOKEN
-from .fakes import seated
+from .fakes import Clock, seated
+from .test_admin_events import _close, _listen, _request, _until
 
 T0 = 1_790_800_000.0
 TTL = 86400  # the store's default `workspace.ttl`
@@ -51,6 +55,11 @@ def aged(path: Path, at: float) -> None:
         for entry in (*dirs, *files):
             os.utime(Path(folder) / entry, (at, at), follow_symlinks=False)
     os.utime(path, (at, at))
+
+
+def used(store, name: str, at: float) -> None:
+    """Stamp ``name``'s last use at ``at``, as a call would have."""
+    store.set(name, replace(store.get(name), used_at=at))
 
 
 def stale(root: Path, name: str = "stale") -> Path:
@@ -107,6 +116,31 @@ def test_opening_a_dormant_workspace_makes_it_active(data_server, client):
     assert data_server.store._data["kept"][0] == float("inf")
 
 
+def test_opening_an_active_workspace_writes_nothing_and_a_dormant_one_is_stamped(
+    data_server, client, tmp_path
+):
+    """WS-97: `/open` stamps only a dormant workspace, and buries only its own
+    name, never another's stale folder."""
+    store, now = data_server.store, T0 + TTL + 120
+    folder = stale(tmp_path)
+    for name in ("kept", "asleep"):
+        data_server.flows.save(name, "login", FLOW)
+    for name, at in (("plain", T0 + TTL), ("kept", T0 + TTL + 60), ("asleep", T0)):
+        seated(store, name)
+        used(store, name, at)
+    data_server.workspaces.clock = lambda: now
+    for name, at in (("plain", T0 + TTL), ("kept", T0 + TTL + 60)):
+        answer = client.post(f"/admin/workspaces/{name}/open")
+        assert answer.status_code == 200
+        row = answer.json()
+        assert (row["key"], row["state"], row["last_used"]) == (name, "active", int(at))
+        assert store.get(name).used_at == at
+    woke = client.post("/admin/workspaces/asleep/open").json()
+    assert (woke["state"], woke["last_used"]) == ("active", int(now))
+    assert store.get("asleep").used_at == now
+    assert folder.exists()
+
+
 def test_opening_refuses_global_an_unknown_name_and_no_credentials(data_server, client):
     refused = client.post("/admin/workspaces/global/open")
     assert refused.status_code == 400
@@ -124,16 +158,92 @@ def test_opening_refuses_global_an_unknown_name_and_no_credentials(data_server, 
         "/admin/workspaces/kept/open").status_code == 401
 
 
-def test_the_list_buries_a_stale_folder_nothing_keeps(
-    data_server, client, tmp_path, caplog
+async def test_the_list_buries_a_stale_folder_nothing_keeps(
+    data_server, tmp_path, caplog, monkeypatch
 ):
-    stale(tmp_path)
+    """WS-57, WS-98: the broadcast's rebuild and the files tab's header leave
+    the folder; the list GET buries it, even while the broadcast is fresh."""
+    monkeypatch.setattr(admin, "POLL_SECONDS", 60.0)
+    monkeypatch.setattr(admin, "FRESH_SECONDS", 60.0)
+    monkeypatch.setattr(
+        data_server.actions.grid, "status", lambda: {"value": {"nodes": []}}
+    )
+    folder = stale(tmp_path)
+    seated(data_server.store, "plain")
     data_server.workspaces.clock = lambda: T0 + TTL + 1
     caplog.set_level(logging.INFO)
-    assert "stale" not in keys(client.get("/admin/workspaces").json())
-    assert not (tmp_path / "workspaces" / "stale").exists()
+    app = data_server.mcp.server.http_app()
+    stop, sink = asyncio.Event(), []
+    task = asyncio.create_task(_listen(app, sink, stop))
+    try:
+        await _until(lambda: len(sink) == 1, "the first broadcast")
+        assert folder.exists()
+        await _request(app, "GET", "/admin/workspaces/plain/files")
+        assert folder.exists()
+        assert "stale" not in keys(await _request(app, "GET", "/admin/workspaces"))
+    finally:
+        await _close(stop, [task])
+    assert not folder.exists()
     assert not list((tmp_path / "workspaces").glob(".gone-*"))
     assert "workspace stale: gone, its folder was deleted" in caplog.text
+
+
+def test_a_store_outage_buries_nothing_and_the_list_still_answers(
+    data_server, client, tmp_path, monkeypatch
+):
+    """The list GET buries nothing while the store cannot say what it holds,
+    and answers the empty, partial list it did before the sweep moved there."""
+    folder = stale(tmp_path)
+
+    def down(*_args):
+        raise ConnectionError("redis is down")
+
+    monkeypatch.setattr(data_server.store, "records", down)
+    monkeypatch.setattr(data_server.store, "get_many", down)
+    data_server.workspaces.clock = lambda: T0 + TTL + 1
+    answer = client.get("/admin/workspaces")
+    assert answer.status_code == 200 and answer.json()["workspaces"] == []
+    assert folder.exists()
+
+
+def test_no_admin_view_clear_save_or_end_is_a_use(data_server, client):
+    """Only a call is a use (WS-95): an admin's look, clear, save, End or End
+    all moves no row on the list, and an End slides no workspace's expiry."""
+    store = data_server.store
+    store._clock = clock = Clock(T0 + 120)
+    data_server.workspaces.clock = clock
+    ended = []
+    data_server.actions.end_browser = ended.append
+    data_server.flows.save("kept", "login", FLOW)
+    seated(store, "kept", session_id="g1", history=visits("https://a.example.com/", T0))
+    seated(store, "plain", session_id="g2",
+        history=visits("https://a.example.com/", T0 + 60))
+    seated(store, "plain", "tester", session_id="g3")
+    used(store, "kept", T0)
+    used(store, "plain", T0 + 60)
+    steps = [
+        ("GET", "/admin/workspaces", None),
+        ("GET", "/admin/workspaces/kept/files", None),
+        ("DELETE", "/admin/workspaces/plain/history", None),
+        ("DELETE", "/admin/workspaces/plain/site-data?session=default", None),
+        ("PUT", "/admin/workspaces/kept/config", {"text": "flows: {}\n"}),
+        ("DELETE", "/admin/workspaces/plain/session?session=default", None),
+        ("POST", "/admin/workspaces/plain/end-all", None),
+    ]
+    for method, path, body in steps:
+        clock.now += 60
+        expiry = store._data["plain"][0]
+        assert client.request(method, path, json=body).status_code == 200, path
+        rows = client.get("/admin/workspaces").json()["workspaces"]
+        assert [(r["key"], r["last_used"]) for r in rows] == [
+            ("plain", int(T0 + 60)), ("kept", int(T0)),
+        ], path
+        assert (store.get("kept").used_at, store.get("plain").used_at) == (
+            T0, T0 + 60,
+        ), path
+        if path.endswith(("session=default", "end-all")):
+            assert store._data["plain"][0] == expiry, path
+    assert ended == ["g2", "g3"]
 
 
 def test_a_folder_touched_within_the_ttl_is_never_buried(data_server, tmp_path):

@@ -9,6 +9,7 @@ tool call opened a browser nobody closed.
 import json
 import re
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -18,6 +19,7 @@ from kubed.selenium_flow.core import pointer
 from kubed.selenium_flow.mcp import clients as clients_module
 from kubed.selenium_flow.names import GLOBAL_WORKSPACE
 from kubed.selenium_flow.principal import Principal
+from kubed.selenium_flow.workspace import store as store_module
 from kubed.selenium_flow.workspace.store import (
     DEFAULT_PREFIX,
     MemoryStore,
@@ -47,7 +49,7 @@ from .conftest import (
     http,
     manager,
 )
-from .fakes import FakeRedis, configured, record_of, seated, shared_of, visits
+from .fakes import Clock, FakeRedis, configured, record_of, seated, shared_of, visits
 
 pytestmark = pytest.mark.unit
 
@@ -438,21 +440,27 @@ def test_ending_a_browser_means_open_session_again(workspaces):
     assert workspaces.actions.opened == opened_before, "resolve must never open one"
 
 
-def test_ending_a_browser_never_removes_the_workspace():
+def test_ending_a_browser_never_removes_the_workspace(monkeypatch):
     """Nothing removes one. A workspace expires on its TTL, and a named one comes
     straight back on the next call because the name is in the caller's URL.
 
     The record it leaves behind is also exactly what the next open_session
     inherits — the browser choice and the last page — so this is the same
-    assertion as "ending keeps the context", made once."""
+    assertion as "ending keeps the context", made once. The caller's own End
+    is a use (WS-95); the admin's is not, which `test_workspace_lifecycle`
+    proves."""
+    clock = Clock(100.0)
+    monkeypatch.setattr(store_module, "time", SimpleNamespace(time=clock))
     workspaces = manager()
     seated(workspaces.store, NAMED)
     workspaces.remember(NAMED_KEY, "mine", "https://x/", {"browser": "firefox"})
+    clock.now = 200.0
     workspaces.end_browser(Caller(NAMED))
     record = record_of(workspaces.store, NAMED)
     assert record is not None
     assert not record.attached
     assert shared_of(workspaces.store, NAMED).page("default") == "https://x/"
+    assert shared_of(workspaces.store, NAMED).used_at == 200.0
     assert record.settings == {"browser": "firefox"}
 
 
