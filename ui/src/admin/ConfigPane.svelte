@@ -74,7 +74,6 @@
   .value { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; overflow-wrap: anywhere; }
   .filter-row { display: flex; flex-wrap: wrap; gap: 4px; }
   .tag { padding: 1px 8px; border-radius: 6px; background: var(--line); font-size: 12px; }
-  .pill.src.workspace { color: var(--ok); border-color: currentColor; }
   .info { position: relative; display: inline-grid; place-items: center; width: 14px; height: 14px; border: 1px solid var(--muted); border-radius: 50%; color: var(--muted); font-size: 10px; font-weight: 600; cursor: help; }
   .info:hover::after, .info:focus::after {
     content: attr(data-tip); position: absolute; left: 20px; top: -4px; z-index: 5; white-space: nowrap;

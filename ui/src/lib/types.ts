@@ -143,8 +143,12 @@ export interface Secret {
   refused?: string
   allowed_urls?: string[]
   allowed_urls_rejected?: string | string[]
-  origins?: { source: 'filesystem' | 'config' | 'workspace'; location: string }[]
-  key_sources?: Record<string, { from: 'filesystem' | 'file' | 'env' | 'value'; name?: string; path?: string; masked?: boolean }>
+  temp?: boolean
+  ttl?: number
+  expires_at?: number
+  encrypted?: boolean
+  origins?: { source: 'filesystem' | 'config' | 'workspace' | 'temp'; location: string }[]
+  key_sources?: Record<string, { from: 'filesystem' | 'file' | 'env' | 'value' | 'temp'; name?: string; path?: string; masked?: boolean }>
   keys_unresolved?: { key: string; reason: string }[]
   inline_keys?: string[]
 }
@@ -155,9 +159,13 @@ export interface SecretsData {
   secrets: Secret[]
 }
 
+export interface TempFlag { engine: string; encrypted: boolean; warn_plaintext: boolean }
+
 export interface SecretsPayload {
   enabled: boolean
   count?: number
+  workspace?: string
+  temp?: TempFlag
   secrets: Secret[]
 }
 
