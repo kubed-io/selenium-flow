@@ -557,8 +557,10 @@ class WorkspaceMappings(SecretKind):
     Each is built as `ConfigEntries` builds a secret no directory has, its
     origin naming the workspace's file, and each key is read at the moment it
     is used. It may read any file or variable the server's process can, except
-    the server's own credentials, which `Configs` refuses. A refused file, or
-    a name that cannot be a folder, maps nothing.
+    the three that `Configs` refuses (SEC-84): the env `AUTH_TOKEN`, anything
+    under the service-account token directory, and the file or env that
+    `secrets.temp.key` names. A refused file, or a name that cannot be a
+    folder, maps nothing.
     """
 
     kind = "workspace"
