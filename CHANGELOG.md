@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- The server needs kubed-mcp 0.14 and supports Python 3.15, which the image now runs (#300).
 - **Temp secrets in the admin UI:** add, move and delete them on the Secrets tab and on a workspace's new Secrets tab; the workspace list says what keeps each workspace and dims dormant ones (#293).
 - **Temp secrets:** an admin can type a secret into the admin API, for every workspace or one, and it expires after a stretch without use (#294).
 - `secrets.temp.key` (`{file: …}` or `{env: …}`) seals temp secrets' values with AES-256-GCM; [Secrets](https://github.com/kubed-io/selenium-flow/wiki/Secrets#sealing-them) says how to make one (#294).
