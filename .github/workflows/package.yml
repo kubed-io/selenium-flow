@@ -165,6 +165,7 @@ jobs:
         /tmp/verify/bin/pip install --quiet "$(echo dist/*.whl)"
         /tmp/verify/bin/python -c "import kubed.selenium_flow as m; print('imported', m.__file__)"
         /tmp/verify/bin/selenium-flow --help
+        /tmp/verify/bin/kubed-selenium-flow --help
 
     - name: Upload Package
       uses: actions/upload-artifact@v7
