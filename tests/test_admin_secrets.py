@@ -57,7 +57,10 @@ def test_with_no_catalogue_it_says_off(tmp_path):
         {"grid": {"url": "http://grid.invalid:4444"}, "auth": {"token": TOKEN}}
     )
     body = TestClient(srv.mcp.server.http_app()).get("/admin/secrets", headers=AUTH).json()
-    assert body == {"enabled": False, "count": 0, "secrets": []}
+    assert body == {
+        "enabled": False, "count": 0, "secrets": [],
+        "temp": {"engine": "memory", "encrypted": False, "warn_plaintext": False},
+    }
 
 
 def test_a_broken_store_answers_through_errors_not_a_bare_500(

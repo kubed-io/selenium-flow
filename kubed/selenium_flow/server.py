@@ -677,6 +677,7 @@ class SeleniumMCP:
             flow_store=self.flows,
             schemas=schemas,
             catalogue=self.secrets,
+            temp=self.temp_secrets,
             settings_payload=lambda: describe(self.settings, self.sources),
             link_ttl=settings.link_ttl,
             frame_ancestors=settings.security.frame_ancestors,

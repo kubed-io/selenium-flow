@@ -1,6 +1,11 @@
 [
   [
     "DELETE",
+    "/admin/secrets/{name}",
+    "admin_delete_secret"
+  ],
+  [
+    "DELETE",
     "/admin/workspaces/{key}/config",
     "admin_config"
   ],
@@ -18,6 +23,11 @@
     "DELETE",
     "/admin/workspaces/{key}/history",
     "admin_history_clear"
+  ],
+  [
+    "DELETE",
+    "/admin/workspaces/{key}/secrets/{name}",
+    "admin_delete_workspace_secret"
   ],
   [
     "DELETE",
@@ -156,6 +166,11 @@
   ],
   [
     "POST",
+    "/admin/secrets",
+    "admin_add_secret"
+  ],
+  [
+    "POST",
     "/admin/workspaces/{key}/end-all",
     "admin_end_all"
   ],
@@ -183,6 +198,16 @@
     "POST",
     "/admin/workspaces/{key}/open",
     "admin_open_workspace"
+  ],
+  [
+    "POST",
+    "/admin/workspaces/{key}/secrets",
+    "admin_add_workspace_secret"
+  ],
+  [
+    "POST",
+    "/admin/workspaces/{key}/secrets/{name}/move",
+    "admin_move_secret"
   ],
   [
     "PUT",
