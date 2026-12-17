@@ -70,3 +70,20 @@ test('a clashing pair renders both cards and opens the workspace one', async () 
   await fireEvent.click(cards[1])
   expect(screen.getByText(/a global secret has this name\./)).toBeInTheDocument()
 })
+
+test('the app card shows the scope and temp pills, and no action (UI-60)', async () => {
+  const held = {
+    workspace: 's', count: 1,
+    secrets: [{
+      name: 'tmp', keys: ['k'], restricted: true, allowed_urls: ['https://a'], scope: 'workspace' as const, workspace: 'desk',
+      temp: true, ttl: 86400, expires_at: Math.floor(Date.now() / 1000) + 3 * 3600, encrypted: false,
+      origins: [{ source: 'temp' as const, location: 'desk' }], key_sources: { k: { from: 'temp' as const } },
+    }],
+  }
+  const { container } = render(SecretsView, { props: { data: held } })
+  await fireEvent.click(screen.getByRole('button', { name: 'tmp' }))
+  const card = container.querySelector('.card.secret')!
+  expect(card.querySelector('.pill.src.workspace')).toHaveTextContent('desk')
+  expect(card.querySelector('.pill.temp')).toHaveTextContent('temp')
+  expect(card.querySelector('button')).toBeNull()
+})

@@ -81,11 +81,39 @@ test('an unlisted row shows capture as on (ruling 5)', () => {
   expect(screen.queryByText('capture paused')).toBeNull()
 })
 
-test('a workspace with a config has a kept pill (UI-74)', () => {
-  const { container } = render(WorkspaceList, { data: { workspaces: [{ key: 'a', kept: true }, { key: 'b', kept: false }] } })
-  const [kept, plain] = container.querySelectorAll('.card')
-  expect(kept.querySelector('.pill.kept')).toHaveTextContent('kept')
-  expect(plain.querySelector('.pill.kept')).toBeNull()
+const H = 3600, NOW = Date.now() / 1000
+test('a dormant row is dimmed, pilled dormant, with no state pill, capture pill or chips (UI-83)', () => {
+  const { container } = render(WorkspaceList, { data: { workspaces: [
+    { key: 'd', state: 'dormant', capture: true, capturing: true, sessions: [entry('sam', false, 'chrome', 60)] },
+  ] }, onpick: () => {} })
+  const card = container.querySelector('.card')!
+  expect(card).toHaveAttribute('data-state', 'dormant')
+  expect(card.getAttribute('class')).toBe('card click')
+  expect(card.querySelector('.pill.dormant')).toHaveTextContent('dormant')
+  expect(card).not.toHaveTextContent('idle')
+  expect(card.querySelector('.pill.capture')).toBeNull()
+  expect(card.querySelector('.subs')).toBeNull()
+})
+test('a kept workspace says what keeps it in its meta line (UI-74)', () => {
+  const { container } = render(WorkspaceList, { data: { workspaces: [
+    { key: 'a', kept: true, kept_by: [{ kind: 'config', count: 1, until: null }, { kind: 'flows', count: 3, until: null }] },
+    { key: 'b', kept_by: [{ kind: 'temp_secrets', count: 1, until: NOW + 18 * H }] },
+    { key: 'c', kept_by: [{ kind: 'files', count: 1, until: null }, { kind: 'temp_secrets', count: 2, until: NOW + H }] },
+    { key: 'e' },
+  ] } })
+  const [a, b, c, e] = container.querySelectorAll('.card')
+  expect(a).toHaveTextContent('kept by config, 3 flows')
+  expect(a).not.toHaveTextContent('expires')
+  expect(b).toHaveTextContent('kept by 1 temp secret · expires in 18 h')
+  expect(c).toHaveTextContent('kept by 1 kept file, 2 temp secrets')
+  expect(c).not.toHaveTextContent('expires')
+  expect(e).not.toHaveTextContent('kept')
+  expect(container.querySelector('.pill.kept')).toBeNull()
+})
+test('a keep with no count reads its bare words', () => {
+  const { container } = render(WorkspaceList, { data: { workspaces: [{ key: 'a', kept_by: [{ kind: 'flows', count: 0, until: null }] }] } })
+  expect(container.querySelector('.card')).toHaveTextContent('kept by flows')
+  expect(container.querySelector('.card')).not.toHaveTextContent('0 flows')
 })
 
 test('a card lists every session in list order: a dot, the name, its browser and age (UI-83)', () => {

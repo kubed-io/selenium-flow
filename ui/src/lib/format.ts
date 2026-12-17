@@ -1,4 +1,4 @@
-import type { WorkspaceRow } from './types'
+import type { Keep, WorkspaceRow } from './types'
 
 const GLYPH: Record<string, string> = {
   pdf: '📄', png: '🖼️', jpg: '🖼️', jpeg: '🖼️', gif: '🖼️', webp: '🖼️', svg: '🖼️',
@@ -197,4 +197,35 @@ export function workspaceState(row: WorkspaceRow): string {
   if (row.grid_listed === false) return 'unknown'
   const open = sessions.filter((s) => s.live).length
   return open ? `${open} open` : 'idle'
+}
+
+const KEEP_WORDS: Record<string, string> = { flows: 'flow', files: 'kept file', temp_secrets: 'temp secret' }
+
+const keepText = (k: Keep): string => {
+  if (k.kind === 'config' || !has(KEEP_WORDS, k.kind)) return k.kind
+  return k.count ? plural(k.count, KEEP_WORDS[k.kind]) : KEEP_WORDS[k.kind] + 's'
+}
+
+/* What keeps a workspace, as its list card ends its meta line: "kept by
+   config, 3 flows", and when every keep lapses, when the last one does. */
+export function keptText(row: WorkspaceRow, now = Date.now()): string {
+  const keeps = row.kept_by ?? []
+  if (!keeps.length) return ''
+  const text = 'kept by ' + keeps.map(keepText).join(', ')
+  const ends = keeps.map((k) => k.until)
+  return ends.every((u) => u !== null)
+    ? `${text} · expires in ${until(Math.max(...(ends as number[])), now)}`
+    : text
+}
+
+/* The masthead's closing note (UI-79): never expires, dormant, or when the
+   temp secrets that keep it lapse; nothing otherwise. */
+export function mastheadNote(row: WorkspaceRow, now = Date.now()): string | null {
+  if (row.kept) return 'never expires'
+  if (row.state === 'dormant') return 'dormant'
+  const keeps = row.kept_by ?? []
+  if (keeps.length && keeps.every((k) => k.kind === 'temp_secrets' && k.until !== null)) {
+    return 'kept until ' + clock(Math.max(...keeps.map((k) => k.until as number)) * 1000, now)
+  }
+  return null
 }

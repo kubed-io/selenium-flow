@@ -162,6 +162,9 @@ input[type=password], input[type=text] {
 .pill.src.config { color: var(--accent); border-color: currentColor; }
 .pill.src.env, .pill.src.option, .pill.src.client { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .pill.src.args, .pill.src.raw, .pill.src.caller { background: var(--ink); border-color: var(--ink); color: var(--panel); }
+.pill.src.workspace { color: var(--ok); border-color: currentColor; }
+.pill.scope, .pill.temp { color: var(--muted); }
+.plaintext { color: var(--warn); }
 .pill.ok { color: var(--ok); border-color: currentColor; }
 .pill.warn { color: var(--warn); border-color: currentColor; }
 
