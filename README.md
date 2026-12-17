@@ -1,5 +1,7 @@
 # 🌊 Selenium Flow
 
+<!-- mcp-name: io.kubed/selenium-flow -->
+
 **One browser, many calls.** Drive a real Chrome or Firefox on [Selenium Grid](https://www.selenium.dev/documentation/grid/) from an agent over MCP, or from anything else over plain HTTP. Same actions, same server, one browser that stays exactly where you left it.
 
 [![🧪 Test](https://github.com/kubed-io/selenium-flow/actions/workflows/test.yml/badge.svg)](https://github.com/kubed-io/selenium-flow/actions/workflows/test.yml)
