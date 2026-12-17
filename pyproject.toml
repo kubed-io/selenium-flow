@@ -151,6 +151,9 @@ packages = [
   "kubed.selenium_flow.spec",
   "kubed.selenium_flow.core.js",
   "kubed.selenium_flow.mcp.plugin",
+  "kubed.selenium_flow.mcp.plugin.agents",
+  "kubed.selenium_flow.mcp.plugin.commands",
+  "kubed.selenium_flow.mcp.plugin.skills",
 ]
 
 [tool.setuptools.package-dir]
