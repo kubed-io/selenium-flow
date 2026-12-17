@@ -35,7 +35,7 @@ from kubed.selenium_flow.workspace.workspaces import (
     acting,
 )
 
-from .capture_events import done, log, nav_started, req
+from .capture_events import done, log, nav_started, req, settled
 from .conftest import NAMED, NAMED_KEY, TOKEN, calling_as, http, manager
 from .fakes import (
     TOKEN_SESSION,
@@ -372,6 +372,9 @@ def server(data_server, monkeypatch):
             done("r1", 500),
         ):
             capture.ingest(key, sid, method, params)
+        # With a data dir the catalogue is active: the events land when the
+        # scrubber's read does.
+        asyncio.run(settled(capture, sid))
     calling_as(monkeypatch, NAMED)
     return data_server
 

@@ -85,6 +85,14 @@ def built(monkeypatch, settings):
         raise AssertionError("a read of control opened a browser")
 
     monkeypatch.setattr(server.grid, "open", opened)
+
+    def unreached(_sid):
+        # A status read asks a live browser its frame, window and tabs. Failed
+        # at once here, not after grid.invalid's DNS lookups and retries, which
+        # a slow resolver stretches past SOONER.
+        raise ConnectionError("this test reaches no Grid")
+
+    monkeypatch.setattr(server.grid, "reconnect", unreached)
     monkeypatch.setattr(
         server.actions,
         "outline",

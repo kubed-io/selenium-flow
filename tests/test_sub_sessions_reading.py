@@ -15,7 +15,7 @@ from kubed.selenium_flow.workspace import sessions
 from kubed.selenium_flow.workspace.store import MemoryStore
 from kubed.selenium_flow.workspace.workspaces import CONTEXT_KEYS
 
-from .capture_events import log, nav_started
+from .capture_events import log, nav_started, settled
 from .conftest import NAMED, NAMED_KEY, calling_as
 from .fakes import record_of, seated, shared_of
 
@@ -66,11 +66,14 @@ def server(data_server, monkeypatch):
     return data_server
 
 
-def heard(server, key, session_id, text):
+async def heard(server, key, session_id, text):
+    """``text`` logged in ``session_id``, landed: with a data dir the catalogue
+    is active, so capture holds the events until the scrubber's read lands."""
     capture = server.capture
     capture.attached(key, session_id, "chrome", f"top-{session_id}", again=False)
     for method, params in (nav_started("https://a.test/"), log(text, level="error")):
         capture.ingest(key, session_id, method, params)
+    await settled(capture, session_id)
 
 
 async def read(server, uri):
@@ -149,8 +152,8 @@ async def test_session_name_resource_for_an_unknown_name_is_not_found(server):
 
 
 async def test_capture_is_kept_per_session(server):
-    heard(server, NAMED_KEY, "s1", "from the default")
-    heard(server, TESTER, "s2", "from tester")
+    await heard(server, NAMED_KEY, "s1", "from the default")
+    await heard(server, TESTER, "s2", "from tester")
     texts = lambda view: [e["text"] for e in view["entries"]]  # noqa: E731
     assert texts(await read(server, "workspace://console")) == ["from the default"]
     assert texts(await read(server, "session://tester/console")) == ["from tester"]
@@ -164,7 +167,7 @@ async def test_capture_is_kept_per_session(server):
 
 
 async def test_a_sub_sessions_capture_lasts_as_its_record(server):
-    heard(server, TESTER, "s2", "from tester")
+    await heard(server, TESTER, "s2", "from tester")
     capture = server.capture
     assert capture.counts(TESTER) is not None
     server.clock.now += 3601
@@ -172,14 +175,14 @@ async def test_a_sub_sessions_capture_lasts_as_its_record(server):
         await read(server, "session://tester/console")
     assert "no such session" in gone.value.error.message
     assert capture.counts(TESTER) is None, "the buffer goes with the record"
-    heard(server, NAMED_KEY, "s1", "default")
+    await heard(server, NAMED_KEY, "s1", "default")
     server.workspaces.forget(NAMED)
     assert capture.counts(NAMED) is None
     assert record_of(server.workspaces.store, NAMED) is None
 
 
-def test_a_recreated_sub_session_starts_with_no_capture(server):
-    heard(server, TESTER, "s2", "old")
+async def test_a_recreated_sub_session_starts_with_no_capture(server):
+    await heard(server, TESTER, "s2", "old")
     server.clock.now += 3601
     server.workspaces.session_of(_caller(), "tester", opening=True)
     assert server.capture.counts(TESTER) is None
@@ -221,7 +224,7 @@ def _caller(session=None):
 
 async def test_a_named_sessions_console_and_network_honour_their_path(server):
     """The same narrowing and refusals as workspace://console and /network."""
-    heard(server, TESTER, "s2", "from tester")
+    await heard(server, TESTER, "s2", "from tester")
     for tail, says in (
         ("console/bogus", "level is one of"),
         ("console/all/9", "1 to 5"),
