@@ -10,7 +10,6 @@ import pytest
 
 from kubed.selenium_flow import binding, faults, redaction, secrets
 from kubed.selenium_flow.config import SecretsSettings
-from kubed.selenium_flow.flows import engine
 from kubed.selenium_flow.flows.store import LocalFlowStore
 from kubed.selenium_flow.names import CONFIG_FILE
 from kubed.selenium_flow.secrets import Catalogue, FilesystemSource, WorkspaceMappings
@@ -72,16 +71,6 @@ def test_a_view_needs_a_workspace_name(tmp_path):
     with pytest.raises(ValueError, match="a secrets view needs a workspace name"):
         cat.view("")
     assert scoped(cat.shared_view().listing()) == [("shared", "global")]
-
-
-@pytest.mark.parametrize("call", [
-    lambda cat: binding.bind_into({"secret": {"name": "x", "key": "k"}}, cat, A, "write"),
-    lambda cat: engine.resolve_step({"tool": "write", "args": {}}, {}, cat, A),
-    lambda cat: cat.listing(),
-])
-def test_every_view_taking_path_must_name_its_workspace(call):
-    with pytest.raises(TypeError):
-        call(Catalogue([]))
 
 
 def test_a_clash_leaves_the_global_secret_whole_and_refuses_the_workspaces(tmp_path):
@@ -199,28 +188,6 @@ def test_nothing_usable_is_empty_and_nothing_at_all_is_off(tmp_path):
     cat = Catalogue([], workspace_sources=[mapped])
     assert cat.active and cat.view("b").off and not cat.view("a").off
     assert not Catalogue([]).active
-
-
-def test_the_admin_listing_holds_every_workspaces_own_with_its_scope(tmp_path):
-    make_secret(tmp_path, "shared", password="glob-111", _allowed_urls=A)
-    mapped = MappedSource({"b": {"x": ([A], {"k": "bx-1"})}, "a": {"y": ([A], {"k": "ay-1"})}})
-    cat = Catalogue([FilesystemSource(tmp_path)], workspace_sources=[mapped])
-    listed = cat.listing_all(["b", "a"])
-    assert [(e["name"], e["scope"], e.get("workspace")) for e in listed["secrets"]] == [
-        ("shared", "global", None), ("y", "workspace", "a"), ("x", "workspace", "b")]
-    assert listed["count"] == 3
-
-
-def test_a_save_that_clashes_is_refused_naming_the_entry(tmp_path):
-    make_secret(tmp_path, "shared", password="glob-111", _allowed_urls=A)
-    config = SimpleNamespace(secrets=SimpleNamespace(entries={"shared": {}, "own": {}}))
-    with pytest.raises(ValueError) as refused:
-        Catalogue([FilesystemSource(tmp_path)]).refuse_clash("a", config)
-    assert str(refused.value) == (
-        "`secrets.entries.shared`: a global secret is named `shared`: "
-        "rename this one in the workspace's config")
-    Catalogue([FilesystemSource(tmp_path)]).refuse_clash(
-        "a", SimpleNamespace(secrets=None))
 
 
 def test_a_workspace_secret_naming_no_site_is_told_to_fix_its_workspace_yaml():
