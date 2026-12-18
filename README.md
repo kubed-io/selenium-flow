@@ -2,13 +2,13 @@
 
 <!-- mcp-name: io.kubed/selenium-flow -->
 
-**One browser, many calls.** Drive a real Chrome or Firefox on [Selenium Grid](https://www.selenium.dev/documentation/grid/) from an agent over MCP, or from anything else over plain HTTP. Same actions, same server, one browser that stays exactly where you left it.
+**One browser, many calls.** Selenium Flow gives your AI agents a real Chrome or Firefox on your own [Selenium Grid][] and keeps it open between calls: same page, same cookies, still signed in. Agents drive it over [MCP][]. An [n8n][] workflow, a script or `curl` drives the same actions over plain HTTP.
 
 [![🧪 Test](https://github.com/kubed-io/selenium-flow/actions/workflows/test.yml/badge.svg)](https://github.com/kubed-io/selenium-flow/actions/workflows/test.yml)
 [![🛡️ Quality](https://github.com/kubed-io/selenium-flow/actions/workflows/quality.yml/badge.svg)](https://github.com/kubed-io/selenium-flow/actions/workflows/quality.yml)
 [![📸 Image Builder](https://github.com/kubed-io/selenium-flow/actions/workflows/image.yml/badge.svg)](https://github.com/kubed-io/selenium-flow/actions/workflows/image.yml)
 [![📖 Wiki](https://github.com/kubed-io/selenium-flow/actions/workflows/wiki.yml/badge.svg)](https://github.com/kubed-io/selenium-flow/wiki)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/kubed-io/selenium-flow/blob/main/LICENSE)
 [![Release](https://img.shields.io/github/v/release/kubed-io/selenium-flow?logo=github)](https://github.com/kubed-io/selenium-flow/releases)
 [![PyPI](https://img.shields.io/pypi/v/kubed-selenium-flow?logo=pypi&logoColor=white)](https://pypi.org/project/kubed-selenium-flow/)
 [![Docker](https://img.shields.io/docker/v/kubed/selenium-flow?sort=semver&logo=docker&logoColor=white&label=docker)](https://hub.docker.com/r/kubed/selenium-flow)
@@ -17,76 +17,37 @@
 
 ---
 
-## The whole idea, in one breath
+## 🧠 A browser that waits for you
 
-Open a browser once. It stays alive (same page, same cookies, same scroll position) while an agent works a task one call at a time, or an n8n workflow steps from node to node. Nothing relaunches, nothing logs in twice.
+Name a workspace and the browser that belongs to that name is yours. There's no session id to carry around: call again with the same name after a reconnect or a client restart, and you're back in the same browser on the same page.
 
 ```
-   agent  ──── MCP  /mcp ─────▶  ┌───────────────┐        ┌───────────────┐
-                                 │ selenium-flow │ ─────▶ │ Selenium Grid │ ──▶ 🌐
-workflow  ──── HTTP /browser ──▶ └───────────────┘        └───────────────┘
-                                  holds no browser          the browser
-                                                            lives here
+https://selenium.example.com/mcp?workspace=research-bot
 ```
 
-The browser lives on the Grid, so the server can restart without anyone losing a tab. Keep its records in Redis and it remembers whose browser is whose across the restart too.
+The browser lives on the Grid, so the server can restart without closing a tab, and with [Redis][] as its store it still knows whose browser is whose afterwards. When the Grid reaps a browser that sat idle, the workspace keeps its page and settings, and the next call opens a new one on the same page.
+
+📖 [Workspaces][wiki-workspaces] · [Deployment][wiki-deployment]
 
 ---
 
-## 🧰 Every action, both ways
+## 🔌 Every action over MCP and over HTTP
 
-Twenty actions, each an MCP tool and an HTTP endpoint with one schema between them. Hand a whole job to an agent, or drive the same steps yourself from an n8n HTTP node.
+Twenty actions, from [`navigate`](https://github.com/kubed-io/selenium-flow/wiki/navigate) and [`write`](https://github.com/kubed-io/selenium-flow/wiki/write) to [`outline`](https://github.com/kubed-io/selenium-flow/wiki/outline), [`screenshot`](https://github.com/kubed-io/selenium-flow/wiki/screenshot) and [`execute_script`](https://github.com/kubed-io/selenium-flow/wiki/execute_script). Each one is an MCP tool and an HTTP endpoint built from one definition, with the same arguments and the same answer. Hand a whole job to an agent, or drive the same steps from an n8n HTTP Request node or a shell. With the quick start below running, this reads the first paragraph of the page the `demo` workspace has open:
 
-| Action | |
-|---|---|
-| [`open_session`](https://github.com/kubed-io/selenium-flow/wiki/open_session) | Start a browser: Chrome or Firefox, any window size |
-| [`navigate`](https://github.com/kubed-io/selenium-flow/wiki/navigate) | Go to a URL |
-| [`interact`](https://github.com/kubed-io/selenium-flow/wiki/interact) | Click, double-click, right-click, hover, scroll to |
-| [`drag`](https://github.com/kubed-io/selenium-flow/wiki/drag) | Drag onto another element, or by an offset |
-| [`write`](https://github.com/kubed-io/selenium-flow/wiki/write) | Type into a field, or type a secret nobody sees |
-| [`press_key`](https://github.com/kubed-io/selenium-flow/wiki/press_key) | Press Tab, Enter, the arrows |
-| [`extract`](https://github.com/kubed-io/selenium-flow/wiki/extract) | Read text and HTML off the page |
-| [`outline`](https://github.com/kubed-io/selenium-flow/wiki/outline) | What is on the page, with a checked selector for each thing |
-| [`assert`](https://github.com/kubed-io/selenium-flow/wiki/assert) | Wait until JavaScript comes back true, or fail |
-| [`screenshot`](https://github.com/kubed-io/selenium-flow/wiki/screenshot) | A PNG of the viewport, the whole page or one element |
-| [`print`](https://github.com/kubed-io/selenium-flow/wiki/print) | Keep the page as a PDF or as HTML |
-| [`execute_script`](https://github.com/kubed-io/selenium-flow/wiki/execute_script) | Run JavaScript: the escape hatch |
-| [`frame`](https://github.com/kubed-io/selenium-flow/wiki/frame) | Step into an iframe and back out |
-| [`tab`](https://github.com/kubed-io/selenium-flow/wiki/tab) | List, open, switch to and close tabs |
-| [`dialog`](https://github.com/kubed-io/selenium-flow/wiki/dialog) | Answer an alert, confirm or prompt |
-| [`resize`](https://github.com/kubed-io/selenium-flow/wiki/resize) | Change the window at any time |
-| [`upload_file`](https://github.com/kubed-io/selenium-flow/wiki/upload_file) | Put a file into a file input |
-| [`save_site_data`](https://github.com/kubed-io/selenium-flow/wiki/save_site_data) | Keep cookies and storage for the next browser |
-| [`network_body`](https://github.com/kubed-io/selenium-flow/wiki/network_body) | One captured response body |
-| [`end_browser`](https://github.com/kubed-io/selenium-flow/wiki/end_browser) | Give the Grid slot back, keep the workspace |
-
-Most of them take an optional `url`: if the browser is somewhere else it goes there first, so you can jump straight to a page in one call. Every parameter and return field is on the [wiki](https://github.com/kubed-io/selenium-flow/wiki/Actions), generated from the live tool schemas.
-
----
-
-## 🧠 Workspaces outlive browsers
-
-Name your workspace, with `?workspace=research-bot` on the URL or an `Sf-Workspace` header, and you get the browser that belongs to that name. There is no session id anywhere. Call again with the same name after a reconnect, a restart or a week away, and you are back on the same browser at the same page.
-
-When the Grid reaps an idle browser, or an admin ends one, the workspace keeps the page it was on and the settings it was opened with, so recovery is one call:
-
-```
-open_session()      # back where you were, with the settings you chose
+```bash
+curl -X POST localhost:8000/browser/extract \
+  -H 'Sf-Workspace: demo' -H 'Content-Type: application/json' \
+  -d '{"selector": {"xpath": "//p"}}'
 ```
 
-Between calls the server keeps your browser alive for 15 minutes, so an agent that stops to think doesn't come back to an empty page. `workspace://current` says where you are without opening anything.
+A running server publishes the whole HTTP side as an [OpenAPI][] document at `/openapi.yaml`.
 
-A workspace can hold more browsers: pass `session="tester"` to `open_session` and the sub-session is a browser of its own, with its own sign-ins, beside the default, and its console, network, site data and downloads read at `session://tester/…`. Pin a connection to one with `https://flows.example.com/mcp?workspace=research-bot&session=tester`.
-
----
-
-## 👀 Watch it live, and take the wheel
-
-The admin UI shows each workspace's browser live in its Live tab. When an agent hits a captcha or a sign-in it can't do, take control. While you hold it, the agent's calls that would change the page are refused and its reads still answer. Solve it and hand back: the agent reads `control` to see when you are done, and its next result says which pages you went through.
+📖 [Actions][wiki-actions] · [HTTP API][wiki-http-api] · [n8n setup][wiki-installing-n8n]
 
 ---
 
-## 🔁 Flows: do it once, run it forever
+## 🔁 Flows: do it once, run it in one call
 
 Drive a form once, save the steps under a name, and every run after that is one call:
 
@@ -94,91 +55,94 @@ Drive a form once, save the steps under a name, and every run after that is one 
 run_flow(name="sign-up", params={"email": "a@example.com"})
 ```
 
-A step is a tool call, checked against the live schemas when it is saved. A flow runs in whatever browser you hold, so the same flow checks Chrome and then Firefox without an edit. Give it `sites` and `paths`, and a result on a matching page names it in `flows_here`, so an agent finds the flow for the page it is on. Every workspace has its own library beside a shared `global` one.
+Saving checks every step against the live tool schemas, so a typo fails when you save the flow, before it can stop a run halfway through a form:
+
+```
+this flow cannot be saved:
+- step 1: extract selector takes xpath or css, not xpth
+```
+
+The same flow runs in Chrome or Firefox without an edit. Tell it which sites and paths it belongs to, and an agent that lands on a matching page finds it named in `flows_here`.
+
+📖 [Flows][wiki-flows] · [`run_flow`](https://github.com/kubed-io/selenium-flow/wiki/run_flow)
 
 ---
 
-## 🔐 Secrets: typed, never shown
+## 🔐 Passwords the agent never sees
 
-Mount credentials the way Kubernetes mounts a `Secret` (a directory per secret, a file per key) and say which sites each may be typed on. An agent sees names and keys, never a value, and binds one where the value goes:
+Put credentials on the server the way [Kubernetes][] mounts a Secret, a folder per secret and a file per key, and list the sites each one may be typed on. The agent sees names and keys. Where a value would go, it names the one it wants:
 
 ```
 write(selector={"css": "#password"}, secret={"name": "nextcloud", "key": "password"})
 ```
 
-The server types it. If the value shows up later in a page, a result or a resource, it comes back as `[secret:nextcloud/password]`. A secret is refused on any site it wasn't allowed on.
+The server types it, and only on a site the secret allows. If the value turns up later in anything the agent reads, a page's text, an error or a resource, it reads `[secret:nextcloud/password]` in its place.
+
+📖 [Secrets][wiki-secrets]
+
+---
+
+## 👀 Watch it work, and take the wheel
+
+The admin page at the server's root shows each workspace's browser live. When the agent hits a captcha or a sign-in it can't do, press Control and the browser is yours. While you hold it the agent can still read the page, and anything that would change it is refused with a note telling the agent to wait. Hand it back, and the agent's next result says how long you had it and which pages you went through.
+
+📖 [Live view][wiki-live-view] · [Administration][wiki-administration]
 
 ---
 
 ## 🍪 Sign in once
 
-`save_site_data` keeps the cookies, localStorage and sessionStorage of the sites a workspace visited. The next browser, even one reopened after a reap, has them restored before its first page loads, so the agent is still signed in.
+Sign in, then call `save_site_data`. Every browser the workspace opens after that, including the one that replaces a reaped browser, has the cookies and storage back before its first page loads, so the agent is still signed in.
+
+📖 [`save_site_data`](https://github.com/kubed-io/selenium-flow/wiki/save_site_data)
 
 ---
 
-## 🧾 See what the page saw
+## 🧭 It teaches the agent how to drive it
 
-`open_session(capture=true)` keeps the browser's console and network traffic, masked, at `workspace://console` and `workspace://network` (`session://<name>/console` and `/network` for a named session). A call that set off a page error says so in its result, and `network_body` fetches the response behind a failing request.
+The server ships five [Agent Skills][] written for the version you're running, served over MCP. An agent starts at `skill://selenium-flow/driving-a-browser/SKILL.md` and reads only the reference its task needs. Clients that load agents over MCP also get the explorer, which maps a site in a browser of its own beside yours and saves the flows it finds.
 
----
-
-## 🗂 Screenshots, prints, downloads and recordings
-
-Give the server a data directory and every screenshot and print is kept with the workspace, outliving the browser. Downloads are listed while the browser lives, and `keep_file` saves one before it goes. Turn on recording and a browser opened with `record=true` has its whole life filmed by the Grid, filed into the workspace's Recordings. Every file comes with a time-limited signed link to hand to someone, or drop into an `<img>`.
-
----
-
-## 📖 It teaches you how to use it
-
-The server ships five Agent Skills, one per reader and moment: `driving-a-browser`, the entry point at `skill://selenium-flow/driving-a-browser/SKILL.md`, then `building-flows`, `signing-in`, `using-the-admin-ui` and `deploying-the-server`. Each `SKILL.md` is a short table of when to read which reference, and each reference is its own resource, so an agent loads only the one its task needs.
-
-A client that speaks the agents extension also finds the explorer, a subagent that explores a site in your workspace, in a browser of its own beside yours, runs the flows that fit each page, saves new ones and reports back.
-
----
-
-## 🖥 The admin UI and MCP Apps
-
-Open the server's root for every workspace: its browser, live screen, files, flows, saved site data, history and captured traffic. Sign in with the server's token or, for an admin role, through your OIDC provider.
-
-Hosts that render [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) get `show(uri)`, which draws any resource the server serves inline: your workspace, its files, flows, secrets and the skills. A client that can't read resources gets `list_resources` and `read_resource` instead.
+📖 [The skills and the explorer][plugin]
 
 ---
 
 ## 📦 Install
 
-PyPI
+[PyPI][pypi-project]
 
 ```sh
 pip install kubed-selenium-flow
 selenium-flow
 ```
 
-uvx
+[uvx][]
 
 ```sh
 uvx kubed-selenium-flow
 ```
 
-Docker Hub
+[Docker Hub][docker-hub-image]
 
 ```sh
 docker run -i --rm -e GRID_URL kubed/selenium-flow --transport stdio
 ```
 
-MCP Registry · [io.kubed/selenium-flow](https://registry.modelcontextprotocol.io/v0.1/servers/io.kubed%2Fselenium-flow/versions/latest)
+[MCP Registry][] · [io.kubed/selenium-flow][registry-entry]
 
-Set `GRID_URL` to your Selenium Grid first. Client setup and serving over HTTP: [Installing](https://github.com/kubed-io/selenium-flow/wiki/Installing).
+Each one needs `GRID_URL` set to the address of your Selenium Grid, such as `http://grid.example.com:4444`. Unset, it's `http://localhost:4444`. The Docker line passes `GRID_URL` from your shell into the container, where `localhost` is the container itself, so give it an address the container can reach. Clients, HTTP serving and the details: [Installing][wiki-installing].
 
 ---
 
 ## 🚀 Quick start
+
+You need [Docker][] with Compose. This starts the server on port 8000, with auth off, and a Chromium Grid beside it:
 
 ```bash
 git clone https://github.com/kubed-io/selenium-flow.git && cd selenium-flow
 docker compose up --build
 ```
 
-That starts the server on port 8000 with a Chromium Grid beside it, and auth off. Open a browser over HTTP:
+Open a browser over HTTP:
 
 ```bash
 curl -X POST localhost:8000/browser \
@@ -186,23 +150,81 @@ curl -X POST localhost:8000/browser \
   -d '{"url": "https://example.com", "width": 1280, "height": 800}'
 ```
 
-Point an MCP client at `http://localhost:8000/mcp?workspace=demo`, and open `http://localhost:8000` to watch the `demo` workspace in its Live tab. 👀
+Point an MCP client at `http://localhost:8000/mcp?workspace=demo` and it joins that same browser. Open `http://localhost:8000` to watch it in the `demo` workspace's Live tab. 👀
 
-In production, set `AUTH_TOKEN` and send it as `Authorization: Bearer <token>`. Every setting is a config file key, an environment variable and a flag: see [Configuration](https://github.com/kubed-io/selenium-flow/wiki/Configuration).
+[Getting started][wiki-getting-started] walks through it step by step. In production, set `AUTH_TOKEN` and send it as `Authorization: Bearer <token>`; see [Authentication][wiki-authentication].
 
 ---
 
 ## 📚 Where next
 
-- [The wiki](https://github.com/kubed-io/selenium-flow/wiki): [Installing](https://github.com/kubed-io/selenium-flow/wiki/Installing) in Claude, VS Code, n8n and others, [Deployment](https://github.com/kubed-io/selenium-flow/wiki/Deployment), [Configuration](https://github.com/kubed-io/selenium-flow/wiki/Configuration), and a page per action.
-- [The spec](https://github.com/kubed-io/selenium-flow/wiki/Specification): every requirement, one area per file.
-- [CONTRIBUTING.md](CONTRIBUTING.md): setting up the repo, the tests, CI and releases.
-- [Docker Hub](https://hub.docker.com/r/kubed/selenium-flow): `kubed/selenium-flow`.
+- [The wiki][wiki]: [Installing][wiki-installing] for [Claude Code][], [VS Code][], n8n and others, [Deployment][wiki-deployment], [Kubernetes][wiki-kubernetes], [Configuration][wiki-configuration] and a page per action.
+- [kubed-mcp][quick-mcp], the [FastMCP][] platform Selenium Flow is built on. Two sibling servers are built on it too: [mcp-kb][], which serves Agent Skills and prompts from git and [WebDAV][], and [Hotline][], which connects agents over MCP and [A2A][].
+- [CONTRIBUTING.md][contributing]: set up the repo, run the tests, ship a release.
+- [Issues][issues]: questions, bugs and ideas.
+
+---
+
+## 🔗 References
+
+- [Selenium Grid][]: runs the browsers, on one machine or across many.
+- [Model Context Protocol][MCP]: how agents call tools and read resources.
+- [n8n][]: workflow automation, with AI agents and an HTTP Request node.
+- [FastMCP][]: the Python MCP framework underneath kubed-mcp.
+- [Agent Skills][]: the folder format for skills an agent loads on demand.
+- [OpenAPI][]: the format of the HTTP contract.
+- [Redis][]: where workspaces can be kept across restarts.
+- [Kubernetes][]: runs containers; the secrets folder follows the layout of its mounted Secrets.
+- [Docker][]: runs the quick start.
+- [uvx][]: runs a Python package without installing it.
+- [MCP Registry][]: the public list of MCP servers.
+- [WebDAV][] and [A2A][]: the protocols behind mcp-kb and Hotline.
 
 ---
 
 ## 📜 Licence
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE][license].
 
 Not affiliated with, endorsed by, or sponsored by the Selenium project. "Selenium" is a trademark of the Software Freedom Conservancy, used here only to identify the software this server drives.
+
+[A2A]: https://a2a-protocol.org/
+[Agent Skills]: https://agentskills.io/
+[Claude Code]: https://code.claude.com/docs/en/overview
+[contributing]: https://github.com/kubed-io/selenium-flow/blob/main/CONTRIBUTING.md
+[Docker]: https://docs.docker.com/get-started/
+[docker-hub-image]: https://hub.docker.com/r/kubed/selenium-flow
+[FastMCP]: https://gofastmcp.com/
+[Hotline]: https://github.com/kubed-io/hotline
+[issues]: https://github.com/kubed-io/selenium-flow/issues
+[Kubernetes]: https://kubernetes.io/
+[license]: https://github.com/kubed-io/selenium-flow/blob/main/LICENSE
+[MCP]: https://modelcontextprotocol.io/
+[MCP Registry]: https://registry.modelcontextprotocol.io/
+[mcp-kb]: https://github.com/kubed-io/mcp-kb
+[n8n]: https://n8n.io/
+[OpenAPI]: https://www.openapis.org/
+[plugin]: https://github.com/kubed-io/selenium-flow/tree/main/plugin
+[pypi-project]: https://pypi.org/project/kubed-selenium-flow/
+[quick-mcp]: https://github.com/kubed-io/quick-mcp
+[Redis]: https://redis.io/
+[registry-entry]: https://registry.modelcontextprotocol.io/v0.1/servers/io.kubed%2Fselenium-flow/versions/latest
+[Selenium Grid]: https://www.selenium.dev/documentation/grid/
+[uvx]: https://docs.astral.sh/uv/guides/tools/
+[VS Code]: https://code.visualstudio.com/
+[WebDAV]: https://datatracker.ietf.org/doc/html/rfc4918
+[wiki]: https://github.com/kubed-io/selenium-flow/wiki
+[wiki-actions]: https://github.com/kubed-io/selenium-flow/wiki/Actions
+[wiki-administration]: https://github.com/kubed-io/selenium-flow/wiki/Administration
+[wiki-authentication]: https://github.com/kubed-io/selenium-flow/wiki/Authentication
+[wiki-configuration]: https://github.com/kubed-io/selenium-flow/wiki/Configuration
+[wiki-deployment]: https://github.com/kubed-io/selenium-flow/wiki/Deployment
+[wiki-flows]: https://github.com/kubed-io/selenium-flow/wiki/Flows
+[wiki-getting-started]: https://github.com/kubed-io/selenium-flow/wiki/Getting-Started
+[wiki-http-api]: https://github.com/kubed-io/selenium-flow/wiki/HTTP-API
+[wiki-installing]: https://github.com/kubed-io/selenium-flow/wiki/Installing
+[wiki-installing-n8n]: https://github.com/kubed-io/selenium-flow/wiki/Installing#n8n
+[wiki-kubernetes]: https://github.com/kubed-io/selenium-flow/wiki/Kubernetes
+[wiki-live-view]: https://github.com/kubed-io/selenium-flow/wiki/Live-View
+[wiki-secrets]: https://github.com/kubed-io/selenium-flow/wiki/Secrets
+[wiki-workspaces]: https://github.com/kubed-io/selenium-flow/wiki/Workspaces

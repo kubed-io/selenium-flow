@@ -1,10 +1,10 @@
 [project]
 name = "kubed-selenium-flow"
-description = "MCP server that drives a Selenium Grid browser, and serves the same actions as plain HTTP endpoints"
+description = "Give AI agents a persistent browser on your Selenium Grid: MCP or HTTP, saved flows, hidden secrets."
 readme = "README.md"
 dynamic = ["version"]
 requires-python = ">=3.11"
-keywords = ["mcp", "selenium", "browser-automation", "fastmcp", "ai"]
+keywords = ["mcp", "mcp-server", "selenium", "selenium-grid", "browser-automation", "web-automation", "ai-agents", "chrome", "firefox", "n8n", "fastmcp", "webdriver"]
 license = "MIT"
 license-files = ["LICENSE"]
 # One entry per interpreter CI actually sweeps, so the metadata and
@@ -114,6 +114,7 @@ build-backend = "setuptools.build_meta"
 [project.urls]
 Homepage = "https://github.com/kubed-io"
 Repository = "https://github.com/kubed-io/selenium-flow"
+Documentation = "https://github.com/kubed-io/selenium-flow/wiki"
 Issues = "https://github.com/kubed-io/selenium-flow/issues"
 Changelog = "https://github.com/kubed-io/selenium-flow/blob/main/CHANGELOG.md"
 
