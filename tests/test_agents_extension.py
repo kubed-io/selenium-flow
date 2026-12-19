@@ -306,8 +306,11 @@ async def test_the_declaration_stands_without_the_skills_one(tmp_path):
     mcp = plugin(tmp_path, {"explorer.md": GOOD}, with_skill=False)
     async with Client(mcp.server, mode="legacy") as client:
         extensions = client.session.server_capabilities.extensions
-    # kubed-mcp declares its rules extension beside it on every server.
-    assert extensions == {EXTENSION_ID: {"listChanged": False}, "io.kubed/rules": {}}
+    # kubed-mcp declares its rules extension beside it on every server. FastMCP's own
+    # (MCP Apps, which a legacy client sees since mcp 2.4.0) are not this test's.
+    assert extensions[EXTENSION_ID] == {"listChanged": False}
+    assert extensions["io.kubed/rules"] == {}
+    assert SkillsExtension.identifier not in extensions
 
 
 async def test_a_caller_cannot_change_what_the_next_caller_is_served():
