@@ -304,7 +304,7 @@ async def build_spec(
             "can accept a call and do nothing with it. A 503 takes the pod out "
             "of the Service and leaves it running. " + at_root,
             "Ready",
-            ("A component failed: the Grid is unreachable or not ready.", "Ready"),
+            ("A component failed: the Grid is unreachable or has no node up.", "Ready"),
         ),
         (
             "info",

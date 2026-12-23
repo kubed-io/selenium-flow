@@ -10864,7 +10864,7 @@
                 }
               }
             },
-            "description": "A component failed: the Grid is unreachable or not ready."
+            "description": "A component failed: the Grid is unreachable or has no node up."
           }
         },
         "security": [],
