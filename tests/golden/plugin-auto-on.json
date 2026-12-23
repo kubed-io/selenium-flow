@@ -407,6 +407,9 @@
           "_meta": {
             "fastmcp": {
               "tags": []
+            },
+            "io.kubed/skill": {
+              "plugin": "selenium-flow"
             }
           },
           "description": "<description of plugin/skills/building-flows/SKILL.md>",
@@ -445,6 +448,9 @@
           "_meta": {
             "fastmcp": {
               "tags": []
+            },
+            "io.kubed/skill": {
+              "plugin": "selenium-flow"
             }
           },
           "description": "<description of plugin/skills/deploying-the-server/SKILL.md>",
@@ -483,6 +489,9 @@
           "_meta": {
             "fastmcp": {
               "tags": []
+            },
+            "io.kubed/skill": {
+              "plugin": "selenium-flow"
             }
           },
           "description": "<description of plugin/skills/driving-a-browser/SKILL.md>",
@@ -587,6 +596,9 @@
           "_meta": {
             "fastmcp": {
               "tags": []
+            },
+            "io.kubed/skill": {
+              "plugin": "selenium-flow"
             }
           },
           "description": "<description of plugin/skills/signing-in/SKILL.md>",
@@ -636,6 +648,9 @@
           "_meta": {
             "fastmcp": {
               "tags": []
+            },
+            "io.kubed/skill": {
+              "plugin": "selenium-flow"
             }
           },
           "description": "<description of plugin/skills/using-the-admin-ui/SKILL.md>",
@@ -718,6 +733,9 @@
       "_meta": {
         "fastmcp": {
           "tags": []
+        },
+        "io.kubed/skill": {
+          "plugin": "selenium-flow"
         }
       },
       "description": "<description of plugin/skills/building-flows/SKILL.md>",
@@ -729,6 +747,9 @@
       "_meta": {
         "fastmcp": {
           "tags": []
+        },
+        "io.kubed/skill": {
+          "plugin": "selenium-flow"
         }
       },
       "description": "<description of plugin/skills/deploying-the-server/SKILL.md>",
@@ -740,6 +761,9 @@
       "_meta": {
         "fastmcp": {
           "tags": []
+        },
+        "io.kubed/skill": {
+          "plugin": "selenium-flow"
         }
       },
       "description": "<description of plugin/skills/driving-a-browser/SKILL.md>",
@@ -751,6 +775,9 @@
       "_meta": {
         "fastmcp": {
           "tags": []
+        },
+        "io.kubed/skill": {
+          "plugin": "selenium-flow"
         }
       },
       "description": "<description of plugin/skills/signing-in/SKILL.md>",
@@ -762,6 +789,9 @@
       "_meta": {
         "fastmcp": {
           "tags": []
+        },
+        "io.kubed/skill": {
+          "plugin": "selenium-flow"
         }
       },
       "description": "<description of plugin/skills/using-the-admin-ui/SKILL.md>",
@@ -1021,6 +1051,9 @@
             "_meta": {
               "fastmcp": {
                 "tags": []
+              },
+              "io.kubed/skill": {
+                "plugin": "selenium-flow"
               }
             },
             "description": "<description of plugin/skills/building-flows/SKILL.md>",
@@ -1107,6 +1140,9 @@
             "_meta": {
               "fastmcp": {
                 "tags": []
+              },
+              "io.kubed/skill": {
+                "plugin": "selenium-flow"
               }
             },
             "description": "<description of plugin/skills/deploying-the-server/SKILL.md>",
@@ -1193,6 +1229,9 @@
             "_meta": {
               "fastmcp": {
                 "tags": []
+              },
+              "io.kubed/skill": {
+                "plugin": "selenium-flow"
               }
             },
             "description": "<description of plugin/skills/driving-a-browser/SKILL.md>",
@@ -1411,6 +1450,9 @@
             "_meta": {
               "fastmcp": {
                 "tags": []
+              },
+              "io.kubed/skill": {
+                "plugin": "selenium-flow"
               }
             },
             "description": "<description of plugin/skills/signing-in/SKILL.md>",
@@ -1519,6 +1561,9 @@
             "_meta": {
               "fastmcp": {
                 "tags": []
+              },
+              "io.kubed/skill": {
+                "plugin": "selenium-flow"
               }
             },
             "description": "<description of plugin/skills/using-the-admin-ui/SKILL.md>",
@@ -1849,6 +1894,11 @@
       "cacheScope": "private",
       "resultType": "complete",
       "skill": {
+        "_meta": {
+          "io.kubed/skill": {
+            "plugin": "selenium-flow"
+          }
+        },
         "frontmatter": "<frontmatter of plugin/skills/building-flows/SKILL.md>",
         "resources": [
           {
@@ -1870,6 +1920,11 @@
       "cacheScope": "private",
       "resultType": "complete",
       "skill": {
+        "_meta": {
+          "io.kubed/skill": {
+            "plugin": "selenium-flow"
+          }
+        },
         "frontmatter": "<frontmatter of plugin/skills/deploying-the-server/SKILL.md>",
         "resources": [
           {
@@ -1891,6 +1946,11 @@
       "cacheScope": "private",
       "resultType": "complete",
       "skill": {
+        "_meta": {
+          "io.kubed/skill": {
+            "plugin": "selenium-flow"
+          }
+        },
         "frontmatter": "<frontmatter of plugin/skills/driving-a-browser/SKILL.md>",
         "resources": [
           {
@@ -1942,6 +2002,11 @@
       "cacheScope": "private",
       "resultType": "complete",
       "skill": {
+        "_meta": {
+          "io.kubed/skill": {
+            "plugin": "selenium-flow"
+          }
+        },
         "frontmatter": "<frontmatter of plugin/skills/signing-in/SKILL.md>",
         "resources": [
           {
@@ -1968,6 +2033,11 @@
       "cacheScope": "private",
       "resultType": "complete",
       "skill": {
+        "_meta": {
+          "io.kubed/skill": {
+            "plugin": "selenium-flow"
+          }
+        },
         "frontmatter": "<frontmatter of plugin/skills/using-the-admin-ui/SKILL.md>",
         "resources": [
           {
