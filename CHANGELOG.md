@@ -25,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `/ready` stays 200 while every browser slot on the Grid is in use, so a readiness probe no longer takes a busy server out of its Service (#312).
+
 ## [0.4.2] - 2026-12-19
 
 ## [0.4.1] - 2026-12-17
