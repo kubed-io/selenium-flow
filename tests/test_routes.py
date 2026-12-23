@@ -126,14 +126,57 @@ def test_health_is_the_shape_the_document_publishes(server):
         jsonschema.validate(health["components"][key], documented[key])
 
 
-def test_a_grid_that_is_not_ready_fails_readiness(server, monkeypatch):
-    monkeypatch.setattr(server.actions.grid, "status", lambda *a, **k: {"value": {"ready": False}})
-    monkeypatch.setattr(server.actions.grid, "session_count", lambda: 0)
+def _grid_node(availability=None, *, busy=0, free=0):
+    """A node as `GET /status` lists it; without `availability` when None."""
+    slots = [{"session": {"sessionId": f"browser-{n}"}} for n in range(busy)]
+    node = {"slots": slots + [{"session": None}] * free}
+    return node if availability is None else {"availability": availability, **node}
+
+
+def _ready_with(server, monkeypatch, value):
+    """`/ready`'s answer when the Grid's `/status` holds `value`."""
+    monkeypatch.setattr(server.actions.grid, "status", lambda *a, **k: {"value": value})
+    monkeypatch.setattr(server.actions.grid, "session_count", lambda: 1)
     with TestClient(server.mcp.server.http_app()) as client:
-        ready = client.get("/ready")
+        return client.get("/ready")
+
+
+@pytest.mark.parametrize(
+    "nodes",
+    [
+        pytest.param([_grid_node("UP", busy=1)], id="up-and-full"),
+        pytest.param([_grid_node(busy=1)], id="no-availability-and-full"),
+        pytest.param([_grid_node("DRAINING", busy=1, free=1)], id="draining-with-a-browser"),
+        pytest.param(
+            [_grid_node("DOWN", busy=1), _grid_node("UP", busy=1)], id="one-down-one-up"
+        ),
+    ],
+)
+def test_a_grid_with_no_room_is_ready_while_a_node_serves(server, monkeypatch, nodes):
+    """The Grid says `ready: false` once it has no room for a new browser. A
+    503 then would cut callers off from the browsers they hold."""
+    ready = _ready_with(server, monkeypatch, {"ready": False, "nodes": nodes})
+    assert ready.status_code == 200
+    assert ready.json()["components"]["grid"] == {
+        "status": "ok", "detail": "1 browser on the Grid"}
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        pytest.param({"ready": False}, id="nodes-not-listed"),
+        pytest.param({"ready": False, "nodes": []}, id="no-nodes"),
+        pytest.param({"ready": False, "nodes": [_grid_node("DOWN", busy=1)]}, id="down"),
+        pytest.param(
+            {"ready": False, "nodes": [_grid_node("DRAINING", free=1)]}, id="draining-and-empty"
+        ),
+    ],
+)
+def test_a_grid_with_no_node_serving_fails_readiness(server, monkeypatch, value):
+    ready = _ready_with(server, monkeypatch, value)
     assert ready.status_code == 503
     assert ready.json()["components"]["grid"] == {
-        "status": "failed", "detail": "the Grid is not ready"}
+        "status": "failed", "detail": "the Grid has no node up"}
 
 
 def test_no_ops_endpoint_hands_out_the_grids_credentials(monkeypatch):

@@ -84,6 +84,28 @@ class GridHealth(BaseModel):
     workspaces: Literal["memory", "redis"]
 
 
+def _serving(status: dict) -> bool:
+    """Whether a `GET /status` payload shows a Grid that can serve a browser,
+    one it already runs included.
+
+    `value.ready` alone is too narrow: the Grid says false whenever it has no
+    room for a new browser, while it still answers for those it runs.
+    """
+    value = status["value"]
+    if value.get("ready"):
+        return True
+    for node in value.get("nodes") or ():
+        availability = node.get("availability", "UP")
+        if availability == "UP":
+            return True
+        # A draining node refuses new browsers and keeps its own until they end.
+        if availability == "DRAINING" and any(
+            slot.get("session") for slot in node.get("slots") or ()
+        ):
+            return True
+    return False
+
+
 class GridComponent(Component):
     """The Grid on kubed-mcp's probes: `/ready` fails while it cannot serve a
     browser, and `/health` names it."""
@@ -119,19 +141,19 @@ class GridComponent(Component):
             # hung Grid would hold a thread for the default 30 s and its retry.
             # `session_count` takes no timeout and keeps the Grid's default.
             status = grid.status(timeout=SHOWN_TIMEOUT, retry=False)
-            return bool(status["value"]["ready"]), grid.session_count()
+            return _serving(status), grid.session_count()
 
         try:
             # In a thread: a Grid that has gone away blocks these synchronous
             # calls until they time out, and on the loop every request would
             # stall with them.
-            ready, running = await asyncio.to_thread(ask)
+            serving, running = await asyncio.to_thread(ask)
         except Exception as exc:  # noqa: BLE001 - a probe answers, never raises
             return Readiness(
                 status="failed", detail=urls.scrub(faults.message(exc), grid.url)
             )
-        if not ready:
-            return Readiness(status="failed", detail="the Grid is not ready")
+        if not serving:
+            return Readiness(status="failed", detail="the Grid has no node up")
         return Readiness(
             status="ok",
             detail=f"{running} browser{'s' if running != 1 else ''} on the Grid",
