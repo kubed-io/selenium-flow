@@ -25,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `initialize` reports this server's version, as `/health` does, where it reported FastMCP's (#318).
+
 ## [0.4.2] - 2026-12-19
 
 ## [0.4.1] - 2026-12-17
