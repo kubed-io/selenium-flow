@@ -4,7 +4,7 @@ name: 🏷️ PR Labels
 # applying `no changelog` passes the gate. It runs no gate of its own: the merge box reads the
 # latest run of EACH workflow, so a PR Tasks here could never replace a failed one in pr.yml
 # (quick-mcp #73), and a label run of pr.yml itself, its checks skipped, hid their passes
-# (quick-mcp #65). Re-running the job also re-runs `Checks`, which hands the PR to the review.
+# (quick-mcp #65). Re-running the job also re-runs `Checks`.
 
 on:
   pull_request:
