@@ -18,6 +18,7 @@ from importlib.metadata import version
 import pytest
 import uvicorn
 from _pytest.logging import LogCaptureHandler
+from kubed.mcp.auth import OidcAuth, TokenAuth
 from kubed.mcp.logs import LOGS
 
 from kubed.selenium_flow import config as config_module
@@ -419,6 +420,8 @@ def test_cli_composes_the_store_and_the_grid_and_no_tasks(monkeypatch):
     assert [type(c) for c in seen["components"]] == [
         WorkspaceStoreComponent,
         GridComponent,
+        TokenAuth,
+        OidcAuth,
     ]
 
 

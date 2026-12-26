@@ -15,6 +15,7 @@ from kubed.mcp import (
     Refused,
     TelemetrySettings,
 )
+from kubed.mcp import auth as mcp_auth
 from kubed.mcp.cli import Invocation
 from kubed.mcp.plugins import PluginError
 from kubed.mcp.store import StoreUnavailable
@@ -156,12 +157,13 @@ def cli(
     """The `selenium-flow` command: a `Cli` composed for this call, with
     components of its own. Nothing at module level here keeps them or the
     server they are bound to, and no two calls share either."""
+    # Only these two bind to the server; kubed-mcp's sign-in has no `bind`.
     bound = (WorkspaceStoreComponent(), GridComponent())
     return Cli(
         "selenium-flow",
         build=lambda loaded: build(loaded, bound),
         sections=SECTIONS,
-        components=bound,
+        components=(*bound, mcp_auth.TokenAuth(), mcp_auth.OidcAuth()),
         commands={
             "serve": Command(_serve, "build", "run the server (the default)"),
             "check": Command(

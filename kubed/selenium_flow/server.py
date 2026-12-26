@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from kubed.mcp import Component, LoadedConfig, QuickMCP
+from kubed.mcp import auth as mcp_auth
 from starlette.middleware import Middleware
 
 from . import capture as capture_module
@@ -211,10 +212,13 @@ class SeleniumMCP:
             )
             loading["sections"] = SECTIONS
             # Handed this server before it has built what they read: each
-            # reads it only when called, at start or on a probe.
+            # reads it only when called, at start or on a probe. kubed-mcp's
+            # sign-in is `/mcp`'s auth (AUTH-55).
             loading["components"] = [
                 WorkspaceStoreComponent(self),
                 GridComponent(self),
+                mcp_auth.TokenAuth(),
+                mcp_auth.OidcAuth(),
             ]
         try:
             # The name is the skill's namespace too: skill://<SERVER_NAME>/<skill>.
@@ -508,10 +512,9 @@ class SeleniumMCP:
         )
 
         # The token turns on auth for both surfaces; without one the server is
-        # open. `oidc` adds a JWT beside it on /mcp, and the admin door also
+        # open. `/mcp` is kubed-mcp's sign-in, a component; the admin door also
         # admits an admin-UI JWT when `oidc.client_id` is set.
-        self.doors = http_auth.doors(settings)
-        self.mcp.auth = self.doors.mcp
+        self.admin_door = http_auth.admin_door(settings)
 
         # Built above, because the routes and the workspaces hold it too; the
         # tools are handed it as `Inject[Actions]`.
@@ -687,7 +690,7 @@ class SeleniumMCP:
             settings_payload=lambda: describe(self.settings, self.sources),
             link_ttl=settings.link_ttl,
             frame_ancestors=settings.security.frame_ancestors,
-            door=self.doors.admin,
+            door=self.admin_door,
             oidc_page=admin_page.sign_in(settings.oidc),
             capture=self.capture,
             live=settings.live,

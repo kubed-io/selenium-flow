@@ -3,7 +3,8 @@
 The principal is kubed-mcp's `Principal`. Two kinds reach a caller, from the two
 credentials `/mcp` accepts: the server token, which is the operator and so the
 admin (`TOKEN`), and a JWT from the configured OIDC issuer, which is a subject.
-Built by the verifiers in ``http/auth.py`` and carried on ``Caller``. A
+Built by kubed-mcp's sign-in on `/mcp` (read by ``mcp/clients.py``) and by
+the admin door in ``http/auth.py``, and carried on ``Caller``. A
 principal decides two things only: the caller's own session, which a call that
 names none acts in (`sessions.own_name`), and who holds a session, which no
 other subject may use (`subject_of`, `Workspaces._holds`). `ours` is the one

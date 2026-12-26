@@ -1,10 +1,11 @@
-"""Who may come in: the server's token, and the doors that also take a JWT.
+"""Who may come in: the server's token, and the admin door that also takes a JWT.
 
 `authorized` checks the server's token for the routes that take nothing else:
 the action endpoints and the secrets listing. The admin API and its event
 stream ask `AdminDoor`: the token, or a JWT the admin UI signed in for with the
-configured OIDC issuer, holding an admin role. `/mcp`'s verifiers are built here
-too, and one `OidcVerifier` serves both doors.
+configured OIDC issuer, holding an admin role. Its `OidcVerifier` is the admin
+door's own. `/mcp` is kubed-mcp's `TokenAuth` and `OidcAuth`, with their own
+verifiers (AUTH-55).
 
 `links.py` is the other half: a signed URL for something that cannot send a
 header.
@@ -22,14 +23,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from kubed.mcp import Config
-from kubed.mcp.auth import (
-    AccessToken,
-    AuthProvider,
-    JWTVerifier,
-    MultiAuth,
-    Principal,
-    TokenVerifier,
-)
+from kubed.mcp.auth import JWTVerifier, Principal
 from starlette.requests import Request
 
 from .. import config
@@ -71,13 +65,7 @@ def _same(given: str, token: str) -> bool:
     return hmac.compare_digest(given.encode(), token.encode())
 
 
-# ---- the MCP door: verifiers FastMCP runs on /mcp ----
-
-# Clock skew the issuer and this server may disagree by, for `nbf`.
-NBF_LEEWAY = 60
-
-# The client id the server token reports as. Shown nowhere; FastMCP needs one.
-CLIENT_ID = "selenium-flow"
+# ---- the admin door's JWT verifier ----
 
 # Seconds between JWKS fetch attempts. Without one, any bearer with an unknown
 # kid is a GET to the issuer. Keycloak signs with a newly added key at once, so
@@ -100,32 +88,17 @@ def _retrieve(fetch: asyncio.Future) -> None:
         fetch.exception()
 
 
-class PrincipalToken(AccessToken):
-    """An access token that says who it is, so nothing re-reads its claims."""
+@dataclass(frozen=True)
+class Verified:
+    """A JWT the admin door's verifier passed: its claims, and who it is."""
 
+    claims: dict[str, Any]
     principal: Principal
 
 
-class ServerTokenVerifier(TokenVerifier):
-    """The server token on `/mcp`: the admin. Constant-time, unlike a dict lookup."""
-
-    def __init__(self, token: str):
-        super().__init__()
-        self._token = token
-
-    async def verify_token(self, token: str) -> AccessToken | None:
-        if not _same(token, self._token):
-            return None
-        return PrincipalToken(
-            token=token, client_id=CLIENT_ID, scopes=[], principal=TOKEN
-        )
-
-
 class OidcVerifier(JWTVerifier):
-    """A JWT from the configured issuer: signature, iss, aud, exp, then a role.
-
-    No routes: the gateway serves the protected-resource metadata and the issuer
-    serves the rest. A missing role is a refusal like any other, so a 401.
+    """A JWT from the configured issuer, for the admin door alone: signature,
+    iss, aud, exp and nbf, then who it is. The door applies its own roles.
     """
 
     def __init__(self, oidc: config.OidcSettings, *, http_client=None):
@@ -139,7 +112,6 @@ class OidcVerifier(JWTVerifier):
             http_client=http_client,
             **native,
         )
-        self._roles = frozenset(oidc.roles)
         self._roles_claim = oidc.roles_claim
         self._floor = JWKS_REFETCH_FLOOR  # read once: the floor it was built with
         self._fetched_at: float | None = None
@@ -164,26 +136,21 @@ class OidcVerifier(JWTVerifier):
         fetch.add_done_callback(_retrieve)
         return await asyncio.shield(fetch)
 
-    async def verify_jwt(self, token: str) -> PrincipalToken | None:
-        """Signature, iss, aud, exp and nbf: everything but a role.
-
-        The admin door asks this and applies its own roles; `/mcp` asks
-        `verify_token`, which adds `oidc.roles`.
-        """
+    async def verify_jwt(self, token: str) -> Verified | None:
+        """Signature, iss, aud, exp and nbf: everything but a role."""
         verified = await super().verify_token(token)
         if verified is None:
             return None
         claims = verified.claims
-        # FastMCP checks `exp` only when present and never looks at `nbf`; a
-        # token that never expires, or is not yet valid, is refused here.
+        # FastMCP checks `exp` only when present, and refuses an `nbf` more than
+        # 30 s ahead only when it compares: a token that never expires, or whose
+        # `nbf` is not a number, is refused here (AUTH-11).
         exp, nbf = claims.get("exp"), claims.get("nbf")
         if isinstance(exp, bool) or not isinstance(exp, (int, float)):
             _log_refusal("no numeric exp", claims)
             return None
         if nbf is not None and (
-            isinstance(nbf, bool)
-            or not isinstance(nbf, (int, float))
-            or nbf > time.time() + NBF_LEEWAY
+            isinstance(nbf, bool) or not isinstance(nbf, (int, float))
         ):
             _log_refusal("nbf not numeric or in the future", claims)
             return None
@@ -197,16 +164,11 @@ class OidcVerifier(JWTVerifier):
             # A session is held by its subject: a token with none is nobody's.
             _log_refusal("no sub or preferred_username", claims)
             return None
-        return PrincipalToken(**verified.model_dump(), principal=principal)
+        return Verified(claims, principal)
 
-    async def verify_token(self, token: str) -> AccessToken | None:
-        verified = await self.verify_jwt(token)
-        if verified is None:
-            return None
-        if self._roles and not self._roles.intersection(verified.principal.roles):
-            _log_refusal("no allowed role", verified.claims)
-            return None
-        return verified
+
+# The subject kubed-mcp gives a caller on a server that checks none.
+ANONYMOUS_SUBJECT = "anonymous"
 
 
 def _reserved(sub) -> bool:
@@ -214,7 +176,7 @@ def _reserved(sub) -> bool:
     kubed-mcp refuses: the token's, an anonymous caller's, or one made from a
     username (AUTH-57). A `default` is not: `principal.ours` maps it."""
     return isinstance(sub, str) and (
-        sub in ("anonymous", ADMIN_SUBJECT) or sub.startswith(FROM_USERNAME)
+        sub in (ANONYMOUS_SUBJECT, ADMIN_SUBJECT) or sub.startswith(FROM_USERNAME)
     )
 
 
@@ -265,8 +227,8 @@ class AdminDoor:
 
     The server token, as ever; and, when the admin UI signs in with OIDC
     (`oidc.client_id`), a JWT minted for that client holding one of
-    `oidc.admin_roles`. The JWT check is `/mcp`'s own verifier minus its role,
-    so `oidc.roles` does not apply here and one JWKS cache serves both.
+    `oidc.admin_roles`. The JWT check is the door's own `OidcVerifier`, with
+    its own JWKS cache, and `oidc.roles` does not apply here.
     """
 
     def __init__(
@@ -304,37 +266,21 @@ class AdminDoor:
         return verified.principal
 
 
-@dataclass(frozen=True)
-class Doors:
-    """Both doors a server has, built from one verifier."""
-
-    mcp: AuthProvider | None
-    admin: AdminDoor
-
-
-def doors(settings: Config, *, http_client=None) -> Doors:
-    """`/mcp`'s verifiers and the admin door, sharing one `OidcVerifier`."""
+def admin_door(settings: Config, *, http_client=None) -> AdminDoor:
+    """The admin door ``settings`` make: open with no token, the token alone,
+    or the token and an admin-UI JWT when `oidc.client_id` is set."""
     problem = config.oidc_problem(settings)
     if problem:
         raise config.ConfigError(problem)
     token = settings.auth.token.get_secret_value() if settings.auth.token else None
     if not token:
-        return Doors(None, AdminDoor(None))
-    server_token = ServerTokenVerifier(token)
+        return AdminDoor(None)
     oidc = settings.oidc
-    if not oidc.issuer:
-        return Doors(server_token, AdminDoor(token))
-    jwt = OidcVerifier(oidc, http_client=http_client)
-    admin = AdminDoor(
+    if not oidc.issuer or not oidc.client_id:
+        return AdminDoor(token)
+    return AdminDoor(
         token,
-        jwt if oidc.client_id else None,
+        OidcVerifier(oidc, http_client=http_client),
         client_id=oidc.client_id,
         roles=oidc.admin_roles,
     )
-    # The token first: a string compare, where a JWT costs a signature check.
-    return Doors(MultiAuth(verifiers=[server_token, jwt]), admin)
-
-
-def provider(settings: Config, *, http_client=None) -> AuthProvider | None:
-    """What `/mcp` checks a bearer with: nothing, the token, or the token then a JWT."""
-    return doors(settings, http_client=http_client).mcp
