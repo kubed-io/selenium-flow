@@ -39,8 +39,14 @@ REF = {"name": "w", "key": "password"}
 
 
 def new(name="app", **over):
-    return parse({"name": name, "keys": {"password": "hunter2-value"},
-                  "allowed_urls": [A], **over})
+    return parse(
+        {
+            "name": name,
+            "keys": {"password": "hunter2-value"},
+            "allowed_urls": [A],
+            **over,
+        }
+    )
 
 
 @pytest.fixture
@@ -59,8 +65,12 @@ def temp(keys, clock):
 
 
 def catalogue(temp, *sources, overlays=(), mapped=None):
-    return Catalogue([*sources, TempSecrets(temp)], clock=lambda: 0.0, overlays=list(overlays),
-                     workspace_sources=[*([mapped] if mapped else []), WorkspaceTempSecrets(temp)])
+    return Catalogue(
+        [*sources, TempSecrets(temp)],
+        clock=lambda: 0.0,
+        overlays=list(overlays),
+        workspace_sources=[*([mapped] if mapped else []), WorkspaceTempSecrets(temp)],
+    )
 
 
 def scoped(listing):
@@ -103,20 +113,28 @@ def test_a_directory_over_a_global_temp_secret_lists_it_shadowed(tmp_path, temp)
     assert view.entry("w")["origins"][0]["source"] == "filesystem"
     assert view.value("w", "password") == "dir-111"
     assert [e["refused"] for e in view.listing()["secrets"] if e.get("temp")] == [
-        SHADOWED.format(name="w")]
+        SHADOWED.format(name="w")
+    ]
 
 
 def test_secrets_entries_never_merges_onto_a_temp_secret(temp):
     temp.add("global", new("w"))
     config = ConfigEntries(
-        {"w": SecretEntry(allowed_urls=["https://b.example.com"],
-                          keys={"password": {"env": "W_PW"}})},
-        "cfg", environ={"W_PW": "cfg-222"})
+        {
+            "w": SecretEntry(
+                allowed_urls=["https://b.example.com"],
+                keys={"password": {"env": "W_PW"}},
+            )
+        },
+        "cfg",
+        environ={"W_PW": "cfg-222"},
+    )
     view = catalogue(temp, overlays=[config]).view("a")
     assert view.entry("w")["origins"] == [{"source": "config", "location": "cfg"}]
     assert view.value("w", "password") == "cfg-222"
     assert [e["refused"] for e in view.listing()["secrets"] if e.get("temp")] == [
-        SHADOWED.format(name="w")]
+        SHADOWED.format(name="w")
+    ]
 
 
 def test_a_mapping_over_a_workspace_temp_secret_lists_it_shadowed(temp):
@@ -124,14 +142,19 @@ def test_a_mapping_over_a_workspace_temp_secret_lists_it_shadowed(temp):
     mapped = MappedSource({"a": {"w": ([A], {"password": "map-333"})}})
     view = catalogue(temp, mapped=mapped).view("a")
     assert view.value("w", "password") == "map-333"
-    assert [e["refused"] for e in view.own() if e.get("temp")] == [SHADOWED.format(name="w")]
+    assert [e["refused"] for e in view.own() if e.get("temp")] == [
+        SHADOWED.format(name="w")
+    ]
 
 
 def test_a_global_secret_over_a_workspace_temp_secret_is_a_temp_clash(tmp_path, temp):
     make_secret(tmp_path, "w", password="dir-111", _allowed_urls=A)
     temp.add("a", new("w"))
-    assert catalogue(temp, FilesystemSource(tmp_path)).view("a").own()[0]["refused"] == (
-        "a global secret is named `w`: delete this temp secret and add it under another name")
+    assert catalogue(temp, FilesystemSource(tmp_path)).view("a").own()[0][
+        "refused"
+    ] == (
+        "a global secret is named `w`: delete this temp secret and add it under another name"
+    )
 
 
 def test_a_save_naming_a_workspace_temp_secret_is_refused(temp):
@@ -140,7 +163,8 @@ def test_a_save_naming_a_workspace_temp_secret_is_refused(temp):
     with pytest.raises(ValueError) as refused:
         catalogue(temp).refuse_clash("a", config)
     assert str(refused.value) == (
-        "`secrets.entries.w`: a temp secret in this workspace is named `w`: delete it first")
+        "`secrets.entries.w`: a temp secret in this workspace is named `w`: delete it first"
+    )
     catalogue(temp).refuse_clash("b", config)
 
 
@@ -227,8 +251,10 @@ def test_holders_list_a_workspace_holding_only_temp_secrets(temp):
     temp.add("b", new("w"))
     cat = catalogue(temp)
     assert cat.holders() == ["b"]
-    assert [(e["name"], e["scope"], e.get("workspace"))
-            for e in cat.listing_all(cat.holders())["secrets"]] == [("w", "workspace", "b")]
+    assert [
+        (e["name"], e["scope"], e.get("workspace"))
+        for e in cat.listing_all(cat.holders())["secrets"]
+    ] == [("w", "workspace", "b")]
 
 
 def test_holder_of_names_who_holds_a_name(tmp_path, temp):
@@ -238,10 +264,16 @@ def test_holder_of_names_who_holds_a_name(tmp_path, temp):
     mapped = MappedSource({"a": {"m": ([A], {"password": "map-333"})}})
     cat = catalogue(temp, FilesystemSource(tmp_path), mapped=mapped)
     assert [cat.holder_of(n) for n in ("d", "g", "w")] == [
-        "a secret in secrets.dirs", "a global temp secret", None]
+        "a secret in secrets.dirs",
+        "a global temp secret",
+        None,
+    ]
     assert [cat.holder_of(n, "a") for n in ("d", "m", "w", "x")] == [
-        "a secret in secrets.dirs", "a secret this workspace maps in its workspace.yaml",
-        "a temp secret in this workspace", None]
+        "a secret in secrets.dirs",
+        "a secret this workspace maps in its workspace.yaml",
+        "a temp secret in this workspace",
+        None,
+    ]
 
 
 def test_from_settings_builds_the_temp_kinds_from_the_given_store(temp):
@@ -271,8 +303,12 @@ def test_a_bad_temp_key_stops_the_boot_without_its_content(tmp_path):
     key = tmp_path / "temp.key"
     key.write_text("c2hvcnQ=")
     with pytest.raises(ConfigError) as refused:
-        SeleniumMCP({"grid": {"url": "http://grid.invalid:4444"},
-                     "secrets": {"temp": {"key": {"file": str(key)}}}})
+        SeleniumMCP(
+            {
+                "grid": {"url": "http://grid.invalid:4444"},
+                "secrets": {"temp": {"key": {"file": str(key)}}},
+            }
+        )
     assert str(key) in str(refused.value) and "c2hvcnQ" not in str(refused.value)
 
 
@@ -287,10 +323,13 @@ def test_the_boot_line_says_where_temp_secrets_live_and_whether_sealed():
     sealed = TempStore(FlakyKeys(Clock()), engine="redis", prefix="p:", key=bytes(32))
     cat = secrets.from_settings(SecretsSettings(), temp=sealed)
     assert main._secrets_summary(cat, SecretsSettings(), sealed) == (
-        "0 dirs, 0 from config, temp in redis, encrypted")
+        "0 dirs, 0 from config, temp in redis, encrypted"
+    )
 
 
-def test_a_workspace_kept_only_by_temp_secrets_lasts_until_the_last_expires(temp, clock):
+def test_a_workspace_kept_only_by_temp_secrets_lasts_until_the_last_expires(
+    temp, clock
+):
     store = MemoryStore(ttl=600, clock=clock)
     store.keepers = Keepers([TempKeeper(temp)])
     temp.retained = store.retain

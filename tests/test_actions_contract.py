@@ -136,9 +136,15 @@ SCREENS = {
 FILE_A = "https://app.test/#/workspace?team-id=T&file-id=A"
 FILE_B = "https://app.test/#/workspace?team-id=T&file-id=B"
 ROUTE_TITLES = {
-    LOGIN: "Login", DASHBOARD: "Dashboard", PAGE: "Example", SIGN_IN: "Login",
-    DOCS: "Docs", FILE_A: "File A", FILE_B: "File B",
-    **dict.fromkeys(SAME_SCREEN, "Docs"), **SCREENS,
+    LOGIN: "Login",
+    DASHBOARD: "Dashboard",
+    PAGE: "Example",
+    SIGN_IN: "Login",
+    DOCS: "Docs",
+    FILE_A: "File A",
+    FILE_B: "File B",
+    **dict.fromkeys(SAME_SCREEN, "Docs"),
+    **SCREENS,
 }
 
 
@@ -399,7 +405,9 @@ def test_a_hash_routes_own_query_is_part_of_its_screen(actions, router):
 
 
 @pytest.mark.parametrize("to", SCREENS)
-def test_a_move_to_another_path_or_route_waits_for_its_title(actions, router, clock, to):
+def test_a_move_to_another_path_or_route_waits_for_its_title(
+    actions, router, clock, to
+):
     driver = router()
     _at(driver, DOCS)
     result = actions.execute_script("abc", _move(to))
@@ -497,7 +505,10 @@ def test_extract_returns_html_text_and_page_state_and_nothing_else(actions, scri
     driver.scripts[EXTRACT_JS] = "<i>hello</i>"
     result = actions.extract("abc", selector={"css": "#x"})
     assert result == {
-        "html": "<i>hello</i>", "text": "hello", "url": PAGE, "title": "Example",
+        "html": "<i>hello</i>",
+        "text": "hello",
+        "url": PAGE,
+        "title": "Example",
     }
 
 
@@ -505,7 +516,10 @@ def test_write_reads_back_nothing_from_a_password_field(actions, scripted):
     driver = scripted()
     element = driver.element
     answers = {"type": "password", "value": "hunter22"}
-    element.get_attribute = lambda name: (element._do("get_attribute", name), answers.get(name))[1]
+    element.get_attribute = lambda name: (
+        element._do("get_attribute", name),
+        answers.get(name),
+    )[1]
     result = actions.write("abc", "hunter22", selector={"css": "#x"})
     assert result["value"] is None
 
@@ -575,7 +589,9 @@ def test_execute_script_returns_whatever_the_page_answered_unshaped(actions, scr
     assert result == {"result": answer, "url": PAGE, "title": "Example"}
 
 
-def test_execute_script_with_no_answer_reports_none_not_a_missing_key(actions, scripted):
+def test_execute_script_with_no_answer_reports_none_not_a_missing_key(
+    actions, scripted
+):
     scripted()
     assert actions.execute_script("abc", "x()")["result"] is None
 
@@ -590,9 +606,7 @@ REFUSED = {
         "abc", "click", selector=BOTH, url=PAGE
     ),
     "interact: no selector": lambda a: a.interact("abc", "click", url=PAGE),
-    "drag: no destination": lambda a: a.drag(
-        "abc", selector={"css": "a"}, url=PAGE
-    ),
+    "drag: no destination": lambda a: a.drag("abc", selector={"css": "a"}, url=PAGE),
     "write: selector names both": lambda a: a.write(
         "abc", "x", selector=BOTH, url=PAGE
     ),
@@ -612,23 +626,15 @@ REFUSED = {
     "tab: close takes no url": lambda a: a.tab("abc", "close", url="x"),
     "tab: list takes neither": lambda a: a.tab("abc", "list", id="t1"),
     "tab: an id is t<n>": lambda a: a.tab("abc", "switch", id="2"),
-    "tab: open url scheme": lambda a: a.tab(
-        "abc", "open", url="javascript:alert(1)"
-    ),
+    "tab: open url scheme": lambda a: a.tab("abc", "open", url="javascript:alert(1)"),
     "frame: unknown action": lambda a: a.frame("abc", "bogus"),
     "frame: switch names no frame": lambda a: a.frame("abc", "switch"),
-    "extract: selector names both": lambda a: a.extract(
-        "abc", selector=BOTH, url=PAGE
-    ),
-    "frame: selector names both": lambda a: a.frame(
-        "abc", "switch", selector=BOTH
-    ),
+    "extract: selector names both": lambda a: a.extract("abc", selector=BOTH, url=PAGE),
+    "frame: selector names both": lambda a: a.frame("abc", "switch", selector=BOTH),
     "screenshot: selector names both": lambda a: a.screenshot(
         "abc", selector=BOTH, url=PAGE
     ),
-    "outline: selector names both": lambda a: a.outline(
-        "abc", selector=BOTH, url=PAGE
-    ),
+    "outline: selector names both": lambda a: a.outline("abc", selector=BOTH, url=PAGE),
     "upload_file: selector names both": lambda a: a.upload_file(
         "abc", selector=BOTH, text="x", url=PAGE
     ),
@@ -676,17 +682,29 @@ AT = {"css": "#x"}
 ARRIVE = ["reconnect", "execute_script"]
 ROADS = {
     "navigate": (
-        {}, lambda a: a.navigate("abc", OTHER),
+        {},
+        lambda a: a.navigate("abc", OTHER),
         [*ARRIVE, "get", "current_url", "title"],
     ),
     "interact click": (
-        {}, lambda a: a.interact("abc", "click", selector=AT, url=OTHER),
-        [*ARRIVE, "current_url", "get", "find_elements", "element.is_displayed",
-         "element.is_enabled", "execute_script", "element.click", "current_url",
-         "title"],
+        {},
+        lambda a: a.interact("abc", "click", selector=AT, url=OTHER),
+        [
+            *ARRIVE,
+            "current_url",
+            "get",
+            "find_elements",
+            "element.is_displayed",
+            "element.is_enabled",
+            "execute_script",
+            "element.click",
+            "current_url",
+            "title",
+        ],
     ),
     "interact hover": (
-        {}, lambda a: a.interact("abc", "hover", selector=AT),
+        {},
+        lambda a: a.interact("abc", "hover", selector=AT),
         [*ARRIVE, "find_elements", "current_url", "title"],
     ),
     "drag": (
@@ -695,58 +713,139 @@ ROADS = {
         # Task 19: no `execute_script` between the wait and the drop. The
         # window's size comes back with the approach's landing (center.js),
         # so the separate viewport read is gone.
-        [*ARRIVE, "current_url", "get", "find_elements", "element.is_displayed",
-         "element.is_enabled", "execute", "current_url", "title"],
+        [
+            *ARRIVE,
+            "current_url",
+            "get",
+            "find_elements",
+            "element.is_displayed",
+            "element.is_enabled",
+            "execute",
+            "current_url",
+            "title",
+        ],
     ),
     "frame switch": (
-        {}, lambda a: a.frame("abc", "switch", selector=AT),
-        [*ARRIVE, "find_element", "switch_to.frame", "execute_script",
-         "current_url", "title"],
+        {},
+        lambda a: a.frame("abc", "switch", selector=AT),
+        [
+            *ARRIVE,
+            "find_element",
+            "switch_to.frame",
+            "execute_script",
+            "current_url",
+            "title",
+        ],
     ),
     "frame default": (
-        {}, lambda a: a.frame("abc", "default"),
-        [*ARRIVE, "switch_to.default_content", "execute_script", "current_url",
-         "title"],
+        {},
+        lambda a: a.frame("abc", "default"),
+        [
+            *ARRIVE,
+            "switch_to.default_content",
+            "execute_script",
+            "current_url",
+            "title",
+        ],
     ),
     "resize": (
-        {}, lambda a: a.resize("abc", width=500),
-        [*ARRIVE, "get_window_size", "set_window_size", "get_window_size",
-         "current_url", "title"],
+        {},
+        lambda a: a.resize("abc", width=500),
+        [
+            *ARRIVE,
+            "get_window_size",
+            "set_window_size",
+            "get_window_size",
+            "current_url",
+            "title",
+        ],
     ),
     "dialog": (
-        {"dialog": DIALOG}, lambda a: a.dialog("abc", "accept"),
-        [*ARRIVE, "switch_to.alert", "alert.text", "alert.accept", "current_url",
-         "title"],
+        {"dialog": DIALOG},
+        lambda a: a.dialog("abc", "accept"),
+        [
+            *ARRIVE,
+            "switch_to.alert",
+            "alert.text",
+            "alert.accept",
+            "current_url",
+            "title",
+        ],
     ),
     "upload_file": (
-        {}, lambda a: a.upload_file("abc", selector=AT, text="hi", url=OTHER),
-        [*ARRIVE, "current_url", "get", "set.file_detector", "find_element",
-         "element.send_keys", "current_url", "title"],
+        {},
+        lambda a: a.upload_file("abc", selector=AT, text="hi", url=OTHER),
+        [
+            *ARRIVE,
+            "current_url",
+            "get",
+            "set.file_detector",
+            "find_element",
+            "element.send_keys",
+            "current_url",
+            "title",
+        ],
     ),
     "write": (
-        {}, lambda a: a.write("abc", "hi", selector=AT, url=OTHER),
-        [*ARRIVE, "current_url", "get", "find_elements", "element.is_displayed",
-         "element.is_enabled", "execute_script", "element.send_keys",
-         "element.get_attribute", "element.get_attribute", "current_url", "title"],
+        {},
+        lambda a: a.write("abc", "hi", selector=AT, url=OTHER),
+        [
+            *ARRIVE,
+            "current_url",
+            "get",
+            "find_elements",
+            "element.is_displayed",
+            "element.is_enabled",
+            "execute_script",
+            "element.send_keys",
+            "element.get_attribute",
+            "element.get_attribute",
+            "current_url",
+            "title",
+        ],
     ),
     "press_key at an element": (
-        {}, lambda a: a.press_key("abc", "Tab", selector=AT, url=OTHER),
-        [*ARRIVE, "current_url", "get", "find_elements", "element.is_displayed",
-         "element.is_enabled", "element.send_keys", "current_url", "title"],
+        {},
+        lambda a: a.press_key("abc", "Tab", selector=AT, url=OTHER),
+        [
+            *ARRIVE,
+            "current_url",
+            "get",
+            "find_elements",
+            "element.is_displayed",
+            "element.is_enabled",
+            "element.send_keys",
+            "current_url",
+            "title",
+        ],
     ),
     "press_key wherever focus is": (
-        {}, lambda a: a.press_key("abc", "Tab"),
-        [*ARRIVE, "switch_to.active_element", "element.send_keys", "current_url",
-         "title"],
+        {},
+        lambda a: a.press_key("abc", "Tab"),
+        [
+            *ARRIVE,
+            "switch_to.active_element",
+            "element.send_keys",
+            "current_url",
+            "title",
+        ],
     ),
     "outline": (
         {"scripts": {"": {"elements": [], "total": 0}}},
         lambda a: a.outline("abc", selector=AT, url=OTHER),
-        [*ARRIVE, "current_url", "get", "find_element", "execute_script",
-         "current_url", "title"],
+        [
+            *ARRIVE,
+            "current_url",
+            "get",
+            "find_element",
+            "execute_script",
+            "current_url",
+            "title",
+        ],
     ),
     "execute_script": (
-        {}, lambda a: a.execute_script("abc", "return 1", url=OTHER),
+        {},
+        lambda a: a.execute_script("abc", "return 1", url=OTHER),
         [*ARRIVE, "current_url", "get", "execute_script", "current_url", "title"],
     ),
     "assert": (
@@ -755,15 +854,31 @@ ROADS = {
         [*ARRIVE, "current_url", "get", "execute_script", "current_url", "title"],
     ),
     "extract": (
-        {}, lambda a: a.extract("abc", selector=AT, url=OTHER),
-        [*ARRIVE, "current_url", "get", "find_element", "execute_script",
-         "current_url", "title"],
+        {},
+        lambda a: a.extract("abc", selector=AT, url=OTHER),
+        [
+            *ARRIVE,
+            "current_url",
+            "get",
+            "find_element",
+            "execute_script",
+            "current_url",
+            "title",
+        ],
     ),
     "screenshot": (
-        {}, lambda a: a.screenshot("abc", selector=AT, width=400, url=OTHER,
-                                   save=False),
-        [*ARRIVE, "current_url", "get", "get_window_size", "set_window_size",
-         "find_element", "current_url", "title"],
+        {},
+        lambda a: a.screenshot("abc", selector=AT, width=400, url=OTHER, save=False),
+        [
+            *ARRIVE,
+            "current_url",
+            "get",
+            "get_window_size",
+            "set_window_size",
+            "find_element",
+            "current_url",
+            "title",
+        ],
     ),
 }
 
@@ -810,8 +925,9 @@ def test_print_reads_the_page_once_it_is_kept(actions, monkeypatch):
     driver = CountingDriver()
     monkeypatch.setattr(actions.grid, "reconnect", driver.reconnect)
     monkeypatch.setattr(
-        CountingDriver, "page_source", property(lambda d: d.log.append(("page_source",))
-                                                or "<html/>"),
+        CountingDriver,
+        "page_source",
+        property(lambda d: d.log.append(("page_source",)) or "<html/>"),
         raising=False,
     )
     kept = []
@@ -830,26 +946,64 @@ CENTER = {"at": [10, 10], "scrolled": False, "outside": False, "viewport": [1000
 MOVES = {
     "interact click": (
         lambda a: a.interact("abc", "click", selector=AT),
-        [*ARRIVE, "find_elements", "element.is_displayed", "element.is_enabled",
-         "execute_script", "execute", "execute_script", "execute_script",
-         "element.click", "current_url", "title"],
+        [
+            *ARRIVE,
+            "find_elements",
+            "element.is_displayed",
+            "element.is_enabled",
+            "execute_script",
+            "execute",
+            "execute_script",
+            "execute_script",
+            "element.click",
+            "current_url",
+            "title",
+        ],
     ),
     "interact hover glide": (
         lambda a: a.interact("abc", "hover", selector=AT, glide=True),
-        [*ARRIVE, "find_elements", "execute_script", "execute_script", "execute",
-         "execute_script", "current_url", "title"],
+        [
+            *ARRIVE,
+            "find_elements",
+            "execute_script",
+            "execute_script",
+            "execute",
+            "execute_script",
+            "current_url",
+            "title",
+        ],
     ),
     "drag by an offset": (
         lambda a: a.drag("abc", selector=AT, by_x=5),
-        [*ARRIVE, "find_elements", "element.is_displayed", "element.is_enabled",
-         "execute_script", "execute", "execute_script", "execute", "current_url",
-         "title"],
+        [
+            *ARRIVE,
+            "find_elements",
+            "element.is_displayed",
+            "element.is_enabled",
+            "execute_script",
+            "execute",
+            "execute_script",
+            "execute",
+            "current_url",
+            "title",
+        ],
     ),
     "drag to an element": (
         lambda a: a.drag("abc", selector=AT, to={"css": "#y"}),
-        [*ARRIVE, "find_elements", "element.is_displayed", "element.is_enabled",
-         "execute_script", "execute", "execute_script", "find_elements",
-         "execute_script", "execute", "current_url", "title"],
+        [
+            *ARRIVE,
+            "find_elements",
+            "element.is_displayed",
+            "element.is_enabled",
+            "execute_script",
+            "execute",
+            "execute_script",
+            "find_elements",
+            "execute_script",
+            "execute",
+            "current_url",
+            "title",
+        ],
     ),
 }
 
@@ -935,7 +1089,9 @@ def test_timeouts_not_given_are_neither_applied_nor_echoed(actions, scripted):
     assert set(result["settings"]) == {"browser", "width", "height"}
 
 
-def test_a_timeout_that_cannot_be_read_falls_back_to_the_default_wait(actions, scripted):
+def test_a_timeout_that_cannot_be_read_falls_back_to_the_default_wait(
+    actions, scripted
+):
     """Applied at the fallback, and echoed as zero: what a refresh replays is
     what was asked for, and an unreadable value was not a request."""
     driver = scripted()
@@ -959,7 +1115,9 @@ def test_a_new_browser_is_announced_before_any_step_that_can_fail(actions, scrip
     told = []
     with pytest.raises(RuntimeError):
         actions.open_session(
-            url="https://example.test/", width=640, page_load_timeout=5,
+            url="https://example.test/",
+            width=640,
+            page_load_timeout=5,
             on_created=lambda sid: told.append((sid, driver.names())),
         )
     assert told == [("fresh", [])]
@@ -1025,7 +1183,9 @@ def test_switching_to_a_frame_by_index_uses_the_number_given(actions, scripted):
     assert ("switch_to", "frame", 2) in driver.log
 
 
-def test_switching_to_a_frame_by_selector_goes_into_the_element_found(actions, scripted):
+def test_switching_to_a_frame_by_selector_goes_into_the_element_found(
+    actions, scripted
+):
     driver = scripted()
     actions.frame("abc", selector={"css": "iframe"})
     assert ("switch_to", "frame", driver.element) in driver.log

@@ -266,7 +266,9 @@ def test_a_click_leaves_the_pointer_on_what_it_clicked(actions, moving, monkeypa
     assert actions.pointers.get("abc") == (120.0, 80.0)
 
 
-def test_an_intercepted_click_names_the_match_and_probes_that_element(actions, moving, monkeypatch):
+def test_an_intercepted_click_names_the_match_and_probes_that_element(
+    actions, moving, monkeypatch
+):
     from selenium.common.exceptions import ElementClickInterceptedException
 
     seen = []
@@ -294,8 +296,13 @@ def test_an_intercepted_click_names_the_match_and_probes_that_element(actions, m
     with pytest.raises(ElementClickInterceptedException) as refused:
         actions.interact("abc", "click", selector={"css": "g"})
     message = str(refused.value)
-    assert "element click intercepted: Element <g> is not clickable at point (1350, 546)." in message
-    assert "The selector matched 2; this was [1], the first that could be used." in message
+    assert (
+        "element click intercepted: Element <g> is not clickable at point (1350, 546)."
+        in message
+    )
+    assert (
+        "The selector matched 2; this was [1], the first that could be used." in message
+    )
     assert "paints nothing at its centre" in message
     assert (el,) in seen
 
@@ -317,7 +324,10 @@ def test_scroll_to_does_not_move_the_pointer(actions, moving):
 def test_a_glide_is_off_unless_asked_for(actions, moving):
     actions.interact("abc", "hover", selector={"css": "#go"})
     assert moving[0]["glide"] is False
-    assert actions.interact("abc", "hover", selector={"css": "#go"}, glide=True)["glided"] is True
+    assert (
+        actions.interact("abc", "hover", selector={"css": "#go"}, glide=True)["glided"]
+        is True
+    )
 
 
 def test_the_first_glide_in_a_browser_is_a_jump_and_says_so(actions, moving):
@@ -327,14 +337,19 @@ def test_the_first_glide_in_a_browser_is_a_jump_and_says_so(actions, moving):
     assert result["glided"] is False
     assert "not known" in result["glide_note"]
     # And the next one has a start to plot from.
-    assert actions.interact("abc", "hover", selector={"css": "#go"}, glide=True)["glided"] is True
+    assert (
+        actions.interact("abc", "hover", selector={"css": "#go"}, glide=True)["glided"]
+        is True
+    )
 
 
 @pytest.fixture
 def lands(monkeypatch):
     """`pointer.move` answers with whatever a test sets on the returned dict."""
     answer = {
-        "at": (10.0, 10.0), "glided": False, "nudged": False,
+        "at": (10.0, 10.0),
+        "glided": False,
+        "nudged": False,
         "unknown_start": False,
     }
     monkeypatch.setattr(pointer, "move", lambda *a, **k: dict(answer))
@@ -384,12 +399,15 @@ def test_a_move_that_started_inside_the_target_says_it_stepped_out_first(
     "key",
     [
         pytest.param(
-            "nudged", id="a-move-that-started-outside-the-target-does-not-mention-a-nudge"
+            "nudged",
+            id="a-move-that-started-outside-the-target-does-not-mention-a-nudge",
         ),
         pytest.param("glide_note", id="a-jump-that-was-asked-for-has-no-note"),
     ],
 )
-def test_a_move_that_needed_no_help_says_nothing_about_it(actions, scripted, lands, key):
+def test_a_move_that_needed_no_help_says_nothing_about_it(
+    actions, scripted, lands, key
+):
     scripted()
     assert key not in actions.interact("abc", "hover", selector={"css": "#go"})
 
@@ -400,7 +418,9 @@ def test_an_element_no_path_can_be_plotted_to_says_this_was_a_jump(
     scripted()
     lands["unglideable"] = True
     result = actions.interact("abc", "hover", selector={"css": "#go"}, glide=True)
-    assert "does not fit in the window even scrolled to the middle" in result["glide_note"]
+    assert (
+        "does not fit in the window even scrolled to the middle" in result["glide_note"]
+    )
     assert result["glided"] is False
 
 
@@ -615,7 +635,9 @@ def live(request):
         actions.end_browser(session)
 
 
-needs_grid = pytest.mark.skipif(not GRID_URL, reason="needs a Selenium Grid; set GRID_URL")
+needs_grid = pytest.mark.skipif(
+    not GRID_URL, reason="needs a Selenium Grid; set GRID_URL"
+)
 
 
 @pytest.mark.integration
@@ -706,7 +728,9 @@ def test_a_covered_click_is_still_refused_loudly(live):
     with pytest.raises(ElementClickInterceptedException) as refused:
         actions.interact(session, "click", selector={"css": "#b"})
     assert "div#cover is on top of it" in str(refused.value)
-    assert "like a cookie banner or an overlay" in str(refused.value)  # #cover is position:fixed
+    assert "like a cookie banner or an overlay" in str(
+        refused.value
+    )  # #cover is position:fixed
     assert driver.execute_script("return window.clicked") == 0
 
 
@@ -943,9 +967,7 @@ def test_a_custom_store_without_a_ttl_still_starts_the_server():
 @pytest.mark.parametrize(
     "call",
     [
-        lambda actions: actions.interact(
-            "abc", "click", selector={"css": "#row"}
-        ),
+        lambda actions: actions.interact("abc", "click", selector={"css": "#row"}),
         lambda actions: actions.write("abc", "hello", selector={"css": "#row"}),
     ],
     ids=["interact", "write"],
@@ -1011,7 +1033,9 @@ def test_an_element_replaced_under_the_action_is_found_again(
         "kubed.selenium_flow.core.browser.wait_for_shown",
         lambda *a, **k: browser.Found(finding(), 0, 1),
     )
-    monkeypatch.setattr("kubed.selenium_flow.core.browser.settled", lambda *a, **k: None)
+    monkeypatch.setattr(
+        "kubed.selenium_flow.core.browser.settled", lambda *a, **k: None
+    )
 
     call(actions)
     assert len(found) == 2, "it reused the dead reference instead of finding it again"
@@ -1055,8 +1079,11 @@ def receiving(actions, moving, monkeypatch):
     from kubed.selenium_flow.core import probe
     from tests.test_probe import HIT
 
-    state = {"hit": {**HIT, "element": "rect.bg", "depth": 10, "painted": True},
-             "order": [], "scripts": []}
+    state = {
+        "hit": {**HIT, "element": "rect.bg", "depth": 10, "painted": True},
+        "order": [],
+        "scripts": [],
+    }
 
     class _Driver:
         current_url = "https://example.test/"
@@ -1122,7 +1149,9 @@ def test_hover_and_scroll_to_report_no_receiver(actions, receiving, action):
     assert probe.RECEIVER_JS not in receiving["scripts"]
 
 
-@pytest.mark.parametrize("action,gesture", [("click", "click"), ("double_click", "perform")])
+@pytest.mark.parametrize(
+    "action,gesture", [("click", "click"), ("double_click", "perform")]
+)
 def test_the_receiver_is_read_before_the_gesture(actions, receiving, action, gesture):
     actions.interact("abc", action, selector={"css": "#go"})
     assert receiving["order"] == ["receiver", gesture]

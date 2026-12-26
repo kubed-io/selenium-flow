@@ -224,10 +224,13 @@ def test_a_refused_explicit_version_is_a_400():
 # ---- headless, a named option (spec 2026-10-28-headless) ----------------------
 
 
-@pytest.mark.parametrize("browser, arg, block", [
-    ("chrome", "--headless=new", "goog:chromeOptions"),
-    ("firefox", "-headless", "moz:firefoxOptions"),
-])
+@pytest.mark.parametrize(
+    "browser, arg, block",
+    [
+        ("chrome", "--headless=new", "goog:chromeOptions"),
+        ("firefox", "-headless", "moz:firefoxOptions"),
+    ],
+)
 def test_headless_sends_the_browsers_own_flag_and_says_so(browser, arg, block):
     grid = Grid(RAN)
     result = Actions(grid).open_session(browser=browser, headless=True)

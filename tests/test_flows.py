@@ -42,7 +42,8 @@ def store(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "name", ["login", "weekly-report", "a", "A1", "flow.v2", "with_underscore", "9lives"]
+    "name",
+    ["login", "weekly-report", "a", "A1", "flow.v2", "with_underscore", "9lives"],
 )
 def test_an_ordinary_name_is_accepted(name):
     assert valid_name(name) == name
@@ -138,7 +139,9 @@ def test_the_reserved_names_are_reserved_as_workspaces_but_not_as_flow_names():
 def test_save_then_get_round_trips(store):
     document = {
         "description": "Log in",
-        "steps": [{"tool": "write", "args": {"selector": {"xpath": "//input"}, "text": "x"}}],
+        "steps": [
+            {"tool": "write", "args": {"selector": {"xpath": "//input"}, "text": "x"}}
+        ],
     }
     store.save("research-bot", "login", document)
     assert store.get("research-bot", "login") == {**document, "name": "login"}
@@ -239,7 +242,9 @@ def test_a_yaml_file_that_is_not_a_mapping_reads_as_missing(store, tmp_path):
     assert store.get("bot", "list") is None
 
 
-@pytest.mark.skipif(os.scandir not in os.supports_fd, reason="lists by path, checking each entry")
+@pytest.mark.skipif(
+    os.scandir not in os.supports_fd, reason="lists by path, checking each entry"
+)
 def test_a_listing_resolves_no_path_per_entry(store, monkeypatch):
     """Files, Screenshots and the flow revision list a folder in one scandir
     pass, reusing each entry's stat. A realpath per file to refuse a link was
@@ -404,7 +409,9 @@ def test_a_traversing_flow_name_cannot_escape_either(store):
 # ---- what the review caught -------------------------------------------------
 
 
-def test_a_symlink_cannot_redirect_a_workspace_out_of_the_data_directory(store, tmp_path):
+def test_a_symlink_cannot_redirect_a_workspace_out_of_the_data_directory(
+    store, tmp_path
+):
     """The containment check used to stop at the workspace directory, so a link
     left at <workspace>/flows redirected every read and write under it while the
     boundary still looked guarded. resolve() follows links at every level."""
@@ -467,9 +474,12 @@ def test_a_blank_explicit_directory_means_off_just_as_a_blank_env_does():
 def test_an_explicit_directory_is_used_and_trimmed(tmp_path):
     from kubed.selenium_flow.server import SeleniumMCP
 
-    server = SeleniumMCP({
-        "grid": {"url": "http://grid.invalid:4444"}, "data": {"dir": f"  {tmp_path}  "}
-    })
+    server = SeleniumMCP(
+        {
+            "grid": {"url": "http://grid.invalid:4444"},
+            "data": {"dir": f"  {tmp_path}  "},
+        }
+    )
     assert server.flows is not None
     server.flows.save("bot", "login", {"steps": []})
     assert (tmp_path / "workspaces" / "bot" / "flows" / "login.yaml").is_file()
@@ -481,7 +491,7 @@ def test_an_explicit_directory_is_used_and_trimmed(tmp_path):
 def test_a_symlink_to_another_workspace_is_refused_even_though_it_stays_inside(
     store, tmp_path
 ):
-    """"Inside the data directory" was too weak: bot/flows -> research-bot/flows
+    """ "Inside the data directory" was too weak: bot/flows -> research-bot/flows
     satisfies it and still hands one workspace another's library."""
     victim = tmp_path / "research-bot" / "flows"
     victim.mkdir(parents=True)
@@ -515,7 +525,9 @@ def test_the_root_itself_may_be_a_link_because_that_is_the_installer_s_business(
     assert (real / "bot" / "flows" / "login.yaml").is_file()
 
 
-@pytest.mark.parametrize("filename", [".hidden.yaml", "._login.yaml", "with space.yaml"])
+@pytest.mark.parametrize(
+    "filename", [".hidden.yaml", "._login.yaml", "with space.yaml"]
+)
 def test_a_filename_this_store_would_refuse_is_skipped_not_raised(
     store, tmp_path, filename
 ):
@@ -572,9 +584,7 @@ def test_a_directory_swapped_for_a_link_after_it_was_checked_is_refused(
 
 
 @pytest.mark.parametrize("kind", ["files", "flows"])
-def test_without_a_descriptor_to_pin_each_entry_is_checked(
-    tmp_path, monkeypatch, kind
-):
+def test_without_a_descriptor_to_pin_each_entry_is_checked(tmp_path, monkeypatch, kind):
     """Where `scandir` cannot take a descriptor, the directory is listed by
     path, so a swap mid-listing is caught per entry as it used to be — on the
     file itself, `login.yaml`, not on the flow name it is listed as."""
@@ -771,7 +781,9 @@ def test_a_saved_document_reads_back_byte_equal(store, tmp_path):
     """Comments, key order and non-ASCII text are what a person wrote, and a
     shorter rewrite leaves nothing of the longer one behind — whichever way the
     write is done."""
-    long = "# the one that logs us in\nname: login\nnote: 'é — ünïcode'\nsteps: []\n" * 3
+    long = (
+        "# the one that logs us in\nname: login\nnote: 'é — ünïcode'\nsteps: []\n" * 3
+    )
     short = "# short\nsteps: []"  # and no trailing newline
     store.write_text("bot", "login", long)
     assert (tmp_path / "bot" / "flows" / "login.yaml").read_bytes() == long.encode()
@@ -852,7 +864,9 @@ def test_a_configured_inbox_beside_the_workspaces_is_never_an_old_workspace(tmp_
     assert store is not None
     (tmp_path / "real" / "flows").mkdir(parents=True)
     with pytest.raises(ConfigError) as exc:
-        flowstore.from_settings(DataSettings(dir=str(tmp_path)), inbox=str(tmp_path / "inbox2"))
+        flowstore.from_settings(
+            DataSettings(dir=str(tmp_path)), inbox=str(tmp_path / "inbox2")
+        )
     assert "real" in str(exc.value) and "inbox2" not in str(exc.value)
 
 
@@ -894,7 +908,9 @@ def _touch(path):
         ),
     ],
 )
-def test_an_old_layout_stops_the_boot_naming_the_move(tmp_path, first, second, name, refusal):
+def test_an_old_layout_stops_the_boot_naming_the_move(
+    tmp_path, first, second, name, refusal
+):
     _touch(tmp_path / first / second / name)
     with pytest.raises(ConfigError, match=refusal):
         flowstore.from_settings(DataSettings(dir=str(tmp_path)))
@@ -934,7 +950,9 @@ def test_a_symlinked_workspaces_flows_is_skipped(tmp_path):
 @pytest.mark.parametrize(
     "fn_names", [("stat",), ("scandir", "listdir")], ids=["stat", "listing"]
 )
-def test_a_fault_reading_a_reserved_folder_stops_the_boot(tmp_path, monkeypatch, fn_names):
+def test_a_fault_reading_a_reserved_folder_stops_the_boot(
+    tmp_path, monkeypatch, fn_names
+):
     _touch(tmp_path / "workspaces" / "flows" / "a.yaml")
     _stat_eio_on(monkeypatch, fn_names, "flows")
     with pytest.raises(ConfigError, match="OSError"):
@@ -950,6 +968,7 @@ def _stat_eio_on(monkeypatch, fn_names, needle):
             if str(path).endswith(needle):
                 raise OSError(errno.EIO, "EIO")
             return real(path, *a, **k)
+
         return faulty
 
     for fn_name in fn_names:
@@ -982,11 +1001,13 @@ def test_a_recording_dir_nothing_collects_from_hides_no_old_workspace(tmp_path):
 
     (tmp_path / "bot" / "flows").mkdir(parents=True)
     with pytest.raises(ConfigError, match="bot"):
-        SeleniumMCP({
-            "grid": {"url": "http://grid.invalid:4444"},
-            "data": {"dir": str(tmp_path)},
-            "recording": {"dir": str(tmp_path / "bot" / "inbox")},
-        })
+        SeleniumMCP(
+            {
+                "grid": {"url": "http://grid.invalid:4444"},
+                "data": {"dir": str(tmp_path)},
+                "recording": {"dir": str(tmp_path / "bot" / "inbox")},
+            }
+        )
 
 
 def test_the_sessions_folder_becomes_the_workspaces_folder_once(tmp_path):
@@ -1055,15 +1076,32 @@ STEP = {"tool": "navigate", "args": {"url": "https://a.test"}}
 
 
 def test_a_listing_says_where_a_flow_applies(store):  # ruling 26
-    store.save("acme", "login", {"description": "d", "sites": ["localhost:8080"], "paths": ["/login"], "steps": [STEP]})
+    store.save(
+        "acme",
+        "login",
+        {
+            "description": "d",
+            "sites": ["localhost:8080"],
+            "paths": ["/login"],
+            "steps": [STEP],
+        },
+    )
     store.save("acme", "plain", {"description": "d", "steps": [STEP]})
     by_name = {s["name"]: s for s in store.summaries("acme")}
-    assert by_name["login"]["sites"] == ["localhost:8080"] and by_name["login"]["paths"] == ["/login"]
+    assert by_name["login"]["sites"] == ["localhost:8080"] and by_name["login"][
+        "paths"
+    ] == ["/login"]
     assert "sites" not in by_name["plain"] and "paths" not in by_name["plain"]
 
 
-def test_a_hand_edited_place_that_cannot_be_read_is_listed_without_it(store):  # ruling 22
-    store.write_text("acme", "odd", "name: odd\nsites: example.com\nsteps: [{tool: navigate, args: {url: 'https://a.test'}}]\n")
+def test_a_hand_edited_place_that_cannot_be_read_is_listed_without_it(
+    store,
+):  # ruling 22
+    store.write_text(
+        "acme",
+        "odd",
+        "name: odd\nsites: example.com\nsteps: [{tool: navigate, args: {url: 'https://a.test'}}]\n",
+    )
     [entry] = store.summaries("acme")
     assert entry["name"] == "odd" and "sites" not in entry
 
@@ -1087,7 +1125,11 @@ def test_the_flows_for_a_page_are_the_specs_example(store):  # spec, Examples
     store.save(
         "global",
         "cookie-banner",
-        {"description": "Dismiss the cookie consent banner", "paths": ["/**"], "steps": [STEP]},
+        {
+            "description": "Dismiss the cookie consent banner",
+            "paths": ["/**"],
+            "steps": [STEP],
+        },
     )
     assert store.flows_here("acme", HERE) == [
         {
@@ -1134,7 +1176,9 @@ def test_a_warm_answer_reads_no_flow_file(store, monkeypatch):  # ruling 5
     store.flows_here("acme", HERE)
     reads, real = [], Path.read_text
     monkeypatch.setattr(
-        Path, "read_text", lambda self, *a, **k: reads.append(self) or real(self, *a, **k)
+        Path,
+        "read_text",
+        lambda self, *a, **k: reads.append(self) or real(self, *a, **k),
     )
     assert store.flows_here("acme", HERE)
     assert reads == []
@@ -1179,7 +1223,9 @@ def test_any_change_to_either_library_is_seen(store, change, expected):
     assert [e["name"] for e in store.flows_here("acme", HERE)] == expected
 
 
-def test_an_unreadable_place_is_logged_once_and_never_hinted(store, caplog):  # ruling 22
+def test_an_unreadable_place_is_logged_once_and_never_hinted(
+    store, caplog
+):  # ruling 22
     store.write_text(
         "acme",
         "odd",
@@ -1188,7 +1234,9 @@ def test_an_unreadable_place_is_logged_once_and_never_hinted(store, caplog):  # 
     with caplog.at_level(logging.WARNING):
         assert store.flows_here("acme", "https://example.com/") == []
         assert store.flows_here("acme", "https://example.com/") == []
-    warned = [r.getMessage() for r in caplog.records if "is never hinted" in r.getMessage()]
+    warned = [
+        r.getMessage() for r in caplog.records if "is never hinted" in r.getMessage()
+    ]
     assert len(warned) == 1
     assert "its sites or paths cannot be read" in warned[0]
     assert "example.com" not in warned[0]

@@ -26,7 +26,9 @@ def test_every_page_guidance_can_name_is_one_the_skill_ships():
     from kubed.selenium_flow.mcp import skill
 
     for page, name in guidance.PAGES.items():
-        assert (skill.skills_path() / name / "references" / page).is_file(), f"{page} is named but not shipped"
+        assert (skill.skills_path() / name / "references" / page).is_file(), (
+            f"{page} is named but not shipped"
+        )
 
 
 def test_a_pointer_is_a_resource_uri_and_nothing_else():
@@ -35,7 +37,10 @@ def test_a_pointer_is_a_resource_uri_and_nothing_else():
     beside the URI, never inside it."""
     from kubed.selenium_flow.core.guidance import pointer
 
-    assert pointer("FLOWS.md") == "skill://selenium-flow/building-flows/references/FLOWS.md"
+    assert (
+        pointer("FLOWS.md")
+        == "skill://selenium-flow/building-flows/references/FLOWS.md"
+    )
     assert "#" not in pointer("FLOWS.md")
 
 
@@ -69,8 +74,13 @@ def test_the_session_status_names_the_workspaces_reference():
     from kubed.selenium_flow.core.browser import Grid
     from kubed.selenium_flow.workspace.workspaces import Caller, Workspaces
 
-    status = Workspaces(Actions(Grid("http://grid.invalid:4444"))).describe(Caller("someone"))
-    assert status["guidance"] == "skill://selenium-flow/driving-a-browser/references/WORKSPACES.md"
+    status = Workspaces(Actions(Grid("http://grid.invalid:4444"))).describe(
+        Caller("someone")
+    )
+    assert (
+        status["guidance"]
+        == "skill://selenium-flow/driving-a-browser/references/WORKSPACES.md"
+    )
 
 
 def test_the_emitted_shapes_are_exactly_what_they_were():
@@ -96,7 +106,11 @@ def test_every_section_a_hint_names_is_a_heading_on_its_page():
     failures = [
         {"tool": "assert", "error": "", "n": 1},
         {"tool": "interact", "error": "no element matched '//x'", "n": 1},
-        {"tool": "navigate", "error": "the run passed its 120s budget before this step", "n": 2},
+        {
+            "tool": "navigate",
+            "error": "the run passed its 120s budget before this step",
+            "n": 2,
+        },
         {"tool": "navigate", "error": "boom", "n": 1},
     ]
     for step in failures:
@@ -105,7 +119,9 @@ def test_every_section_a_hint_names_is_a_heading_on_its_page():
             continue
         page = skill.skills_path() / hint["read"].removeprefix("skill://selenium-flow/")
         slugs = {
-            re.sub(r"[^a-z0-9 -]", "", line.lstrip("#").strip().lower()).replace(" ", "-")
+            re.sub(r"[^a-z0-9 -]", "", line.lstrip("#").strip().lower()).replace(
+                " ", "-"
+            )
             for line in page.read_text().splitlines()
             if line.startswith("#")
         }
@@ -132,12 +148,17 @@ def test_a_run_out_of_time_points_at_the_budget_whatever_step_was_next(tool):
     steps = [
         {"tool": "navigate", "args": {"url": "a"}},
         {"tool": "navigate", "args": {"url": "b"}},
-        {"tool": tool, "args": {"url": "c"} if tool == "navigate" else {"script": "return true"}},
+        {
+            "tool": tool,
+            "args": {"url": "c"} if tool == "navigate" else {"script": "return true"},
+        },
     ]
     original = flowrun.time
     flowrun.time = Clock()
     try:
-        report = flowrun.run(Navigates(), {"name": "f", "timeout": 3, "steps": steps}, "b")
+        report = flowrun.run(
+            Navigates(), {"name": "f", "timeout": 3, "steps": steps}, "b"
+        )
     finally:
         flowrun.time = original
     assert report["steps"][-1]["tool"] == tool
@@ -162,9 +183,15 @@ async def test_a_client_that_cannot_read_resources_is_told_how_to_read_one(mode)
             return client.instructions or ""
 
     vscode = await told("Visual Studio Code")
-    assert "read_resource" in vscode and "skill://selenium-flow/driving-a-browser/SKILL.md" in vscode
+    assert (
+        "read_resource" in vscode
+        and "skill://selenium-flow/driving-a-browser/SKILL.md" in vscode
+    )
     reader = await told("Claude Code")
-    assert "read_resource" not in reader and "skill://selenium-flow/driving-a-browser/SKILL.md" in reader
+    assert (
+        "read_resource" not in reader
+        and "skill://selenium-flow/driving-a-browser/SKILL.md" in reader
+    )
 
 
 # What earlier chapters removed. Each was once the name an agent was told to
@@ -231,15 +258,20 @@ async def test_nothing_an_agent_reads_names_what_was_removed():
             ]
             assert len(skills) == 5, skills
             for root in skills:
-                manifest = json.loads((await c.read_resource(f"{root}/_manifest"))[0].text)
+                manifest = json.loads(
+                    (await c.read_resource(f"{root}/_manifest"))[0].text
+                )
                 for f in manifest["files"]:
                     uri = f"{root}/{f['path']}"
                     body = await c.read_resource(uri)
                     texts[f"file {uri}"] = getattr(body[0], "text", "")
-    assert any(
-        k.endswith("references/FLOWS.md") for k in texts
-    ), "no skill reference read"
+    assert any(k.endswith("references/FLOWS.md") for k in texts), (
+        "no skill reference read"
+    )
     found = [
-        (where, word) for where, text in texts.items() for word in REMOVED if word in text
+        (where, word)
+        for where, text in texts.items()
+        for word in REMOVED
+        if word in text
     ]
     assert not found, found

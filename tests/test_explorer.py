@@ -190,9 +190,7 @@ async def test_every_uri_it_names_is_served(server):  # spec test 8, Review Focu
     } <= named
     # A scheme named only to be avoided, as `workspace://…`, is not a read,
     # and a session's `<name>` is the template's `{name}`.
-    named = {
-        uri.replace("<name>", "{name}") for uri in named if not uri.endswith("…")
-    }
+    named = {uri.replace("<name>", "{name}") for uri in named if not uri.endswith("…")}
     async with Client(server.mcp.server) as client:
         resources = await client.list_resources()
         served = {str(r.uri) for r in resources} | {
@@ -201,7 +199,9 @@ async def test_every_uri_it_names_is_served(server):  # spec test 8, Review Focu
             for t in await client.list_resource_templates()
         }
     # A folder is read by its index (SKL-18): the folder itself is not found.
-    served |= {f"{r.uri}/_index.md" for r in resources if r.mime_type == "inode/directory"}
+    served |= {
+        f"{r.uri}/_index.md" for r in resources if r.mime_type == "inode/directory"
+    }
     for uri in named:
         assert uri in served, uri
 

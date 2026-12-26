@@ -91,13 +91,15 @@ def every_section(tmp_path) -> SeleniumMCP:
     secret = tmp_path / "secrets" / "demo"
     secret.mkdir(parents=True)
     (secret / "username").write_text("u")
-    return SeleniumMCP({
-        "grid": {"url": "http://grid.invalid:4444"},
-        "auth": {"token": TOKEN},
-        "data": {"dir": str(tmp_path / "data")},
-        "secrets": {"dirs": str(tmp_path / "secrets")},
-        "recording": {"enabled": True, "dir": str(inbox)},
-    })
+    return SeleniumMCP(
+        {
+            "grid": {"url": "http://grid.invalid:4444"},
+            "auth": {"token": TOKEN},
+            "data": {"dir": str(tmp_path / "data")},
+            "secrets": {"dirs": str(tmp_path / "secrets")},
+            "recording": {"enabled": True, "dir": str(inbox)},
+        }
+    )
 
 
 async def served(server) -> list[str]:
@@ -140,11 +142,15 @@ async def undrawn(server) -> dict[str, str]:
     async with Client(server.mcp.server) as c:
         uris = [str(r.uri) for r in await c.list_resources()]
         # The listing names each SKILL.md alone; its manifest has the rest.
-        for entry in [u for u in uris if u.startswith(NAMESPACE) and u.endswith("/SKILL.md")]:
+        for entry in [
+            u for u in uris if u.startswith(NAMESPACE) and u.endswith("/SKILL.md")
+        ]:
             root = entry.removesuffix("SKILL.md")
             manifest = json.loads((await c.read_resource(root + "_manifest"))[0].text)
             uris += [
-                root + f["path"] for f in manifest["files"] if root + f["path"] not in uris
+                root + f["path"]
+                for f in manifest["files"]
+                if root + f["path"] not in uris
             ]
         for uri in uris:
             if uri.startswith(EXEMPT) or uri in BROWSER:
@@ -162,12 +168,16 @@ async def test_every_resource_the_server_lists_draws(everything, named_caller):
 @pytest.fixture
 def skill_with(tmp_path, monkeypatch):
     """A server serving a copy of the plugin, its skill with one more supporting file."""
+
     def serve(name: str, content: bytes) -> SeleniumMCP:
         copy = tmp_path / "plugin"
         shutil.copytree(skill.plugin_path(), copy)
-        (copy / "skills" / "driving-a-browser" / "references" / name).write_bytes(content)
+        (copy / "skills" / "driving-a-browser" / "references" / name).write_bytes(
+            content
+        )
         monkeypatch.setattr(skill, "plugin_path", lambda: copy)
         return every_section(tmp_path)
+
     return serve
 
 
@@ -224,7 +234,9 @@ APP = Path(__file__).parents[1] / "ui" / "src" / "App.svelte"
 def test_every_component_show_names_the_shell_draws():
     """The other end of the table: a component with no Svelte view would draw
     'Nothing to show'."""
-    keys = set(re.findall(
-        r"^\s+'?([\w-]+)'?: \w+ as Component<Props>,", APP.read_text(), re.MULTILINE
-    ))
+    keys = set(
+        re.findall(
+            r"^\s+'?([\w-]+)'?: \w+ as Component<Props>,", APP.read_text(), re.MULTILINE
+        )
+    )
     assert {view.component for view in show.VIEWS} == keys

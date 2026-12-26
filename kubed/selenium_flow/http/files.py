@@ -70,7 +70,10 @@ from . import links
 log = logging.getLogger(__name__)
 
 FILES, SCREENSHOTS, DOWNLOADS, RECORDINGS = (
-    "files", "screenshots", "downloads", "recordings",
+    "files",
+    "screenshots",
+    "downloads",
+    "recordings",
 )
 RESERVED = RESERVED_IN_FILES
 ROOT_URI = "workspace://files"
@@ -229,12 +232,12 @@ def parse_uri(uri) -> tuple[str, str]:
         raise ValueError(f"session://{{name}}/downloads/ names no file: use {SHAPES}")
     downloads = FOLDER_URI[DOWNLOADS] + "/"
     if text.startswith(downloads):
-        leaf = text[len(downloads):]
+        leaf = text[len(downloads) :]
         if leaf and "/" not in leaf:
             return DOWNLOADS, valid_file_name(unquote(leaf))
         raise ValueError(f"{_quoted(text)} is not a file: use {SHAPES}")
     prefix = ROOT_URI + "/"
-    parts = text[len(prefix):].split("/") if text.startswith(prefix) else []
+    parts = text[len(prefix) :].split("/") if text.startswith(prefix) else []
     if len(parts) == 1 and parts[0] and parts[0] not in RESERVED:
         return FILES, valid_file_name(unquote(parts[0]))
     if len(parts) == 2 and parts[0] in (SCREENSHOTS, RECORDINGS) and parts[1]:
@@ -260,9 +263,7 @@ def _claim(store, workspace: str, name: str, data: bytes, folder: str) -> dict:
     raise AssertionError("unreachable")  # candidates is infinite
 
 
-def describe(
-    folder: str, entry: dict, url: str, base: str = "", at: str = ""
-) -> dict:
+def describe(folder: str, entry: dict, url: str, base: str = "", at: str = "") -> dict:
     """One file, as every surface needs it: named, sized, fetchable, and placed.
 
     The caller builds ``url``, since which id signs it depends on the folder.
@@ -475,7 +476,13 @@ def sections(
 
 
 def keep(
-    actions, workspaces, store, uri, name: str, session_id=None, session=None,
+    actions,
+    workspaces,
+    store,
+    uri,
+    name: str,
+    session_id=None,
+    session=None,
     at: str = "",
 ) -> dict:
     """Put one file in Files. A screenshot moves; a download is copied, because
@@ -520,7 +527,9 @@ def keep(
                 log.warning(
                     "keep %s: could not roll back the claimed copy %s/%s after "
                     "the screenshot delete failed",
-                    uri, workspace, landed["name"],
+                    uri,
+                    workspace,
+                    landed["name"],
                 )
             raise
         if not removed:
@@ -532,7 +541,9 @@ def keep(
                 log.warning(
                     "keep %s: could not roll back the claimed copy %s/%s after "
                     "the screenshot was already gone",
-                    uri, workspace, landed["name"],
+                    uri,
+                    workspace,
+                    landed["name"],
                 )
             raise ValueError(
                 f"no screenshot called {leaf!r}: it may be kept already or cleared. "
@@ -689,7 +700,9 @@ def delete_one(store, workspace: str, name: str) -> dict:
 
 
 FOLDER_NAME = {
-    SCREENSHOTS: "Screenshots", RECORDINGS: "Recordings", DOWNLOADS: "Downloads",
+    SCREENSHOTS: "Screenshots",
+    RECORDINGS: "Recordings",
+    DOWNLOADS: "Downloads",
 }
 
 FOLDER_DESCRIPTION = {
@@ -802,8 +815,16 @@ class FileSources:
 
         def listed() -> dict:
             return folder(
-                self.actions, self.workspaces, self.store, self.token, caller.name,
-                which, base=self.base, mount=self.mount, ttl=self.ttl, session=key,
+                self.actions,
+                self.workspaces,
+                self.store,
+                self.token,
+                caller.name,
+                which,
+                base=self.base,
+                mount=self.mount,
+                ttl=self.ttl,
+                session=key,
                 at=at,
             )
 
@@ -816,8 +837,14 @@ class FileSources:
         section's listing (`folder`), as JSON."""
         if which == FILES and not named:
             return root(
-                self.actions, self.workspaces, self.store, self.token,
-                caller.name, base=self.base, mount=self.mount, ttl=self.ttl,
+                self.actions,
+                self.workspaces,
+                self.store,
+                self.token,
+                caller.name,
+                base=self.base,
+                mount=self.mount,
+                ttl=self.ttl,
             )
         return self._folder(caller, which, named)
 
@@ -839,7 +866,9 @@ class FileSources:
         rows = []
         for described in listed["files"]:
             kind, size, link = (
-                described["content_type"], described["size"], described["url"]
+                described["content_type"],
+                described["size"],
+                described["url"],
             )
             try:
                 rows.append(
@@ -883,8 +912,12 @@ class FileSources:
         if named:
             caller, key = self.named(caller, named)
             leaf, data = read_file(
-                self.actions, self.workspaces, self.store, uri_of(DOWNLOADS, name),
-                caller.name, session=key,
+                self.actions,
+                self.workspaces,
+                self.store,
+                uri_of(DOWNLOADS, name),
+                caller.name,
+                session=key,
             )
             return ResourceContent(data, mime_type=content_type(leaf))
         # The caller is named last: with Files off, or a URI that is not one,
@@ -902,8 +935,12 @@ class FileSources:
                 )
             return ResourceContent(json.dumps(entry), mime_type="application/json")
         leaf, data = read_file(
-            self.actions, self.workspaces, self.store, uri_of(which, name),
-            caller.name, session=self.session(caller, folder_of),
+            self.actions,
+            self.workspaces,
+            self.store,
+            uri_of(which, name),
+            caller.name,
+            session=self.session(caller, folder_of),
         )
         return ResourceContent(data, mime_type=content_type(leaf))
 
@@ -968,8 +1005,15 @@ def register(mcp, sources: FileSources) -> set[str]:
         )
 
     _routes(
-        mcp, actions, workspaces, store, sources.token, sources.base, sources.mount,
-        sources.ttl, sources.session,
+        mcp,
+        actions,
+        workspaces,
+        store,
+        sources.token,
+        sources.base,
+        sources.mount,
+        sources.ttl,
+        sources.session,
     )
     return set()
 
@@ -991,7 +1035,12 @@ def _routes(
         label = "browser/downloads" if what == "downloads" else f"files/{what}"
         # A listing names what a site named, so it is scrubbed as its resource is.
         return await answer_module.answer(
-            request, token, label, call, log, scrubbed=workspaces.scrubbed,
+            request,
+            token,
+            label,
+            call,
+            log,
+            scrubbed=workspaces.scrubbed,
             configs=workspaces.configs,
         )
 
@@ -1002,8 +1051,14 @@ def _routes(
             request,
             "list",
             lambda caller, _body: root(
-                actions, workspaces, store, token, caller.name,
-                base=base, mount=prefix, ttl=ttl,
+                actions,
+                workspaces,
+                store,
+                token,
+                caller.name,
+                base=base,
+                mount=prefix,
+                ttl=ttl,
             ),
         )
 
@@ -1016,8 +1071,16 @@ def _routes(
 
                 def read():
                     return folder(
-                        actions, workspaces, store, token, caller.name, which,
-                        base=base, mount=prefix, ttl=ttl, session=key,
+                        actions,
+                        workspaces,
+                        store,
+                        token,
+                        caller.name,
+                        which,
+                        base=base,
+                        mount=prefix,
+                        ttl=ttl,
+                        session=key,
                     )
 
                 # Downloads are also checked with the secrets of their own
@@ -1053,7 +1116,11 @@ def _routes(
 
             def kept():
                 return keep(
-                    actions, workspaces, store, uri_of(which, leaf), caller.name,
+                    actions,
+                    workspaces,
+                    store,
+                    uri_of(which, leaf),
+                    caller.name,
                     session=key,
                     at=kept_from(workspaces, caller, key, named)
                     if which == DOWNLOADS

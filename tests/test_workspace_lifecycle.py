@@ -96,13 +96,18 @@ def test_a_kept_workspace_with_no_record_is_listed_dormant(data_server, client):
 
 def test_the_list_is_one_order_by_last_use_and_never_global(data_server, client):
     seated(data_server.store, "old", history=visits("https://a.example.com/", now=T0))
-    seated(data_server.store, "new", history=visits("https://a.example.com/", now=T0 + 60))
+    seated(
+        data_server.store, "new", history=visits("https://a.example.com/", now=T0 + 60)
+    )
     data_server.configs.save("b-kept", "flows: {}\n")
     data_server.configs.save("a-kept", "flows: {}\n")
     data_server.flows.save("global", "shared", FLOW)
     data_server.workspaces.clock = lambda: T0 + 120
     assert keys(client.get("/admin/workspaces").json()) == [
-        "new", "old", "a-kept", "b-kept",
+        "new",
+        "old",
+        "a-kept",
+        "b-kept",
     ]
 
 
@@ -154,8 +159,12 @@ def test_opening_refuses_global_an_unknown_name_and_no_credentials(data_server, 
     assert missing.status_code == 404
     assert "nothing keeps it" in missing.json()["error"]
     assert data_server.store.get("nobody") is None
-    assert TestClient(data_server.mcp.server.http_app()).post(
-        "/admin/workspaces/kept/open").status_code == 401
+    assert (
+        TestClient(data_server.mcp.server.http_app())
+        .post("/admin/workspaces/kept/open")
+        .status_code
+        == 401
+    )
 
 
 async def test_the_list_buries_a_stale_folder_nothing_keeps(
@@ -216,8 +225,12 @@ def test_no_admin_view_clear_save_or_end_is_a_use(data_server, client):
     data_server.actions.end_browser = ended.append
     data_server.flows.save("kept", "login", FLOW)
     seated(store, "kept", session_id="g1", history=visits("https://a.example.com/", T0))
-    seated(store, "plain", session_id="g2",
-        history=visits("https://a.example.com/", T0 + 60))
+    seated(
+        store,
+        "plain",
+        session_id="g2",
+        history=visits("https://a.example.com/", T0 + 60),
+    )
     seated(store, "plain", "tester", session_id="g3")
     used(store, "kept", T0)
     used(store, "plain", T0 + 60)
@@ -236,10 +249,12 @@ def test_no_admin_view_clear_save_or_end_is_a_use(data_server, client):
         assert client.request(method, path, json=body).status_code == 200, path
         rows = client.get("/admin/workspaces").json()["workspaces"]
         assert [(r["key"], r["last_used"]) for r in rows] == [
-            ("plain", int(T0 + 60)), ("kept", int(T0)),
+            ("plain", int(T0 + 60)),
+            ("kept", int(T0)),
         ], path
         assert (store.get("kept").used_at, store.get("plain").used_at) == (
-            T0, T0 + 60,
+            T0,
+            T0 + 60,
         ), path
         if path.endswith(("session=default", "end-all")):
             assert store._data["plain"][0] == expiry, path

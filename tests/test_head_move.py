@@ -137,8 +137,11 @@ def test_the_notice_is_told_once_to_from_only():
     assert told_of(call(workspaces, SECOND)) is None
     first = call(workspaces)
     assert first["main"] is False
-    assert first["main_moved"] == {"from": "first", "to": "second", "at": first[
-        "main_moved"]["at"]}
+    assert first["main_moved"] == {
+        "from": "first",
+        "to": "second",
+        "at": first["main_moved"]["at"],
+    }
     assert isinstance(first["main_moved"]["at"], int)
     again = call(workspaces)
     assert "main" not in again and "main_moved" not in again
@@ -234,9 +237,7 @@ def test_a_failed_call_keeps_the_notice(monkeypatch):
 
 def run_flow(workspaces, actions, tmp_path):
     flows = flow_store.LocalFlowStore(tmp_path)
-    flows.save(
-        "shop", "trip", {"steps": [{"tool": "navigate", "args": {"url": PAGE}}]}
-    )
+    flows.save("shop", "trip", {"steps": [{"tool": "navigate", "args": {"url": PAGE}}]})
     return flowapi.run_for(
         flows, actions, workspaces, "shop", "trip", key=FIRST_KEY, own=FIRST_KEY
     )
@@ -244,7 +245,10 @@ def run_flow(workspaces, actions, tmp_path):
 
 def secret_write(workspaces, actions, tmp_path):
     return perform_write(
-        Anywhere(), actions, workspaces, FIRST_KEY,
+        Anywhere(),
+        actions,
+        workspaces,
+        FIRST_KEY,
         {"secret": {"name": "demo", "key": "password"}, "selector": {"css": "#p"}},
     )
 
@@ -371,10 +375,16 @@ def test_a_runs_flush_before_a_save_leaves_the_notice_for_its_result(tmp_path):
     workspaces, _, actions, _ = reaped(actions=Driving())
     workspaces.resolve(FIRST_KEY)
     flows = flow_store.LocalFlowStore(tmp_path)
-    flows.save("shop", "keep", {"steps": [
-        {"tool": "navigate", "args": {"url": PAGE}},
-        {"tool": "save_site_data", "args": {}},
-    ]})
+    flows.save(
+        "shop",
+        "keep",
+        {
+            "steps": [
+                {"tool": "navigate", "args": {"url": PAGE}},
+                {"tool": "save_site_data", "args": {}},
+            ]
+        },
+    )
     flushed = []
     settle = workspaces.settle
 

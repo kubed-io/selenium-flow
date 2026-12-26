@@ -40,34 +40,55 @@ def test_cookies_then_each_origins_storage_then_session_storage(spare):
     spare.order = order
     bidi = FakeChannel(order=order)
     data = snapshot(
-        cookies=[cookie("sid", "app.example.com"), cookie("kc", "sso.example.com"),
-                 cookie("old", "app.example.com", expiry=int(NOW) - 1)],
+        cookies=[
+            cookie("sid", "app.example.com"),
+            cookie("kc", "sso.example.com"),
+            cookie("old", "app.example.com", expiry=int(NOW) - 1),
+        ],
         origins={APP: {"theme": "dark"}, "https://sso.example.com": {"kc": "1"}},
         session={"origin": APP, "items": {"token": "t"}},
     )
     report = transfer.restore(bidi, data, NOW)
     assert [c["name"] for c in bidi.set] == ["sid", "kc"], "the expired one stays out"
-    assert spare.local == {APP: {"theme": "dark"}, "https://sso.example.com": {"kc": "1"}}
+    assert spare.local == {
+        APP: {"theme": "dark"},
+        "https://sso.example.com": {"kc": "1"},
+    }
     assert spare.session == {APP: {"token": "t"}}
     assert order == ["cookie", "cookie", "spare", "spare", MAIN]
-    assert spare.tabs == ["spare", MAIN], "one spare tab for every origin, then the main tab"
+    assert spare.tabs == ["spare", MAIN], (
+        "one spare tab for every origin, then the main tab"
+    )
     assert bidi.navigated == [(MAIN, "about:blank")], "never left on the stand-in"
-    assert report == {"restored": ["app.example.com", "sso.example.com"], "skipped": [], "uri": LIST}
+    assert report == {
+        "restored": ["app.example.com", "sso.example.com"],
+        "skipped": [],
+        "uri": LIST,
+    }
 
 
 def test_a_cookie_only_snapshot_opens_no_tab(spare):
-    report = transfer.restore(FakeChannel(), snapshot(cookies=[cookie("sid", "app.example.com")]), NOW)
+    report = transfer.restore(
+        FakeChannel(), snapshot(cookies=[cookie("sid", "app.example.com")]), NOW
+    )
     assert spare.tabs == []
     assert report == {"restored": ["app.example.com"], "skipped": [], "uri": LIST}
 
 
 def test_an_origin_that_fails_is_skipped_and_the_rest_go_on(spare):
     spare.refuse = {"https://bad.example.com"}
-    data = snapshot(origins={"https://bad.example.com": {"a": "1"}, "https://ok.example.com": {"b": "2"}})
+    data = snapshot(
+        origins={
+            "https://bad.example.com": {"a": "1"},
+            "https://ok.example.com": {"b": "2"},
+        }
+    )
     report = transfer.restore(FakeChannel(), data, NOW)
     assert spare.local == {"https://ok.example.com": {"b": "2"}}
     assert report["restored"] == ["ok.example.com"]
-    assert report["skipped"] == [{"site": "https://bad.example.com", "reason": "the navigation failed"}]
+    assert report["skipped"] == [
+        {"site": "https://bad.example.com", "reason": "the navigation failed"}
+    ]
 
 
 def test_session_storage_that_fails_is_skipped_not_fatal(spare):
@@ -75,7 +96,8 @@ def test_session_storage_that_fails_is_skipped_not_fatal(spare):
     data = snapshot(session={"origin": APP, "items": {"t": "1"}})
     bidi = FakeChannel()
     assert transfer.restore(bidi, data, NOW) == {
-        "restored": [], "uri": LIST,
+        "restored": [],
+        "uri": LIST,
         "skipped": [{"site": APP, "reason": "the navigation failed"}],
     }
     assert bidi.navigated == [(MAIN, "about:blank")], "never left on the stand-in"
@@ -98,18 +120,24 @@ def test_a_tab_that_cannot_open_skips_its_origins_and_the_cookies_stand(spare):
 
 def test_a_malformed_snapshot_is_a_skip_not_a_raise(spare):
     report = transfer.restore(FakeChannel(), {"cookies": 5}, NOW)
-    assert report["restored"] == [] and [set(s) for s in report["skipped"]] == [{"reason"}]
+    assert report["restored"] == [] and [set(s) for s in report["skipped"]] == [
+        {"reason"}
+    ]
 
 
 def test_a_dead_channel_is_reported_never_raised(spare):
     spare.broken = RuntimeError("socket is already closed")
 
     dead = FakeChannel(down={"storage.getCookies", "storage.setCookie"})
-    data = snapshot(cookies=[cookie("sid", "a.example.com")], origins={"https://a.example.com": {"k": "v"}})
+    data = snapshot(
+        cookies=[cookie("sid", "a.example.com")],
+        origins={"https://a.example.com": {"k": "v"}},
+    )
     report = transfer.restore(dead, data, NOW)
     assert report["restored"] == []
     assert {s["reason"] for s in report["skipped"]} == {
-        "socket is already closed", CHANNEL_DOWN,
+        "socket is already closed",
+        CHANNEL_DOWN,
     }
 
 
@@ -121,24 +149,47 @@ def test_a_none_same_site_without_secure_is_restored_as_lax(spare):
     fox = {**cookie("fx", "app.example.com", secure=False), "same_site": "default"}
     bidi = FakeChannel()
     report = transfer.restore(bidi, snapshot(cookies=[loose, tight, fox]), NOW)
-    assert {c["name"]: c["sameSite"] for c in bidi.set} == {"sid": "lax", "tok": "none", "fx": "default"}
+    assert {c["name"]: c["sameSite"] for c in bidi.set} == {
+        "sid": "lax",
+        "tok": "none",
+        "fx": "default",
+    }
     assert report["skipped"] == [] and report["restored"] == ["app.example.com"]
 
 
 def test_a_cookie_refused_or_not_kept_is_skipped(spare):
-    data = snapshot(cookies=[cookie("gone", "only.example.com"), cookie("ok", "app.example.com"),
-                             cookie("bad", "refused.example.com")])
-    report = transfer.restore(FakeChannel(drop={"gone"}, refuse_cookie={"bad"}), data, NOW)
+    data = snapshot(
+        cookies=[
+            cookie("gone", "only.example.com"),
+            cookie("ok", "app.example.com"),
+            cookie("bad", "refused.example.com"),
+        ]
+    )
+    report = transfer.restore(
+        FakeChannel(drop={"gone"}, refuse_cookie={"bad"}), data, NOW
+    )
     assert report["skipped"] == [
-        {"cookie": "bad", "domain": "refused.example.com", "reason": "unable to set cookie"},
-        {"cookie": "gone", "domain": "only.example.com", "reason": "the browser did not keep it"},
+        {
+            "cookie": "bad",
+            "domain": "refused.example.com",
+            "reason": "unable to set cookie",
+        },
+        {
+            "cookie": "gone",
+            "domain": "only.example.com",
+            "reason": "the browser did not keep it",
+        },
     ]
-    assert report["restored"] == ["app.example.com"], "a host with nothing kept is not restored"
+    assert report["restored"] == ["app.example.com"], (
+        "a host with nothing kept is not restored"
+    )
 
 
 def test_an_unreadable_jar_trusts_the_set(spare):
     bidi = FakeChannel(refuse={"storage.getCookies"})
-    report = transfer.restore(bidi, snapshot(cookies=[cookie("ok", "app.example.com")]), NOW)
+    report = transfer.restore(
+        bidi, snapshot(cookies=[cookie("ok", "app.example.com")]), NOW
+    )
     assert report["restored"] == ["app.example.com"] and report["skipped"] == []
 
 
@@ -148,14 +199,22 @@ def test_one_malformed_cookie_is_skipped_not_the_whole_restore(spare):
     domainless = {**cookie("nodomain", "app.example.com"), "domain": None}
     stringy = cookie("odd", "app.example.com", expiry="tomorrow")
     bidi = FakeChannel()
-    report = transfer.restore(bidi, snapshot(cookies=[nameless, domainless, stringy, good]), NOW)
+    report = transfer.restore(
+        bidi, snapshot(cookies=[nameless, domainless, stringy, good]), NOW
+    )
     assert [c["name"] for c in bidi.set] == ["ok"]
     # Only string fields ride along: the published shape declares them strings.
     assert report["skipped"] == [
-        {"reason": "a stored cookie with no name or domain", "domain": "app.example.com"},
+        {
+            "reason": "a stored cookie with no name or domain",
+            "domain": "app.example.com",
+        },
         {"reason": "a stored cookie with no name or domain", "cookie": "nodomain"},
-        {"reason": "a stored cookie whose expiry is not a time", "cookie": "odd",
-         "domain": "app.example.com"},
+        {
+            "reason": "a stored cookie whose expiry is not a time",
+            "cookie": "odd",
+            "domain": "app.example.com",
+        },
     ]
 
 
@@ -168,7 +227,10 @@ def test_a_failure_never_leaks_the_grid_credential(spare):
         raise RuntimeError(f"refused by {leak}")
 
     bidi._storage_setCookie = refuse
-    data = snapshot(cookies=[cookie("sid", "a.example.com")], origins={"https://a.example.com": {"k": "v"}})
+    data = snapshot(
+        cookies=[cookie("sid", "a.example.com")],
+        origins={"https://a.example.com": {"k": "v"}},
+    )
     report = transfer.restore(bidi, data, NOW)
     assert len(report["skipped"]) == 2
     assert "user:pass" not in json.dumps(report)
@@ -180,15 +242,23 @@ def test_every_skipped_item_restore_emits_is_declared(spare):
     declared = SITE_DATA_HINT["properties"]["skipped"]["items"]
     spare.refuse = {"https://bad.example.com"}
     data = snapshot(
-        cookies=[cookie("gone", "a.example.com"), cookie("bad", "b.example.com"), {"name": "x"}],
+        cookies=[
+            cookie("gone", "a.example.com"),
+            cookie("bad", "b.example.com"),
+            {"name": "x"},
+        ],
         origins={"https://bad.example.com": {"k": "v"}},
     )
-    report = transfer.restore(FakeChannel(drop={"gone"}, refuse_cookie={"bad"}), data, NOW)
+    report = transfer.restore(
+        FakeChannel(drop={"gone"}, refuse_cookie={"bad"}), data, NOW
+    )
     assert len(report["skipped"]) == 4
     for item in report["skipped"]:
         assert set(item) <= set(declared["properties"]), item
         assert set(declared["required"]) <= set(item)
-    assert "waiting" not in SITE_DATA_HINT["properties"], "nothing waits: every origin is in place"
+    assert "waiting" not in SITE_DATA_HINT["properties"], (
+        "nothing waits: every origin is in place"
+    )
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
@@ -206,9 +276,16 @@ def test_the_storage_scripts_fill_and_read_for_real(tmp_path):
         encoding="utf-8",
     )
     items = {"theme": "dark", "quote": "a'b\"c</script>"}
-    scripts = [transfer.fill("localStorage", items), transfer.fill("sessionStorage", {"t": "1"}), transfer.READ_LOCAL]
+    scripts = [
+        transfer.fill("localStorage", items),
+        transfer.fill("sessionStorage", {"t": "1"}),
+        transfer.READ_LOCAL,
+    ]
     out = subprocess.run(
-        ["node", str(harness), json.dumps(scripts)], capture_output=True, text=True, check=False
+        ["node", str(harness), json.dumps(scripts)],
+        capture_output=True,
+        text=True,
+        check=False,
     )
     assert out.returncode == 0, out.stderr
     assert json.loads(out.stdout) == {"counts": [2, 1], "local": items, "session": "1"}
@@ -236,7 +313,11 @@ class OpenedDriver:
 def opened(actions, monkeypatch, spare, data, **kw):
     order = []
     spare.order = order
-    monkeypatch.setattr(actions.grid, "open", lambda name, insecure=False, record=False, video_name=None: OpenedDriver(order))
+    monkeypatch.setattr(
+        actions.grid,
+        "open",
+        lambda name, insecure=False, record=False, video_name=None: OpenedDriver(order),
+    )
     monkeypatch.setattr(actions, "channels", channels_for(FakeChannel(order=order)))
     return actions.open_session(url=APP + "/", site_data=data, **kw), order
 
@@ -248,10 +329,16 @@ FULL = snapshot(
 )
 
 
-def test_open_session_restores_everything_before_the_first_page(actions, monkeypatch, spare):
+def test_open_session_restores_everything_before_the_first_page(
+    actions, monkeypatch, spare
+):
     result, order = opened(actions, monkeypatch, spare, FULL)
     assert order == ["cookie", "spare", MAIN, "get"]
-    assert result["site_data"] == {"restored": ["app.example.com"], "skipped": [], "uri": LIST}
+    assert result["site_data"] == {
+        "restored": ["app.example.com"],
+        "skipped": [],
+        "uri": LIST,
+    }
 
 
 def test_an_insecure_browser_gets_no_saved_site_data(actions, monkeypatch, spare):
@@ -260,7 +347,8 @@ def test_an_insecure_browser_gets_no_saved_site_data(actions, monkeypatch, spare
     result, order = opened(actions, monkeypatch, spare, FULL, insecure=True)
     assert order == ["get"], "nothing set, no tab"
     assert result["site_data"] == {
-        "restored": [], "skipped": [{"reason": "an insecure browser gets no saved site data"}],
+        "restored": [],
+        "skipped": [{"reason": "an insecure browser gets no saved site data"}],
         "uri": LIST,
     }
 
@@ -276,7 +364,11 @@ def test_a_corrupt_record_never_fails_an_open(actions, monkeypatch, spare):
     """Restore is best effort: nothing in it can fail an open."""
     for corrupt in ({"session": "x"}, {"session": ["a"]}, ["a"], "x"):
         result, order = opened(actions, monkeypatch, spare, corrupt)
-        assert order == ["get"] and "site_data" not in result and result["session_id"] == "new-1"
+        assert (
+            order == ["get"]
+            and "site_data" not in result
+            and result["session_id"] == "new-1"
+        )
 
 
 def test_a_restore_with_nothing_to_say_carries_no_hint(actions, monkeypatch, spare):
@@ -299,20 +391,36 @@ def test_an_open_with_no_url_is_on_about_blank_even_when_the_restore_could_not_s
 
     order = []
     spare.order = order
-    monkeypatch.setattr(actions.grid, "open", lambda name, insecure=False, record=False, video_name=None: LeftOnTheStandIn(order))
+    monkeypatch.setattr(
+        actions.grid,
+        "open",
+        lambda name, insecure=False, record=False, video_name=None: LeftOnTheStandIn(
+            order
+        ),
+    )
     monkeypatch.setattr(actions, "channels", channels_for(FakeChannel(order=order)))
     result = actions.open_session(site_data=FULL)
     assert went == ["about:blank"]
     assert result["url"] == "about:blank"
 
 
-def test_a_channel_that_will_not_open_is_a_report_never_a_failed_open(actions, monkeypatch, spare):
+def test_a_channel_that_will_not_open_is_a_report_never_a_failed_open(
+    actions, monkeypatch, spare
+):
     """The Grid's /se/bidi route is down: the browser still opens."""
     order = []
-    monkeypatch.setattr(actions.grid, "open", lambda name, insecure=False, record=False, video_name=None: OpenedDriver(order))
-    monkeypatch.setattr(actions, "channels", channels_for(None, broken=BidiUnavailable(CHANNEL_DOWN)))
+    monkeypatch.setattr(
+        actions.grid,
+        "open",
+        lambda name, insecure=False, record=False, video_name=None: OpenedDriver(order),
+    )
+    monkeypatch.setattr(
+        actions, "channels", channels_for(None, broken=BidiUnavailable(CHANNEL_DOWN))
+    )
     result = actions.open_session(url=APP + "/", site_data=FULL)
     assert result["session_id"] == "new-1"
     assert result["site_data"] == {
-        "restored": [], "skipped": [{"reason": CHANNEL_DOWN}], "uri": LIST,
+        "restored": [],
+        "skipped": [{"reason": CHANNEL_DOWN}],
+        "uri": LIST,
     }

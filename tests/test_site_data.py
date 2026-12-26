@@ -19,7 +19,9 @@ NOW = 1_790_800_000.0
 
 
 def test_origin_of_matches_location_origin():
-    assert urls.origin_of("https://App.Example.com:443/x?y#z") == "https://app.example.com"
+    assert (
+        urls.origin_of("https://App.Example.com:443/x?y#z") == "https://app.example.com"
+    )
     assert urls.origin_of("http://localhost:3000/a") == "http://localhost:3000"
     assert urls.origin_of("http://x.test:80/") == "http://x.test"
     assert urls.origin_of("about:blank") == ""
@@ -33,8 +35,11 @@ def test_an_ipv6_origin_keeps_its_brackets():
 
 def test_expired_cookies_are_dropped_and_session_cookies_kept():
     kept = sd.live_cookies(
-        [cookie("old", "a.test", expiry=int(NOW) - 1), cookie("new", "a.test", expiry=int(NOW) + 60),
-         cookie("session", "a.test", expiry=None)],
+        [
+            cookie("old", "a.test", expiry=int(NOW) - 1),
+            cookie("new", "a.test", expiry=int(NOW) + 60),
+            cookie("session", "a.test", expiry=None),
+        ],
         NOW,
     )
     assert [c["name"] for c in kept] == ["new", "session"]
@@ -51,6 +56,7 @@ def test_a_record_written_before_site_data_reads_as_empty():
 def test_every_browser_is_opened_with_bidi():
     from kubed.selenium_flow.core.browser import Grid
     from kubed.selenium_flow.core.session_caps import build
+
     for name in ("chrome", "firefox"):
         caps = Grid()._options(build(name)).to_capabilities()
         assert caps.get("webSocketUrl") is True
@@ -68,15 +74,20 @@ def test_read_storage_reaches_each_store_inside_its_try():
 def test_read_storage_on_a_page_with_no_storage_returns_the_empty_shape(tmp_path):
     """about:blank and data: throw SecurityError on merely naming localStorage."""
     import subprocess
+
     path = tmp_path / "read.js"
     path.write_text(
         "const location = {origin: 'null'};\n"
         "Object.defineProperty(globalThis, 'localStorage', {get() { throw new Error('SecurityError') }});\n"
         "Object.defineProperty(globalThis, 'sessionStorage', {get() { throw new Error('SecurityError') }});\n"
-        "console.log(JSON.stringify((function () {" + transfer.READ_STORAGE + "})()));\n",
+        "console.log(JSON.stringify((function () {"
+        + transfer.READ_STORAGE
+        + "})()));\n",
         encoding="utf-8",
     )
-    out = subprocess.run(["node", str(path)], capture_output=True, text=True, check=False)
+    out = subprocess.run(
+        ["node", str(path)], capture_output=True, text=True, check=False
+    )
     assert out.returncode == 0, out.stderr
     assert json.loads(out.stdout) == {"origin": "", "local": {}, "session": {}}
 
@@ -95,12 +106,22 @@ def test_the_wire_loggers_never_log_at_debug(monkeypatch, cli_logs):
 
     monkeypatch.setattr(uvicorn.Server, "serve", serve)
     root = logging.getLogger()
-    names = ("selenium.webdriver.remote.websocket_connection",
-             "selenium.webdriver.remote.remote_connection")
+    names = (
+        "selenium.webdriver.remote.websocket_connection",
+        "selenium.webdriver.remote.remote_connection",
+    )
     before = root.level, [logging.getLogger(n).level for n in names]
     try:
-        code = main_module.cli(["--grid-url", "http://grid.invalid:4444", "--transport", "http",
-                                "--log-level", "DEBUG"])
+        code = main_module.cli(
+            [
+                "--grid-url",
+                "http://grid.invalid:4444",
+                "--transport",
+                "http",
+                "--log-level",
+                "DEBUG",
+            ]
+        )
         assert code == 0
         assert root.isEnabledFor(logging.DEBUG)
         for name in names:

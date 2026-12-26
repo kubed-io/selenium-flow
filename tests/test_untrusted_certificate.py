@@ -40,7 +40,10 @@ class Untrusted(ScriptedDriver):
 def test_go_says_the_sentence_and_nothing_of_the_browsers_text():
     with pytest.raises(faults.Untrusted) as caught:
         browser.go(Untrusted(), URL)
-    assert faults.message(caught.value) == UNTRUSTED and errors.status_for(caught.value) == 400
+    assert (
+        faults.message(caught.value) == UNTRUSTED
+        and errors.status_for(caught.value) == 400
+    )
     assert "hunter2" not in str(caught.value) and caught.value.__suppress_context__
 
 

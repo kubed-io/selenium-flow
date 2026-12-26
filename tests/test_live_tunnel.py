@@ -184,7 +184,10 @@ async def test_a_requested_viewer_is_told_requested_and_stays_watch_at_the_gate(
     with caplog.at_level(logging.INFO, logger=LOG):
         task, _ = await start(tunnel, viewer, node, dial)
         viewer.feed(text(type="mode", mode="control"))
-        assert json.loads(await viewer.next_sent()) == {"type": "mode", "mode": "requested"}
+        assert json.loads(await viewer.next_sent()) == {
+            "type": "mode",
+            "mode": "requested",
+        }
         assert tunnel.mode == "requested"
         viewer.feed(key("a"))
         viewer.feed(REQUEST)
@@ -208,7 +211,10 @@ async def test_a_grant_sends_control_and_opens_the_gate(caplog):
         viewer.feed(text(type="mode", mode="control"))
         assert json.loads(await viewer.next_sent())["mode"] == "requested"
         await tunnel.grant()
-        assert json.loads(await viewer.next_sent()) == {"type": "mode", "mode": "control"}
+        assert json.loads(await viewer.next_sent()) == {
+            "type": "mode",
+            "mode": "control",
+        }
         assert tunnel.mode == "control"
         viewer.feed(key("b"))
         assert await node.next_sent() == key("b")
@@ -236,7 +242,9 @@ async def test_a_grant_after_the_viewer_went_back_to_watch_changes_nothing():
     tunnel.end(VIEWER_LEFT)
     await task
     assert [json.loads(m)["mode"] for m in viewer.sent if isinstance(m, str)] == [
-        "watch", "requested", "watch"
+        "watch",
+        "requested",
+        "watch",
     ]
 
 

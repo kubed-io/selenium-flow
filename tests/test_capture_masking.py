@@ -34,17 +34,28 @@ def kept(raw, masker=None):
     return (masker or Masker()).headers(raw)[0]
 
 
-@pytest.mark.parametrize("name", ["Authorization", "proxy-authorization", "COOKIE", "Set-Cookie"])
+@pytest.mark.parametrize(
+    "name", ["Authorization", "proxy-authorization", "COOKIE", "Set-Cookie"]
+)
 def test_credential_headers_are_masked_in_any_case(name):
     assert kept([{"name": name, "value": {"type": "string", "value": "s3cr3t"}}]) == [
-        {"name": name, "value": MASK}]
+        {"name": name, "value": MASK}
+    ]
 
 
 def test_a_bound_value_is_masked_everywhere():
     m = Masker(["hunter2", "hunter%32"])
     assert m.text("pw=hunter2 and hunter%32") == f"pw={MASK} and {MASK}"
-    assert m.url("https://a.test/login?pw=hunter2", keep_query=True) == f"https://a.test/login?pw={MASK}"
-    assert kept([{"name": "x-echo", "value": {"type": "string", "value": "hunter2"}}], m)[0]["value"] == MASK
+    assert (
+        m.url("https://a.test/login?pw=hunter2", keep_query=True)
+        == f"https://a.test/login?pw={MASK}"
+    )
+    assert (
+        kept([{"name": "x-echo", "value": {"type": "string", "value": "hunter2"}}], m)[
+            0
+        ]["value"]
+        == MASK
+    )
 
 
 def test_a_secret_straddling_the_text_cap_is_still_masked():
@@ -54,15 +65,22 @@ def test_a_secret_straddling_the_text_cap_is_still_masked():
 
 
 def test_headers_are_capped_at_32_and_each_value_at_4_kb():
-    raw = [{"name": f"h{i}", "value": {"type": "string", "value": "v" * 300}} for i in range(40)]
+    raw = [
+        {"name": f"h{i}", "value": {"type": "string", "value": "v" * 300}}
+        for i in range(40)
+    ]
     shown, dropped = Masker().headers(raw)
     assert len(shown) == HEADER_LIMIT and dropped == 40 - HEADER_LIMIT
-    [big], _ = Masker().headers([{"name": "h", "value": {"type": "string", "value": "v" * 5000}}])
+    [big], _ = Masker().headers(
+        [{"name": "h", "value": {"type": "string", "value": "v" * 5000}}]
+    )
     assert len(big["value"]) == HEADER_VALUE_CAP
 
 
 def test_a_names_cap_is_256():
-    [header], _ = Masker().headers([{"name": "x" * 5000, "value": {"type": "string", "value": "v"}}])
+    [header], _ = Masker().headers(
+        [{"name": "x" * 5000, "value": {"type": "string", "value": "v"}}]
+    )
     assert header["name"] == "x" * HEADER_NAME_CAP
 
 
@@ -70,25 +88,43 @@ def test_one_sides_headers_stop_at_16_kb_and_the_rest_are_counted():
     """A page decides how many large headers it sends, and its server how many
     it answers with: 32 of 4 kB a side would be 256 kB a row, 1 000 rows a
     workspace. Past the budget, later headers are dropped and counted."""
-    raw = [{"name": f"h{i}", "value": {"type": "string", "value": "v" * 5000}} for i in range(40)]
+    raw = [
+        {"name": f"h{i}", "value": {"type": "string", "value": "v" * 5000}}
+        for i in range(40)
+    ]
     shown, dropped = Masker().headers(raw)
     assert len(shown) == 3 and dropped == 37
-    assert sum(len(h["name"].encode()) + len(h["value"].encode()) for h in shown) <= HEADER_BYTES
+    assert (
+        sum(len(h["name"].encode()) + len(h["value"].encode()) for h in shown)
+        <= HEADER_BYTES
+    )
     small = [{"name": "a", "value": {"type": "string", "value": "1"}}]
     assert Masker().headers(raw[:3] + small)[0][-1] == {"name": "a", "value": "1"}
-    assert Masker().headers(raw[:4] + small) == (shown, 2)   # later ones go, even small
+    assert Masker().headers(raw[:4] + small) == (shown, 2)  # later ones go, even small
 
 
 def test_the_budget_counts_bytes_not_characters():
-    raw = [{"name": f"h{i}", "value": {"type": "string", "value": "é" * 4000}} for i in range(4)]
-    shown, dropped = Masker().headers(raw)       # 8 000 bytes each
+    raw = [
+        {"name": f"h{i}", "value": {"type": "string", "value": "é" * 4000}}
+        for i in range(4)
+    ]
+    shown, dropped = Masker().headers(raw)  # 8 000 bytes each
     assert (len(shown), dropped) == (2, 2)
 
 
 def test_a_secret_straddling_the_header_value_cap_is_still_masked():
     m = Masker(["S" * 10])
-    [header], _ = m.headers([{"name": "x-echo", "value": {"type": "string",
-                                                         "value": "x" * (HEADER_VALUE_CAP - 5) + "S" * 10}}])
+    [header], _ = m.headers(
+        [
+            {
+                "name": "x-echo",
+                "value": {
+                    "type": "string",
+                    "value": "x" * (HEADER_VALUE_CAP - 5) + "S" * 10,
+                },
+            }
+        ]
+    )
     assert "S" not in header["value"] and len(header["value"]) <= HEADER_VALUE_CAP
 
 
@@ -101,8 +137,13 @@ def test_a_secret_straddling_a_urls_cap_is_still_masked():
 
 def test_a_secret_in_a_urls_fragment_is_masked():
     m = Masker(["hunter2"])
-    assert m.url("https://a.test/p#token=hunter2", keep_query=True) == f"https://a.test/p#token={MASK}"
-    assert m.url("https://a.test/p#token=hunter2", keep_query=False) == "https://a.test/p"
+    assert (
+        m.url("https://a.test/p#token=hunter2", keep_query=True)
+        == f"https://a.test/p#token={MASK}"
+    )
+    assert (
+        m.url("https://a.test/p#token=hunter2", keep_query=False) == "https://a.test/p"
+    )
 
 
 def test_strip_query_keeps_origin_and_path():
@@ -123,18 +164,21 @@ def test_secrets_added_later_and_empty_ones_ignored():
 
 def test_url_drops_the_query_unless_kept_and_masks_first():
     m = Masker(["t0k"])
-    assert m.url("https://a.test/t0k/p?q=1", keep_query=False) == f"https://a.test/{MASK}/p"
+    assert (
+        m.url("https://a.test/t0k/p?q=1", keep_query=False)
+        == f"https://a.test/{MASK}/p"
+    )
 
 
 def test_a_binary_header_is_never_decoded():
     assert kept([{"name": "x-bin", "value": {"type": "base64", "value": "AAEC"}}]) == [
-        {"name": "x-bin", "value": "(binary)"}]
+        {"name": "x-bin", "value": "(binary)"}
+    ]
 
 
 def test_strip_query_survives_a_url_it_cannot_parse():
     assert strip_query("http://[::1/p?code=abc") == "http://[::1/p"
     assert strip_query("not a url?x=1") == "not a url"
-
 
 
 def test_overlapping_secrets_leave_no_remainder():
@@ -145,35 +189,53 @@ def test_overlapping_secrets_leave_no_remainder():
     assert Masker(["ab", "cd"]).text("abcd ab") == f"{MASK} {MASK}"
 
 
-@pytest.mark.parametrize("url, keep_query, expected", [
-    ("https://user:pw@a.test/p?q=1", True, f"https://user:{MASK}@a.test/p?q=1"),
-    ("https://user:pw@a.test/p?q=1", False, f"https://user:{MASK}@a.test/p"),
-    ("https://user@a.test/", True, "https://user@a.test/"),
-    ("https://:pw@a.test:8443/", True, f"https://:{MASK}@a.test:8443/"),
-    ("https://a.test/at@sign?x=a:b@c", True, "https://a.test/at@sign?x=a:b@c"),
-])
+@pytest.mark.parametrize(
+    "url, keep_query, expected",
+    [
+        ("https://user:pw@a.test/p?q=1", True, f"https://user:{MASK}@a.test/p?q=1"),
+        ("https://user:pw@a.test/p?q=1", False, f"https://user:{MASK}@a.test/p"),
+        ("https://user@a.test/", True, "https://user@a.test/"),
+        ("https://:pw@a.test:8443/", True, f"https://:{MASK}@a.test:8443/"),
+        ("https://a.test/at@sign?x=a:b@c", True, "https://a.test/at@sign?x=a:b@c"),
+    ],
+)
 def test_a_password_in_a_url_is_masked(url, keep_query, expected):
     assert Masker().url(url, keep_query=keep_query) == expected
 
 
 @pytest.mark.parametrize("name", ["Location", "referer", "CONTENT-LOCATION"])
 def test_a_password_in_a_url_bearing_header_is_masked(name):
-    raw = [{"name": name, "value": {"type": "string", "value": "https://u:pw@a.test/p?q=1"}},
-           {"name": "X-Other", "value": {"type": "string", "value": "https://u:pw@a.test/"}}]
+    raw = [
+        {
+            "name": name,
+            "value": {"type": "string", "value": "https://u:pw@a.test/p?q=1"},
+        },
+        {
+            "name": "X-Other",
+            "value": {"type": "string", "value": "https://u:pw@a.test/"},
+        },
+    ]
     assert kept(raw) == [
         {"name": name, "value": f"https://u:{MASK}@a.test/p?q=1"},
-        {"name": "X-Other", "value": "https://u:pw@a.test/"}]
+        {"name": "X-Other", "value": "https://u:pw@a.test/"},
+    ]
 
 
 HUGE = 3_000_000
 
 
-@pytest.mark.parametrize("read", [
-    lambda m, v: m.text(v),
-    lambda m, v: m.url("https://a.test/?q=" + v, keep_query=True),
-    lambda m, v: kept([{"name": "x-" + v, "value": {"type": "string", "value": v}}], m)[0]["value"],
-    lambda m, v: console_entry(log(v)[1], m)["text"],
-], ids=["text", "url", "header", "console"])
+@pytest.mark.parametrize(
+    "read",
+    [
+        lambda m, v: m.text(v),
+        lambda m, v: m.url("https://a.test/?q=" + v, keep_query=True),
+        lambda m, v: kept(
+            [{"name": "x-" + v, "value": {"type": "string", "value": v}}], m
+        )[0]["value"],
+        lambda m, v: console_entry(log(v)[1], m)["text"],
+    ],
+    ids=["text", "url", "header", "console"],
+)
 def test_masking_a_huge_value_is_bounded_by_what_a_row_keeps(read):
     """A one-character secret and a page that repeats it for megabytes: the
     work and the memory are bounded by the cap, not by the page."""
@@ -187,7 +249,7 @@ def test_masking_a_huge_value_is_bounded_by_what_a_row_keeps(read):
         finally:
             tracemalloc.stop()
         assert time.perf_counter() - started < 1.0
-        assert peak < 2 * len(value) + 1_000_000      # a copy or two, never a tuple per "a"
+        assert peak < 2 * len(value) + 1_000_000  # a copy or two, never a tuple per "a"
         assert len(shown) <= TEXT_CAP and "a" not in shown.removeprefix("https://")
 
 
@@ -197,7 +259,9 @@ def test_a_secret_cut_off_where_masking_stops_is_still_masked():
     secret = "0123456789"
     value = secret * 409 + "x" * 10 + secret + "y" * 10_000
     shown = Masker([secret]).text(value)
-    assert "012" not in shown and shown.startswith(f"{MASK}xxx")   # 409 touching: one mask
+    assert "012" not in shown and shown.startswith(
+        f"{MASK}xxx"
+    )  # 409 touching: one mask
 
 
 def test_text_is_cut_to_its_cap():
@@ -208,24 +272,34 @@ def test_text_is_cut_to_its_cap():
 def test_a_password_longer_than_the_cap_is_still_masked():
     """The cut falls inside the userinfo, where what is left would otherwise
     read as a host and a port; the host is past what a row keeps."""
-    shown = Masker().url("https://u:" + "p" * (2 * TEXT_CAP) + "@a.test/", keep_query=True)
+    shown = Masker().url(
+        "https://u:" + "p" * (2 * TEXT_CAP) + "@a.test/", keep_query=True
+    )
     assert shown == f"https://u:{MASK}"
 
 
 def test_a_bound_secret_holding_the_userinfo_is_masked_whole():
     """Hiding the password first would leave "user:" for the secret to miss."""
     m = Masker(["user:pw"])
-    assert m.url("https://user:pw@a.test/", keep_query=True) == f"https://{MASK}@a.test/"
-    header = {"name": "Location", "value": {"type": "string", "value": "https://user:pw@a.test/"}}
+    assert (
+        m.url("https://user:pw@a.test/", keep_query=True) == f"https://{MASK}@a.test/"
+    )
+    header = {
+        "name": "Location",
+        "value": {"type": "string", "value": "https://user:pw@a.test/"},
+    }
     assert kept([header], m)[0]["value"] == f"https://{MASK}@a.test/"
 
 
-@pytest.mark.parametrize("value, expected", [
-    ("//user:pw@a.test/p", f"//user:{MASK}@a.test/p"),
-    (" https://user:pw@a.test/p", f" https://user:{MASK}@a.test/p"),
-    ("\thttp://user:pw@a.test", f"\thttp://user:{MASK}@a.test"),
-    ("https:\\\\user:pw@a.test/", f"https:\\\\user:{MASK}@a.test/"),
-])
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        ("//user:pw@a.test/p", f"//user:{MASK}@a.test/p"),
+        (" https://user:pw@a.test/p", f" https://user:{MASK}@a.test/p"),
+        ("\thttp://user:pw@a.test", f"\thttp://user:{MASK}@a.test"),
+        ("https:\\\\user:pw@a.test/", f"https:\\\\user:{MASK}@a.test/"),
+    ],
+)
 def test_a_password_in_a_relative_or_padded_url_is_masked(value, expected):
     header = {"name": "Location", "value": {"type": "string", "value": value}}
     assert kept([header])[0]["value"] == expected
@@ -238,20 +312,65 @@ def test_a_masked_credential_is_masked_wherever_it_is_echoed():
     """The headers view masks ``Authorization`` by name; a page that echoes it
     (httpbin's ``/anything``) must not hand the value back in its text."""
     m = Masker()
-    kept([{"name": "Authorization", "value": {"type": "string", "value": "Bearer abcdefgh12345"}}], m)
-    assert m.text('{"Authorization": "Bearer abcdefgh12345"}') == f'{{"Authorization": "{MASK}"}}'
-    assert m.text("token=abcdefgh12345") == f"token={MASK}"     # the credential without its scheme
-    assert m.url("https://a.test/?t=abcdefgh12345", keep_query=True) == f"https://a.test/?t={MASK}"
+    kept(
+        [
+            {
+                "name": "Authorization",
+                "value": {"type": "string", "value": "Bearer abcdefgh12345"},
+            }
+        ],
+        m,
+    )
+    assert (
+        m.text('{"Authorization": "Bearer abcdefgh12345"}')
+        == f'{{"Authorization": "{MASK}"}}'
+    )
+    assert (
+        m.text("token=abcdefgh12345") == f"token={MASK}"
+    )  # the credential without its scheme
+    assert (
+        m.url("https://a.test/?t=abcdefgh12345", keep_query=True)
+        == f"https://a.test/?t={MASK}"
+    )
 
 
 def test_each_cookie_of_a_cookie_header_is_masked_on_its_own():
     m = Masker()
-    kept([{"name": "Cookie", "value": {"type": "string", "value": "sid=session-0123-abcdef; theme=dark-mode-on-please"}}], m)
-    kept([{"name": "set-cookie", "value": {"type": "string", "value": "tok=set-cookie-77-xyz12; Path=/; HttpOnly"}}], m)
-    echoed = ('{"cookies": {"sid": "session-0123-abcdef", "theme": "dark-mode-on-please", '
-              '"tok": "set-cookie-77-xyz12"}}')
-    assert m.text(echoed) == f'{{"cookies": {{"sid": "{MASK}", "theme": "{MASK}", "tok": "{MASK}"}}}}'
-    assert m.text("Path=/; HttpOnly") == "Path=/; HttpOnly"      # attributes are not credentials
+    kept(
+        [
+            {
+                "name": "Cookie",
+                "value": {
+                    "type": "string",
+                    "value": "sid=session-0123-abcdef; theme=dark-mode-on-please",
+                },
+            }
+        ],
+        m,
+    )
+    kept(
+        [
+            {
+                "name": "set-cookie",
+                "value": {
+                    "type": "string",
+                    "value": "tok=set-cookie-77-xyz12; Path=/; HttpOnly",
+                },
+            }
+        ],
+        m,
+    )
+    echoed = (
+        '{"cookies": {"sid": "session-0123-abcdef", "theme": "dark-mode-on-please", '
+        '"tok": "set-cookie-77-xyz12"}}'
+    )
+    assert (
+        m.text(echoed)
+        == f'{{"cookies": {{"sid": "{MASK}", "theme": "{MASK}", "tok": "{MASK}"}}}}'
+    )
+    assert (
+        m.text("Path=/; HttpOnly") == "Path=/; HttpOnly"
+    )  # attributes are not credentials
 
 
 def cookie(m, value):
@@ -301,7 +420,7 @@ def test_a_carried_credential_stays_a_credential():
     from kubed.selenium_flow.capture import COOKIE_FORMS
 
     old = Masker(["hunter2"])
-    cookie(old, "carried-cookie-0000")                       # ranks below what follows
+    cookie(old, "carried-cookie-0000")  # ranks below what follows
     new = Masker()
     new.carry(old)
     assert new.text("carried-cookie-0000 hunter2") == f"{MASK} {MASK}"
@@ -320,17 +439,34 @@ def test_a_text_masked_while_credentials_change_masks_with_one_state(monkeypatch
     before it, and the slice skips the bound token."""
     from kubed.selenium_flow.capture import masking
 
-    token = "Tk-bound-secret-token-0123456789"                   # 32: fits the text
+    token = "Tk-bound-secret-token-0123456789"  # 32: fits the text
     m = Masker([token])
-    m.cookies([{"name": "c", "value": {"type": "string", "value": "L" * 30 + "-cookie-0123456789-abcdefghij"}}])
+    m.cookies(
+        [
+            {
+                "name": "c",
+                "value": {
+                    "type": "string",
+                    "value": "L" * 30 + "-cookie-0123456789-abcdefghij",
+                },
+            }
+        ]
+    )
     real, fired = masking.bisect.bisect_left, []
 
     def meanwhile(*args, **kwargs):
-        found = real(*args, **kwargs)                         # skips the long cookie
+        found = real(*args, **kwargs)  # skips the long cookie
         if not fired:
-            fired.append(1)                                   # the loop, between two reads:
-            for i in range(600):                              # churn evicts the long cookie
-                m.cookies([{"name": "c", "value": {"type": "string", "value": f"ck-{i:04}-abcdefgh"}}])
+            fired.append(1)  # the loop, between two reads:
+            for i in range(600):  # churn evicts the long cookie
+                m.cookies(
+                    [
+                        {
+                            "name": "c",
+                            "value": {"type": "string", "value": f"ck-{i:04}-abcdefgh"},
+                        }
+                    ]
+                )
         return found
 
     monkeypatch.setattr(masking.bisect, "bisect_left", meanwhile)
@@ -362,7 +498,9 @@ def test_a_huge_credential_is_not_learned_and_is_counted():
     huge = "Zz9-" * (CREDENTIAL_MAX // 4 + 1)
     cookie(m, huge)
     bearer(m, "Bearer " + "-9zZ" * (AUTH_MAX // 4 + 1))
-    assert forms_of(m) == () and m.skipped == 2        # the cookie, and the token with its header
+    assert (
+        forms_of(m) == () and m.skipped == 2
+    )  # the cookie, and the token with its header
 
 
 def test_learned_forms_are_bounded_in_characters_too():
@@ -380,8 +518,12 @@ def test_learned_forms_are_bounded_in_characters_too():
     "value",
     [
         # A row's header values are scanned joined on NUL (R1-1).
-        pytest.param("abc\x00def-0123456789-xyz", id="a-credential-holding-a-nul-is-not-learned"),
-        pytest.param("abc-123-xyz-99", id="a-cookie-under-sixteen-characters-is-not-learned"),
+        pytest.param(
+            "abc\x00def-0123456789-xyz", id="a-credential-holding-a-nul-is-not-learned"
+        ),
+        pytest.param(
+            "abc-123-xyz-99", id="a-cookie-under-sixteen-characters-is-not-learned"
+        ),
         # Only letters or only digits: "accepted", "undefined", a timestamp.
         "acceptedcookiesyes",
         "1728600000123456",
@@ -394,7 +536,9 @@ def test_a_value_that_cannot_be_a_credential_is_not_learned(value):
     assert forms_of(m) == ()
 
 
-PROBE_COOKIES = "consent=accepted; ab=undefined; ts=1728600000; sid=s%3Aa8F2kQ9xZ1mP0rT7vW3yB5"
+PROBE_COOKIES = (
+    "consent=accepted; ab=undefined; ts=1728600000; sid=s%3Aa8F2kQ9xZ1mP0rT7vW3yB5"
+)
 
 
 def test_the_probes_console_stays_readable_and_its_session_token_is_masked():
@@ -402,8 +546,10 @@ def test_the_probes_console_stays_readable_and_its_session_token_is_masked():
     a timestamp and "accepted" across the whole page's console."""
     m = Masker()
     kept([{"name": "Cookie", "value": {"type": "string", "value": PROBE_COOKIES}}], m)
-    said = ("TypeError: Cannot read properties of undefined (reading 'x') "
-            "at 1728600000; cookies accepted NaN null true false")
+    said = (
+        "TypeError: Cannot read properties of undefined (reading 'x') "
+        "at 1728600000; cookies accepted NaN null true false"
+    )
     assert m.text(said) == said
     assert m.text("sid s%3Aa8F2kQ9xZ1mP0rT7vW3yB5") == f"sid {MASK}"
 
@@ -433,8 +579,13 @@ def worst_masker():
 
 
 def rows(n=32, size=600):
-    return [{"name": f"x-header-{i}", "value": {"type": "string", "value": f"{i}-" + "v" * size}}
-            for i in range(n)]
+    return [
+        {
+            "name": f"x-header-{i}",
+            "value": {"type": "string", "value": f"{i}-" + "v" * size},
+        }
+        for i in range(n)
+    ]
 
 
 def test_one_side_of_a_request_is_scanned_once_not_once_per_header(monkeypatch):
@@ -457,7 +608,10 @@ def test_joined_scanning_masks_exactly_as_one_at_a_time():
         {"name": f"n-{secret}", "value": {"type": "string", "value": "hunter2"}},
         {"name": "referer", "value": {"type": "string", "value": "https://u:pw@h/p"}},
         {"name": "Authorization", "value": {"type": "string", "value": "Bearer zz"}},
-        {"name": "big", "value": {"type": "string", "value": "v" * (HEADER_VALUE_CAP - 3) + secret}},
+        {
+            "name": "big",
+            "value": {"type": "string", "value": "v" * (HEADER_VALUE_CAP - 3) + secret},
+        },
     ]
     shown, dropped = m.headers(raw)
     assert shown[0]["value"] == f"x {MASK} y"
@@ -470,7 +624,9 @@ def test_joined_scanning_masks_exactly_as_one_at_a_time():
 
 def test_a_bound_secret_holding_a_nul_is_still_masked_in_a_header():
     m = Masker(["a\x00b-secret"])
-    [header], _ = m.headers([{"name": "x", "value": {"type": "string", "value": "1 a\x00b-secret 2"}}])
+    [header], _ = m.headers(
+        [{"name": "x", "value": {"type": "string", "value": "1 a\x00b-secret 2"}}]
+    )
     assert header["value"] == f"1 {MASK} 2"
 
 
@@ -498,10 +654,12 @@ def test_the_worst_case_request_event_stays_within_its_budgets(monkeypatch):
     headers = [(f"x-header-{i}", f"{i}-" + "v" * 600) for i in range(32)]
     url = "https://a.test/p?" + "q" * 2000
     reads, real = [], masking._scan
-    monkeypatch.setattr(masking, "_scan", lambda read, s: reads.append(len(read)) or real(read, s))
+    monkeypatch.setattr(
+        masking, "_scan", lambda read, s: reads.append(len(read)) or real(read, s)
+    )
     capture.ingest("ws", "s1", *req("r1", url, headers=headers))
     assert len(forms_of(held.masker)) < 2 * (AUTH_FORMS + COOKIE_FORMS)
-    assert len(reads) == 3                                  # headers, method, URL
+    assert len(reads) == 3  # headers, method, URL
     assert sum(reads) < HEADER_BYTES + TEXT_CAP
 
 
@@ -514,7 +672,7 @@ def standard_base64(length):
     import base64
 
     raw = bytes((i * 151 + 7) % 256 for i in range(length))
-    return base64.b64encode(raw).decode()[:length - 1] + "="
+    return base64.b64encode(raw).decode()[: length - 1] + "="
 
 
 @pytest.mark.parametrize("length", [3600, 3868, 4000, 4096])
@@ -525,8 +683,11 @@ def test_a_large_bearer_token_echoed_alone_is_masked(length):
     token = standard_base64(length)
     m = Masker()
     bearer(m, f"Bearer {token}")
-    assert m.text(f'{{"access_token":"{token}"}}', cap=10_000) == f'{{"access_token":"{MASK}"}}'
-    escaped = token.replace("/", "\\/")                       # PHP's json_encode
+    assert (
+        m.text(f'{{"access_token":"{token}"}}', cap=10_000)
+        == f'{{"access_token":"{MASK}"}}'
+    )
+    escaped = token.replace("/", "\\/")  # PHP's json_encode
     assert m.text(f'"{escaped}"', cap=10_000) == f'"{MASK}"'
 
 
@@ -543,8 +704,16 @@ def test_a_cookie_is_masked_in_its_decoded_spelling_too():
     """R2-3: a server echoes the cookie it parsed (`s:a8F2…`), not the
     percent-encoded one the browser sent (`s%3Aa8F2…`)."""
     m = Masker()
-    kept([{"name": "Cookie", "value": {"type": "string", "value": "sid=s%3Aa8F2kQ9xZ1mP0rT7vW3yB5"}}], m)
-    cookie(m, "v%2Bk3Yq8LmN5pQ7rS9tU1")                        # a request cookie's value
+    kept(
+        [
+            {
+                "name": "Cookie",
+                "value": {"type": "string", "value": "sid=s%3Aa8F2kQ9xZ1mP0rT7vW3yB5"},
+            }
+        ],
+        m,
+    )
+    cookie(m, "v%2Bk3Yq8LmN5pQ7rS9tU1")  # a request cookie's value
     assert m.text('{"sid": "s:a8F2kQ9xZ1mP0rT7vW3yB5"}') == f'{{"sid": "{MASK}"}}'
     assert m.text("s%3Aa8F2kQ9xZ1mP0rT7vW3yB5") == MASK
     assert m.text("tok=v+k3Yq8LmN5pQ7rS9tU1") == f"tok={MASK}"
@@ -556,7 +725,9 @@ def test_a_cookie_is_masked_in_its_decoded_spelling_too():
 def b64(n, seed):
     import base64
 
-    return base64.b64encode(bytes((i * 151 + seed) % 256 for i in range(n))).decode()[:n]
+    return base64.b64encode(bytes((i * 151 + seed) % 256 for i in range(n))).decode()[
+        :n
+    ]
 
 
 def send(m, pairs, auth=None, host=None):
@@ -569,7 +740,12 @@ def send(m, pairs, auth=None, host=None):
     sent = "; ".join(f"{n}={v}" for n, v in pairs)
     headers = [{"name": "Cookie", "value": {"type": "string", "value": sent}}]
     if auth:
-        headers.append({"name": "Authorization", "value": {"type": "string", "value": "Bearer " + auth}})
+        headers.append(
+            {
+                "name": "Authorization",
+                "value": {"type": "string", "value": "Bearer " + auth},
+            }
+        )
     url = f"https://{host}/" if host else ""
     m.cookies(raw, url)
     m.headers(headers, url)
@@ -579,8 +755,8 @@ def request_event(m, cookies, auth=None):
     send(m, [(f"c{i}", v) for i, v in enumerate(cookies)], auth)
 
 
-STEADY = ([b64(120, i) for i in range(6)], b64(3000, 99))   # 6 cookies, a 3 kB JWT
-BIG_COOKIES = [b64(4000, i) for i in range(8)]                # past the characters
+STEADY = ([b64(120, i) for i in range(6)], b64(3000, 99))  # 6 cookies, a 3 kB JWT
+BIG_COOKIES = [b64(4000, i) for i in range(8)]  # past the characters
 MANY_COOKIES = [("%2F" + b64(61, i))[:64] for i in range(60)]  # past the forms
 
 
@@ -590,7 +766,12 @@ HOST_A = [("%2F" + b64(61, i))[:64] for i in range(25)]
 HOST_B = [("%2F" + b64(61, 100 + i))[:64] for i in range(25)]
 STEADY_CASES = pytest.mark.parametrize(
     "sets",
-    [[STEADY], [(BIG_COOKIES, None)], [(MANY_COOKIES, None)], [(HOST_A, None), (HOST_B, None)]],
+    [
+        [STEADY],
+        [(BIG_COOKIES, None)],
+        [(MANY_COOKIES, None)],
+        [(HOST_A, None), (HOST_B, None)],
+    ],
     ids=["known", "8x4kB", "60 small", "two hosts"],
 )
 
@@ -624,13 +805,17 @@ def test_once_learned_an_event_builds_no_forms(monkeypatch, sets):
 
 # A page heavy with analytics: 30 cookies spelt as Google Analytics spells
 # them (one form each) and 8 opaque ones (three each), past the forms budget.
-TRACKERS = [(f"_t{i}", f"GA1.1.{1000000000 + i * 7919}.1728600{i:03d}") for i in range(30)]
+TRACKERS = [
+    (f"_t{i}", f"GA1.1.{1000000000 + i * 7919}.1728600{i:03d}") for i in range(30)
+]
 OPAQUE = [(f"_o{i}", b64(40, i)) for i in range(8)]
 PAGE = TRACKERS + OPAQUE
 SID = ("sid", "s%3A" + b64(32, 77))
 
 
-def test_a_session_cookie_set_after_login_is_masked_on_a_tracker_heavy_page(monkeypatch):
+def test_a_session_cookie_set_after_login_is_masked_on_a_tracker_heavy_page(
+    monkeypatch,
+):
     """R4: a browser sends the oldest cookies first; a tier that kept the
     first ones it saw held the trackers and never learned the session."""
     from kubed.selenium_flow.capture import masking
@@ -638,7 +823,7 @@ def test_a_session_cookie_set_after_login_is_masked_on_a_tracker_heavy_page(monk
     m = Masker()
     for _ in range(3):
         send(m, PAGE)
-    send(m, [*PAGE, SID])                                   # logged in
+    send(m, [*PAGE, SID])  # logged in
     assert m.text(SID[1]) == MASK
     built, real = [], masking.hidden_forms
     monkeypatch.setattr(masking, "hidden_forms", lambda v: built.append(1) or real(v))
@@ -647,7 +832,7 @@ def test_a_session_cookie_set_after_login_is_masked_on_a_tracker_heavy_page(monk
     for _ in range(5):
         send(m, [*PAGE, SID])
     assert m.text(SID[1]) == MASK
-    assert built == [] and sorted_ == []                    # settled at once
+    assert built == [] and sorted_ == []  # settled at once
 
 
 def test_a_rotated_session_cookie_is_masked_at_once_and_the_old_one_ages_out():
@@ -658,11 +843,11 @@ def test_a_rotated_session_cookie_is_masked_at_once_and_the_old_one_ages_out():
     for _ in range(3):
         send(m, [*PAGE, old])
     send(m, [*PAGE, new])
-    assert m.text(new[1]) == MASK                           # at once
-    for _ in range(COOKIE_STALE):                           # two events each
+    assert m.text(new[1]) == MASK  # at once
+    for _ in range(COOKIE_STALE):  # two events each
         send(m, [*PAGE, new])
     assert m.text(new[1]) == MASK
-    assert m.text(old[1]) == old[1]                         # gone once no longer sent
+    assert m.text(old[1]) == old[1]  # gone once no longer sent
 
 
 def test_the_same_cookies_in_any_order_hold_the_same_set():
@@ -686,16 +871,33 @@ FILLER = [(f"pref{i}", b64(40, 200 + i)) for i in range(20)]
 @pytest.mark.parametrize(
     ("name", "masked"),
     [
-        ("sid", True), ("XSRF-TOKEN", True), ("PHPSESSID", True),
-        ("__Host-next-auth.session-token", True), ("refresh_jwt", True),
-        ("_ga", False), ("_gid", False), ("_fbp", False), ("__utmz", False),
-        ("_hjSessionUser_1", False), ("AMP_TOKEN", False), ("ajs_user_id", False),
+        ("sid", True),
+        ("XSRF-TOKEN", True),
+        ("PHPSESSID", True),
+        ("__Host-next-auth.session-token", True),
+        ("refresh_jwt", True),
+        ("_ga", False),
+        ("_gid", False),
+        ("_fbp", False),
+        ("__utmz", False),
+        ("_hjSessionUser_1", False),
+        ("AMP_TOKEN", False),
+        ("ajs_user_id", False),
         # R5-1: a tracker's spelling is matched whole, so an app's own session
         # cookie that merely begins like one is a session's.
-        ("_gateway_session", True), ("_gallery_session", True), ("mp_session", True),
-        ("_ga_ABC123", False), ("_gcl_au", False), ("__utma", False),
-        ("_hjSessionUser_123", False), ("_pk_id.1.abcd", False), ("mp_abc_mixpanel", False),
-        ("_fbc", False), ("_uetsid", False), ("_gat_UA-1", False), ("_hjelp_session", True),
+        ("_gateway_session", True),
+        ("_gallery_session", True),
+        ("mp_session", True),
+        ("_ga_ABC123", False),
+        ("_gcl_au", False),
+        ("__utma", False),
+        ("_hjSessionUser_123", False),
+        ("_pk_id.1.abcd", False),
+        ("mp_abc_mixpanel", False),
+        ("_fbc", False),
+        ("_uetsid", False),
+        ("_gat_UA-1", False),
+        ("_hjelp_session", True),
     ],
 )
 def test_a_cookies_name_ranks_it_when_the_budget_is_full(name, masked):
@@ -731,9 +933,9 @@ def test_a_full_tier_takes_a_new_cookie_once_the_old_ones_go_stale():
     m = Masker()
     for _ in range(3):
         request_event(m, MANY_COOKIES)
-    weak = "fresh-session-cookie-0123456789"                # fewer distinct characters
-    request_event(m, [weak])                                # the page now sends only this
-    assert m.text(weak) == weak                             # the held still rank above it
+    weak = "fresh-session-cookie-0123456789"  # fewer distinct characters
+    request_event(m, [weak])  # the page now sends only this
+    assert m.text(weak) == weak  # the held still rank above it
     for _ in range(COOKIE_STALE):
         request_event(m, [weak])
     assert m.text(weak) == MASK
@@ -746,8 +948,19 @@ def test_of_two_large_credentials_in_one_request_the_authorization_is_kept():
     a, p = b64(4000, 1), b64(4000, 2)
     m = Masker()
     for _ in range(2):
-        kept([{"name": "Proxy-Authorization", "value": {"type": "string", "value": "Bearer " + p}},
-              {"name": "Authorization", "value": {"type": "string", "value": "Bearer " + a}}], m)
+        kept(
+            [
+                {
+                    "name": "Proxy-Authorization",
+                    "value": {"type": "string", "value": "Bearer " + p},
+                },
+                {
+                    "name": "Authorization",
+                    "value": {"type": "string", "value": "Bearer " + a},
+                },
+            ],
+            m,
+        )
     assert m.text(a) == MASK
 
 
@@ -779,8 +992,8 @@ def test_a_value_too_long_to_learn_is_counted_once_however_often_it_is_sent():
     m = Masker()
     big, other = b64(CREDENTIAL_MAX + 1, 1), b64(CREDENTIAL_MAX + 1, 2)
     for _ in range(5):
-        send(m, [("big", big)], auth=big)                # a cookie, and a token
-    assert m.skipped == 1                                # one value, however carried
+        send(m, [("big", big)], auth=big)  # a cookie, and a token
+    assert m.skipped == 1  # one value, however carried
     send(m, [("big", big), ("other", other)])
     assert m.skipped == 2
 
@@ -795,21 +1008,27 @@ def test_what_counts_a_skip_once_is_bounded():
     assert m.skipped == SKIPS_HELD + 10 and len(m._skips) == SKIPS_HELD
 
 
-
 def boosted(n, length):
     """A hostile page's cookies: session-like names, values of 64 distinct
     characters, so each outranks any real session cookie."""
     import random
 
     alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
-    return [(f"token{i}", "".join(random.Random(i).sample(alphabet, 64)) * (length // 64))
-            for i in range(n)]
+    return [
+        (f"token{i}", "".join(random.Random(i).sample(alphabet, 64)) * (length // 64))
+        for i in range(n)
+    ]
 
 
-REAL_SID = ("sid", "Q7vX_2mK9pL4wR8tZ1nB6yH3cJ5fD0gS-aEuWiOqT")    # token_urlsafe(32)-like
+REAL_SID = (
+    "sid",
+    "Q7vX_2mK9pL4wR8tZ1nB6yH3cJ5fD0gS-aEuWiOqT",
+)  # token_urlsafe(32)-like
 
 
-@pytest.mark.parametrize(("n", "length"), [(8, 4096), (48, 128)], ids=["8x4kB", "48x128"])
+@pytest.mark.parametrize(
+    ("n", "length"), [(8, 4096), (48, 128)], ids=["8x4kB", "48x128"]
+)
 def test_another_domains_cookies_cannot_evict_a_first_party_session(n, length):
     """R5-3: ranking alone let one request of strong, session-named cookies
     evict a held ``sid``, and keep it out while re-sent. A domain past its
@@ -817,7 +1036,7 @@ def test_another_domains_cookies_cannot_evict_a_first_party_session(n, length):
     m = Masker()
     for _ in range(3):
         send(m, [REAL_SID], host="app.example")
-    for _ in range(40):                                     # past COOKIE_STALE events
+    for _ in range(40):  # past COOKIE_STALE events
         send(m, boosted(n, length), host="tracker.example")
         send(m, [REAL_SID], host="app.example")
         assert m.text(REAL_SID[1]) == MASK
@@ -854,7 +1073,8 @@ def request_event_to(m, cookies, host):
 
 # Three domains' requests, each past its share and together past the budget.
 DOMAINS = {
-    "app.example": [(f"a{i}", ("%2F" + b64(61, i))[:64]) for i in range(30)] + [REAL_SID],
+    "app.example": [(f"a{i}", ("%2F" + b64(61, i))[:64]) for i in range(30)]
+    + [REAL_SID],
     "cdn.example": [(f"c{i}", b64(40, 300 + i)) for i in range(30)],
     "tracker.example": boosted(20, 128),
 }
@@ -874,8 +1094,11 @@ def test_the_same_cookies_from_several_domains_in_any_order_hold_the_same_set():
                 pairs = list(DOMAINS[host])
                 rng.shuffle(pairs)
                 send(m, pairs, host=host)
-        held.append(frozenset(v for pairs in DOMAINS.values() for _, v in pairs
-                              if m.text(v) == MASK))
+        held.append(
+            frozenset(
+                v for pairs in DOMAINS.values() for _, v in pairs if m.text(v) == MASK
+            )
+        )
     assert held[0] and all(h == held[0] for h in held)
 
 
@@ -909,7 +1132,9 @@ def canonical(domains):
             m.cookies([{"name": name, "value": {"type": "string", "value": value}}])
             forms = m._cookies.values.get(value)
             if forms:
-                ranked.append((_rank(name, value), value, host, len(forms), sum(map(len, forms))))
+                ranked.append(
+                    (_rank(name, value), value, host, len(forms), sum(map(len, forms)))
+                )
     ranked.sort(reverse=True)
     core, rest, held = [], [], {}
     for entry in ranked:
@@ -934,15 +1159,22 @@ def test_a_full_tier_holds_the_same_set_whatever_the_order(monkeypatch, seed):
     from kubed.selenium_flow.capture import masking
 
     rng = random.Random(seed)
-    alphabets = [string.hexdigits, string.ascii_letters + string.digits + "%/+=",
-                 string.ascii_letters + "!#$%&'("]
+    alphabets = [
+        string.hexdigits,
+        string.ascii_letters + string.digits + "%/+=",
+        string.ascii_letters + "!#$%&'(",
+    ]
     names = ["sid", "token{}", "pref{}", "_ga_{}", "c{}", "_gateway_session"]
     domains = {
         f"d{d}.example": [
-            (rng.choice(names).format(i),
-             f"{d}{i:03}-" + "".join(rng.choice(alphabet) for _ in range(length)))
+            (
+                rng.choice(names).format(i),
+                f"{d}{i:03}-" + "".join(rng.choice(alphabet) for _ in range(length)),
+            )
             for i in range(rng.randint(1, 40))
-            for alphabet, length in [(rng.choice(alphabets), rng.choice([16, 40, 300, 4000]))]
+            for alphabet, length in [
+                (rng.choice(alphabets), rng.choice([16, 40, 300, 4000]))
+            ]
         ]
         for d in range(rng.randint(1, 4))
     }
@@ -964,7 +1196,9 @@ def test_a_full_tier_holds_the_same_set_whatever_the_order(monkeypatch, seed):
         assert set(m._cookies.values) == want
         built, real = [], masking.hidden_forms
         monkeypatch.setattr(
-            masking, "hidden_forms", lambda v, built=built, real=real: built.append(1) or real(v)
+            masking,
+            "hidden_forms",
+            lambda v, built=built, real=real: built.append(1) or real(v),
         )
         one_round()
         monkeypatch.setattr(masking, "hidden_forms", real)
@@ -978,7 +1212,10 @@ def rotating(n, length, start):
     """A hostile page's cookies, new every event, each outranking the last:
     the same distinct characters and length, a value that only grows."""
     alphabet = string.ascii_letters + string.digits
-    return [(f"sid{i}", (alphabet + f"{start + i:012d}").ljust(length, "a")) for i in range(n)]
+    return [
+        (f"sid{i}", (alphabet + f"{start + i:012d}").ljust(length, "a"))
+        for i in range(n)
+    ]
 
 
 def test_cookies_that_rotate_every_event_cost_a_few_builds_each(monkeypatch):
@@ -989,13 +1226,26 @@ def test_cookies_that_rotate_every_event_cost_a_few_builds_each(monkeypatch):
     m = Masker()
     built, ordered = [], []
     real_forms, real_order = masking.hidden_forms, masking._Ranked._order
-    monkeypatch.setattr(masking, "hidden_forms", lambda v: built.append(1) or real_forms(v))
-    monkeypatch.setattr(masking._Ranked, "_order", lambda t: ordered.append(1) or real_order(t))
+    monkeypatch.setattr(
+        masking, "hidden_forms", lambda v: built.append(1) or real_forms(v)
+    )
+    monkeypatch.setattr(
+        masking._Ranked, "_order", lambda t: ordered.append(1) or real_order(t)
+    )
     for event in range(10):
         built.clear()
         ordered.clear()
-        m.cookies([{"name": n, "value": {"type": "string", "value": v}, "domain": "evil.test"}
-                   for n, v in rotating(180, 80, event * 1000)], "https://evil.test/")
+        m.cookies(
+            [
+                {
+                    "name": n,
+                    "value": {"type": "string", "value": v},
+                    "domain": "evil.test",
+                }
+                for n, v in rotating(180, 80, event * 1000)
+            ],
+            "https://evil.test/",
+        )
         assert len(built) <= COOKIE_TAKES and len(ordered) <= 2
 
 
@@ -1010,7 +1260,9 @@ def test_an_events_cookies_past_what_it_takes_are_chosen_by_rank_not_order():
         order = list(pairs)
         random.Random(seed).shuffle(order)
         m = Masker()
-        m.cookies([{"name": n, "value": {"type": "string", "value": v}} for n, v in order])
+        m.cookies(
+            [{"name": n, "value": {"type": "string", "value": v}} for n, v in order]
+        )
         held.append(set(m._cookies.values))
     assert len(held[0]) == COOKIE_TAKES and all(h == held[0] for h in held)
 
@@ -1044,8 +1296,16 @@ def test_a_credential_past_the_headers_a_row_keeps_is_still_learned():
     """F-4: a row keeps 32 headers; a Set-Cookie past them is still learned,
     or its echo would show until a later request sent it back."""
     m = Masker()
-    raw = [{"name": f"x-{i}", "value": {"type": "string", "value": "v"}} for i in range(HEADER_LIMIT + 3)]
-    raw.append({"name": "Set-Cookie", "value": {"type": "string", "value": "sid=late-session-0123456789; Path=/"}})
+    raw = [
+        {"name": f"x-{i}", "value": {"type": "string", "value": "v"}}
+        for i in range(HEADER_LIMIT + 3)
+    ]
+    raw.append(
+        {
+            "name": "Set-Cookie",
+            "value": {"type": "string", "value": "sid=late-session-0123456789; Path=/"},
+        }
+    )
     shown, dropped = m.headers(raw)
     assert len(shown) == HEADER_LIMIT and dropped == 4
     assert m.text("echo late-session-0123456789") == f"echo {MASK}"
@@ -1059,13 +1319,17 @@ def sibling_event(m, hostile, own=("sid", "Qx7-pL2mN9vR4tK8wZ3yB6cD"), header=Tr
     rotating ones set on the parent domain, by BiDi and (unless not
     ``header``) by Cookie header."""
     pairs = [(own, "app.example.com")] + [(h, ".example.com") for h in hostile]
-    raw = [{"name": n, "value": {"type": "string", "value": v}, "domain": d}
-           for (n, v), d in pairs]
+    raw = [
+        {"name": n, "value": {"type": "string", "value": v}, "domain": d}
+        for (n, v), d in pairs
+    ]
     header = header and "; ".join(f"{n}={v}" for (n, v), _ in pairs)
     m.cookies(raw, "https://app.example.com/")
     if header:
-        m.headers([{"name": "Cookie", "value": {"type": "string", "value": header}}],
-                  "https://app.example.com/")
+        m.headers(
+            [{"name": "Cookie", "value": {"type": "string", "value": header}}],
+            "https://app.example.com/",
+        )
     return own[1]
 
 
@@ -1077,7 +1341,9 @@ def quoted(pairs):
 @pytest.mark.parametrize("quote", [False, True], ids=["plain", "quoted"])
 @pytest.mark.parametrize("header", [False, True], ids=["bidi", "bidi+header"])
 @pytest.mark.parametrize("n", [8, 180])
-def test_a_sibling_rotating_cookies_cannot_starve_a_first_partys_new_session(n, header, quote):
+def test_a_sibling_rotating_cookies_cannot_starve_a_first_partys_new_session(
+    n, header, quote
+):
     """L-1: an event's takes went to the top eight by rank across every
     domain, so a sibling rotating eight stronger cookies on the parent domain
     kept the first party's session from ever being learned."""
@@ -1095,7 +1361,7 @@ def test_a_cookie_header_pair_keeps_the_domain_its_bidi_cookie_named(quote):
     one too: BiDi reports its quotes, the header pair is read without them
     (T-1)."""
     m = Masker()
-    sibling = rotating(20, 80, 0)                         # past what cookies() takes
+    sibling = rotating(20, 80, 0)  # past what cookies() takes
     sibling_event(m, quoted(sibling) if quote else sibling)
     values = {v for _, v in sibling}
     held = [v for v in m._cookies.values if v.strip('"') in values]
@@ -1107,9 +1373,21 @@ def test_what_names_a_header_pairs_domain_holds_only_what_could_be_learned():
     """T-2: the last request's BiDi domains, by value, kept only for values a
     tier could hold: not a short one, nor only letters."""
     m = Masker()
-    m.cookies([{"name": n, "value": {"type": "string", "value": v}, "domain": ".example.com"}
-               for n, v in [("a", "1"), ("b", "acceptedcookiesyes"), ("sid", "s3ss-0123456789-abc")]],
-              "https://app.example.com/")
+    m.cookies(
+        [
+            {
+                "name": n,
+                "value": {"type": "string", "value": v},
+                "domain": ".example.com",
+            }
+            for n, v in [
+                ("a", "1"),
+                ("b", "acceptedcookiesyes"),
+                ("sid", "s3ss-0123456789-abc"),
+            ]
+        ],
+        "https://app.example.com/",
+    )
     assert set(m._named) == {"s3ss-0123456789-abc"}
 
 
@@ -1128,11 +1406,15 @@ def test_a_long_token_that_is_not_b64token_is_counted_not_learned(monkeypatch):
     assert built == [] and forms_of(m) == () and m.skipped == 1
 
 
-@pytest.mark.parametrize("token", [
-    jwt(10_000),                                         # b64token, past 4 096
-    "a1~b2.c3_d4-e5+f6/" * 500 + "==",                   # every b64token character
-    ("000001" + "/+&'<x>\"é" * 500)[:4_000],             # anything, up to 4 096
-], ids=["jwt", "b64token", "short"])
+@pytest.mark.parametrize(
+    "token",
+    [
+        jwt(10_000),  # b64token, past 4 096
+        "a1~b2.c3_d4-e5+f6/" * 500 + "==",  # every b64token character
+        ("000001" + "/+&'<x>\"é" * 500)[:4_000],  # anything, up to 4 096
+    ],
+    ids=["jwt", "b64token", "short"],
+)
 def test_a_token_that_can_be_a_bearer_token_is_still_learned(token):
     m = Masker()
     bearer(m, "Bearer " + token)
@@ -1149,16 +1431,31 @@ def test_past_eight_domains_each_waits_at_most_a_round_of_takes(domains):
     from kubed.selenium_flow.capture import COOKIE_TAKES
 
     alphabet = string.ascii_letters + string.digits
-    own = "".join(sorted(set(alphabet + "-_")))           # 64 distinct: outranks them
+    own = "".join(sorted(set(alphabet + "-_")))  # 64 distinct: outranks them
     m = Masker()
     masked_at = None
     for event in range(domains // COOKIE_TAKES + 2):
-        raw = [{"name": "sid", "value": {"type": "string", "value": own},
-                "domain": "app.example.com"}]
-        raw += [{"name": f"sid{i}", "domain": f"a{d:03}.example.com", "value": {
-            "type": "string",
-            "value": (alphabet + f"{event * 100000 + d * 100 + i:012d}").ljust(80, "a")}}
-            for d in range(domains) for i in range(8)]
+        raw = [
+            {
+                "name": "sid",
+                "value": {"type": "string", "value": own},
+                "domain": "app.example.com",
+            }
+        ]
+        raw += [
+            {
+                "name": f"sid{i}",
+                "domain": f"a{d:03}.example.com",
+                "value": {
+                    "type": "string",
+                    "value": (alphabet + f"{event * 100000 + d * 100 + i:012d}").ljust(
+                        80, "a"
+                    ),
+                },
+            }
+            for d in range(domains)
+            for i in range(8)
+        ]
         m.cookies(raw, "https://app.example.com/")
         if masked_at is None and m.text(own) == MASK:
             masked_at = event
@@ -1170,16 +1467,31 @@ def test_when_each_domain_was_served_is_remembered_within_a_bound():
 
     m = Masker()
     for event in range(SERVED_HELD // 8 + 20):
-        m.cookies([{"name": "c", "domain": f"d{event}-{i}.example",
-                    "value": {"type": "string", "value": f"v-{event:05}-{i:03}-0123456789"}}
-                   for i in range(8)], "https://app.example/")
+        m.cookies(
+            [
+                {
+                    "name": "c",
+                    "domain": f"d{event}-{i}.example",
+                    "value": {
+                        "type": "string",
+                        "value": f"v-{event:05}-{i:03}-0123456789",
+                    },
+                }
+                for i in range(8)
+            ],
+            "https://app.example/",
+        )
     assert len(m._cookies._served) <= SERVED_HELD
 
 
-@pytest.mark.parametrize("inner", [
-    "s3ss-0123456789-abc",
-    "a/b+c&d<e>f'géh=ij-0123456789",                 # every escape a form spells
-], ids=["plain", "escaping"])
+@pytest.mark.parametrize(
+    "inner",
+    [
+        "s3ss-0123456789-abc",
+        "a/b+c&d<e>f'géh=ij-0123456789",  # every escape a form spells
+    ],
+    ids=["plain", "escaping"],
+)
 def test_a_quoted_cookie_is_one_entry_and_masked_in_every_spelling(inner):
     """M-2: BiDi reports a quoted value with its quotes, the Cookie header is
     read without them; offered both ways it took two entries, twice its
@@ -1189,17 +1501,27 @@ def test_a_quoted_cookie_is_one_entry_and_masked_in_every_spelling(inner):
 
     m = Masker()
     quoted = f'"{inner}"'
-    m.cookies([{"name": "sid", "value": {"type": "string", "value": quoted},
-                "domain": "app.example.com"}], "https://app.example.com/")
-    m.headers([{"name": "Cookie", "value": {"type": "string", "value": f"sid={quoted}"}}],
-              "https://app.example.com/")
+    m.cookies(
+        [
+            {
+                "name": "sid",
+                "value": {"type": "string", "value": quoted},
+                "domain": "app.example.com",
+            }
+        ],
+        "https://app.example.com/",
+    )
+    m.headers(
+        [{"name": "Cookie", "value": {"type": "string", "value": f"sid={quoted}"}}],
+        "https://app.example.com/",
+    )
     assert [v for v in m._cookies.values if v.strip('"') == inner] == [inner]
     for echo in hidden_forms([quoted, inner]):
         shown = m.text(f"echo {echo} end")
         assert not any(form in shown for form in hidden_forms([inner])), echo
 
 
-def test_a_catalogued_secret_shows_its_marker():                        # ruling 3
+def test_a_catalogued_secret_shows_its_marker():  # ruling 3
     masker = Masker()
     masker.add(Forms.of("hunter22", ("ldap", "password")))
     assert masker.text("pw=hunter22") == "pw=[secret:ldap/password]"
@@ -1207,20 +1529,41 @@ def test_a_catalogued_secret_shows_its_marker():                        # ruling
 
 def test_a_learned_cookie_still_shows_the_mask():
     masker = Masker()
-    masker.headers([{"name": "cookie", "value": {"type": "string", "value": "sid=s3cr3t-cookie-value"}}])
+    masker.headers(
+        [
+            {
+                "name": "cookie",
+                "value": {"type": "string", "value": "sid=s3cr3t-cookie-value"},
+            }
+        ]
+    )
     assert masker.text("echo s3cr3t-cookie-value") == f"echo {MASK}"
 
 
 def test_a_cookie_span_overlapping_a_secret_shows_the_marker():
     masker = Masker()
     masker.add(Forms.of("hunter22", ("ldap", "password")))
-    masker.headers([{"name": "cookie", "value": {"type": "string", "value": "sid=hunter22-tail-of-cookie"}}])
+    masker.headers(
+        [
+            {
+                "name": "cookie",
+                "value": {"type": "string", "value": "sid=hunter22-tail-of-cookie"},
+            }
+        ]
+    )
     assert masker.text("x hunter22-tail-of-cookie y") == "x [secret:ldap/password] y"
 
 
-def test_learned_credentials_keep_todays_forms():                       # ruling 19
+def test_learned_credentials_keep_todays_forms():  # ruling 19
     masker = Masker()
-    masker.headers([{"name": "authorization", "value": {"type": "string", "value": "Bearer abcdefghijkl"}}])
+    masker.headers(
+        [
+            {
+                "name": "authorization",
+                "value": {"type": "string", "value": "Bearer abcdefghijkl"},
+            }
+        ]
+    )
     assert masker.text(base64.b64encode(b"abcdefghijkl").decode()).startswith("YWJj")
 
 
@@ -1235,5 +1578,7 @@ def test_carry_keeps_the_labels():
 def test_a_header_shows_the_marker_and_a_cut_tail_the_mask():
     masker = Masker()
     masker.add(Forms.of("hunter22", ("ldap", "password")))
-    [header], _ = masker.headers([{"name": "x-echo", "value": {"type": "string", "value": "a hunter22 b"}}])
+    [header], _ = masker.headers(
+        [{"name": "x-echo", "value": {"type": "string", "value": "a hunter22 b"}}]
+    )
     assert header["value"] == "a [secret:ldap/password] b"

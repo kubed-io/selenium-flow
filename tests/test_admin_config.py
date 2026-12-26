@@ -87,18 +87,41 @@ def test_a_save_that_names_a_global_secret_is_a_400_and_keeps_the_file(tmp_path)
     shared = tmp_path / "secrets" / "shared"
     shared.mkdir(parents=True)
     (shared / "p").write_text("glob-123")
-    server = SeleniumMCP({
-        "grid": {"url": "http://grid.invalid:4444"}, "auth": {"token": TOKEN},
-        "data": {"dir": str(tmp_path / "flows")},
-        "secrets": {"dirs": str(tmp_path / "secrets")},
-    })
+    server = SeleniumMCP(
+        {
+            "grid": {"url": "http://grid.invalid:4444"},
+            "auth": {"token": TOKEN},
+            "data": {"dir": str(tmp_path / "flows")},
+            "secrets": {"dirs": str(tmp_path / "secrets")},
+        }
+    )
     client = TestClient(server.mcp.server.http_app())
-    resp = client.put("/admin/workspaces/desk/config", headers=AUTH, json={"text": json.dumps(
-        {"secrets": {"entries": {"shared": {"allowed_urls": ["https://a.example.com"],
-                                            "keys": {"p": {"env": "P"}}}}}})})
+    resp = client.put(
+        "/admin/workspaces/desk/config",
+        headers=AUTH,
+        json={
+            "text": json.dumps(
+                {
+                    "secrets": {
+                        "entries": {
+                            "shared": {
+                                "allowed_urls": ["https://a.example.com"],
+                                "keys": {"p": {"env": "P"}},
+                            }
+                        }
+                    }
+                }
+            )
+        },
+    )
     assert resp.status_code == 400
-    assert "`secrets.entries.shared`: a global secret is named `shared`" in resp.json()["error"]
-    assert client.get("/admin/workspaces/desk/config", headers=AUTH).json()["text"] is None
+    assert (
+        "`secrets.entries.shared`: a global secret is named `shared`"
+        in resp.json()["error"]
+    )
+    assert (
+        client.get("/admin/workspaces/desk/config", headers=AUTH).json()["text"] is None
+    )
 
 
 SERVICE_ACCOUNT_TOKEN = "/var/run/secrets/kubernetes.io/serviceaccount/token"
@@ -106,43 +129,81 @@ TEMP_KEY = "a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s="  # base64 of 32 bytes
 
 
 def _clause(key, which):
-    return (f"`secrets.entries.own.keys.{key}`: it names one of the server's own "
-            f"credentials ({which}), so a workspace cannot map it")
+    return (
+        f"`secrets.entries.own.keys.{key}`: it names one of the server's own "
+        f"credentials ({which}), so a workspace cannot map it"
+    )
 
 
 def _mapping(ref):
-    return json.dumps({"secrets": {"entries": {"own": {
-        "allowed_urls": ["https://a.example.com"], "keys": {"k": ref}}}}})
+    return json.dumps(
+        {
+            "secrets": {
+                "entries": {
+                    "own": {
+                        "allowed_urls": ["https://a.example.com"],
+                        "keys": {"k": ref},
+                    }
+                }
+            }
+        }
+    )
 
 
 @pytest.mark.parametrize(
-    "kind", ["token", "service-account", "temp-file", "temp-env", "environ"])
-def test_a_save_that_names_a_server_credential_is_a_400_and_keeps_the_file(tmp_path, kind):
+    "kind", ["token", "service-account", "temp-file", "temp-env", "environ"]
+)
+def test_a_save_that_names_a_server_credential_is_a_400_and_keeps_the_file(
+    tmp_path, kind
+):
     from kubed.selenium_flow.server import SeleniumMCP
 
     key = tmp_path / "temp.key"
     key.write_text(TEMP_KEY)
     which, ref, secrets, environ, value = {
         "token": ("the server token", {"env": "AUTH_TOKEN"}, {}, None, TOKEN),
-        "service-account": ("the service-account token",
-                            {"file": SERVICE_ACCOUNT_TOKEN}, {}, None, None),
-        "temp-file": ("the temp-secret key", {"file": str(key)},
-                      {"temp": {"key": {"file": str(key)}}}, None, TEMP_KEY),
-        "temp-env": ("the temp-secret key", {"env": "SF_TEMP_KEY"},
-                     {"temp": {"key": {"env": "SF_TEMP_KEY"}}},
-                     {"SF_TEMP_KEY": TEMP_KEY}, TEMP_KEY),
+        "service-account": (
+            "the service-account token",
+            {"file": SERVICE_ACCOUNT_TOKEN},
+            {},
+            None,
+            None,
+        ),
+        "temp-file": (
+            "the temp-secret key",
+            {"file": str(key)},
+            {"temp": {"key": {"file": str(key)}}},
+            None,
+            TEMP_KEY,
+        ),
+        "temp-env": (
+            "the temp-secret key",
+            {"env": "SF_TEMP_KEY"},
+            {"temp": {"key": {"env": "SF_TEMP_KEY"}}},
+            {"SF_TEMP_KEY": TEMP_KEY},
+            TEMP_KEY,
+        ),
         # The process's environment holds AUTH_TOKEN: a file naming it is refused too.
-        "environ": ("the server's environment", {"file": "/proc/self/environ"},
-                    {}, None, TOKEN),
+        "environ": (
+            "the server's environment",
+            {"file": "/proc/self/environ"},
+            {},
+            None,
+            TOKEN,
+        ),
     }[kind]
     conf = {
-        "grid": {"url": "http://grid.invalid:4444"}, "auth": {"token": TOKEN},
-        "data": {"dir": str(tmp_path / "flows")}, "secrets": secrets,
+        "grid": {"url": "http://grid.invalid:4444"},
+        "auth": {"token": TOKEN},
+        "data": {"dir": str(tmp_path / "flows")},
+        "secrets": secrets,
     }
     if environ:
         # A server handed an environment reads its settings from a file.
         (tmp_path / "conf.json").write_text(json.dumps(conf))
-        server = SeleniumMCP(argv=[], environ=environ | {"CONFIG_FILE": str(tmp_path / "conf.json")})
+        server = SeleniumMCP(
+            argv=[], environ=environ | {"CONFIG_FILE": str(tmp_path / "conf.json")}
+        )
     else:
         server = SeleniumMCP(conf)
     client = TestClient(server.mcp.server.http_app())
@@ -155,12 +216,16 @@ def test_a_save_that_names_a_server_credential_is_a_400_and_keeps_the_file(tmp_p
     assert client.get(url(), headers=AUTH).json()["text"] == VALID
 
 
-@pytest.mark.parametrize(("ref", "which"), [
-    ({"env": "AUTH_TOKEN"}, "the server token"),
-    ({"file": "/proc/self/environ"}, "the server's environment"),
-])
+@pytest.mark.parametrize(
+    ("ref", "which"),
+    [
+        ({"env": "AUTH_TOKEN"}, "the server token"),
+        ({"file": "/proc/self/environ"}, "the server's environment"),
+    ],
+)
 def test_a_file_on_disk_that_names_a_server_credential_refuses_the_workspace(
-        data_server, tmp_path, ref, which):
+    data_server, tmp_path, ref, which
+):
     client = TestClient(data_server.mcp.server.http_app())
     folder = tmp_path / "workspaces" / KEY
     folder.mkdir(parents=True)
@@ -226,7 +291,10 @@ def test_the_list_says_kept_as_soon_as_a_config_is_saved(client):
 
 def test_a_key_that_cannot_be_a_folder_is_refused(client):
     assert client.get(url("../etc"), headers=AUTH).status_code in (400, 404)
-    assert client.put(url("bad name"), json={"text": VALID}, headers=AUTH).status_code == 400
+    assert (
+        client.put(url("bad name"), json={"text": VALID}, headers=AUTH).status_code
+        == 400
+    )
 
 
 def test_with_no_data_dir_every_route_is_a_conflict(server):

@@ -96,9 +96,11 @@ def actions(grid):
 @pytest.fixture
 def server():
     """An authenticated server, since that is how it is deployed."""
-    return untabbed(SeleniumMCP(
-        {"grid": {"url": "http://grid.invalid:4444"}, "auth": {"token": TOKEN}}
-    ))
+    return untabbed(
+        SeleniumMCP(
+            {"grid": {"url": "http://grid.invalid:4444"}, "auth": {"token": TOKEN}}
+        )
+    )
 
 
 @pytest.fixture
@@ -111,11 +113,15 @@ def open_server():
 def data_server(tmp_path):
     """An authenticated server with a data directory in ``tmp_path``, so flows
     and kept files have somewhere to go."""
-    return untabbed(SeleniumMCP({
-        "grid": {"url": "http://grid.invalid:4444"},
-        "auth": {"token": TOKEN},
-        "data": {"dir": str(tmp_path)},
-    }))
+    return untabbed(
+        SeleniumMCP(
+            {
+                "grid": {"url": "http://grid.invalid:4444"},
+                "auth": {"token": TOKEN},
+                "data": {"dir": str(tmp_path)},
+            }
+        )
+    )
 
 
 @pytest.fixture
@@ -144,7 +150,9 @@ def http(params=None, headers=None):
 
 
 @asynccontextmanager
-async def over_http(server, headers=None, params=None, *, mode=None, client_info=None, extensions=None):
+async def over_http(
+    server, headers=None, params=None, *, mode=None, client_info=None, extensions=None
+):
     """A client of ``server`` over the real ASGI app, authenticated with ``TOKEN``.
 
     ``headers`` and ``params`` travel as an HTTP client would send them, so the
@@ -375,6 +383,7 @@ def fresh_connections():
 
 # ---- the built UI ----------------------------------------------------------
 
+
 @pytest.fixture(autouse=True)
 def ui_dir(tmp_path_factory, monkeypatch):
     """An empty UI directory for every test: the suite must not depend on
@@ -388,7 +397,7 @@ def ui_dir(tmp_path_factory, monkeypatch):
 
 
 SHELL = (
-    '<title>{name}</title><style>__CSS__</style>'
+    "<title>{name}</title><style>__CSS__</style>"
     '<div id="root" data-mount="__MOUNT__" data-console="__CONSOLE__"'
     ' data-oidc="__OIDC__"></div>'
     '<script type="module">__JS__</script>'
@@ -447,7 +456,9 @@ def pointer_lands(monkeypatch):
         pointer,
         "move",
         lambda *a, **k: {
-            "at": (10.0, 10.0), "glided": False, "nudged": False,
+            "at": (10.0, 10.0),
+            "glided": False,
+            "nudged": False,
             "unknown_start": False,
             # A move reports the window's size it read on landing.
             "viewport": (1000, 800),

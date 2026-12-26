@@ -23,13 +23,24 @@ from .test_monitor import GID
 pytestmark = pytest.mark.unit
 
 EVENTS = ("log.entryAdded", "network.beforeRequestSent")
-COLLECTOR = {"dataTypes": ["response"], "maxEncodedDataSize": 10_000_000, "collectorType": "blob"}
+COLLECTOR = {
+    "dataTypes": ["response"],
+    "maxEncodedDataSize": 10_000_000,
+    "collectorType": "blob",
+}
 
 
 def monitor_for(sink, clock):
-    return Monitor(LocalBus(), listing=lambda: (1, {GID: 300}), socket_url=lambda s: f"ws://x/{s}",
-                   events_for={"capture": EVENTS}, collectors_for={"capture": COLLECTOR},
-                   connect=FakeConnection, sinks={"capture": sink}, clock=clock)
+    return Monitor(
+        LocalBus(),
+        listing=lambda: (1, {GID: 300}),
+        socket_url=lambda s: f"ws://x/{s}",
+        events_for={"capture": EVENTS},
+        collectors_for={"capture": COLLECTOR},
+        connect=FakeConnection,
+        sinks={"capture": sink},
+        clock=clock,
+    )
 
 
 @pytest.fixture
@@ -76,7 +87,9 @@ async def test_a_failed_attach_raises_503_and_holds_nothing(running_monitor):
     assert ("detached", "ws1", GID) in sink.calls
 
 
-async def test_the_deadline_closes_clean_and_a_touch_reattaches_as_again(running_monitor, clock):
+async def test_the_deadline_closes_clean_and_a_touch_reattaches_as_again(
+    running_monitor, clock
+):
     monitor, sink = running_monitor
     await asyncio.to_thread(monitor.attach, "ws1", GID, "capture", grid_timeout=300)
     clock.now += 301
@@ -85,21 +98,31 @@ async def test_the_deadline_closes_clean_and_a_touch_reattaches_as_again(running
     monitor.touch(GID)
     await monitor.look()
     assert monitor.capturing(GID)
-    assert sink.calls[-2:] == [("attached", "ws1", GID, "", "top-1", True), ("replayed", "ws1", GID)]
+    assert sink.calls[-2:] == [
+        ("attached", "ws1", GID, "", "top-1", True),
+        ("replayed", "ws1", GID),
+    ]
 
 
-async def test_past_the_deadline_capture_is_still_owed_and_an_attach_holds_it_again(running_monitor, clock):
+async def test_past_the_deadline_capture_is_still_owed_and_an_attach_holds_it_again(
+    running_monitor, clock
+):
     """What a call's start does after an agent's pause (`Calls.begin`): the
     watch still owes capture, and attaching holds it again, replay aligned."""
     monitor, sink = running_monitor
-    await asyncio.to_thread(monitor.attach, "ws1", GID, "capture", browser="chrome", grid_timeout=300)
+    await asyncio.to_thread(
+        monitor.attach, "ws1", GID, "capture", browser="chrome", grid_timeout=300
+    )
     clock.now += 301
     await monitor.look()
     assert monitor.owes(GID, "capture") and not monitor.capturing(GID)
     assert not monitor.owes(GID, "other") and not monitor.owes("nobody", "capture")
     await asyncio.to_thread(monitor.attach, "ws1", GID, "capture", browser="chrome")
     assert monitor.capturing(GID) and len(FakeConnection.made) == 2
-    assert sink.calls[-2:] == [("attached", "ws1", GID, "chrome", "top-1", True), ("replayed", "ws1", GID)]
+    assert sink.calls[-2:] == [
+        ("attached", "ws1", GID, "chrome", "top-1", True),
+        ("replayed", "ws1", GID),
+    ]
 
 
 async def test_a_reason_added_later_subscribes_what_it_adds(running_monitor):
@@ -111,7 +134,9 @@ async def test_a_reason_added_later_subscribes_what_it_adds(running_monitor):
     assert FakeConnection.made[0].subscribed[-1] == ["browsingContext.load"]
 
 
-async def test_reconnects_back_off_one_two_four_to_thirty(running_monitor, clock, monkeypatch):
+async def test_reconnects_back_off_one_two_four_to_thirty(
+    running_monitor, clock, monkeypatch
+):
     """The schedule of this test's own looks: the monitor's own loop is kept
     out, or its look's hold, failing after the clock moved, backs off from
     then and shifts the schedule (`test_a_looks_failed_hold_backs_off_from_when_it_failed`)."""
@@ -125,7 +150,7 @@ async def test_reconnects_back_off_one_two_four_to_thirty(running_monitor, clock
         await monitor.look()
         tries.append(len(FakeConnection.made) - before)
         clock.now += 1
-    assert tries == [1, 1, 0, 1, 0, 0, 0, 1]   # retries at +1, +2, +4 …
+    assert tries == [1, 1, 0, 1, 0, 0, 0, 1]  # retries at +1, +2, +4 …
 
 
 async def test_a_cancelled_hold_leaks_nothing(running_monitor):
@@ -146,7 +171,9 @@ async def test_the_sink_hears_every_event_with_its_workspace(running_monitor):
     assert ("ingest", "ws1", GID, "log.entryAdded", {"text": "hi"}) in sink.calls
 
 
-async def test_an_attach_that_times_out_raises_503_and_lets_go(running_monitor, monkeypatch):
+async def test_an_attach_that_times_out_raises_503_and_lets_go(
+    running_monitor, monkeypatch
+):
     monitor, sink = running_monitor
     monkeypatch.setattr(monitor_module, "ATTACH_TIMEOUT", 0.05)
     FakeConnection.hang_on_subscribe = True
@@ -180,19 +207,25 @@ def calls_for(monitor, clock):
     return Calls(monitor=monitor, capture=Marks(), clock=clock)
 
 
-async def test_a_call_begun_a_second_before_the_deadline_keeps_its_connection(running_monitor, clock):
+async def test_a_call_begun_a_second_before_the_deadline_keeps_its_connection(
+    running_monitor, clock
+):
     """The reviewer's probe: a call that starts at 299 s is not closed under
     two seconds later, so its late events and its flush still land."""
     monitor, _ = running_monitor
     await asyncio.to_thread(monitor.attach, "ws1", GID, "capture", grid_timeout=300)
     clock.now += 299
-    await asyncio.to_thread(calls_for(monitor, clock).begin, "ws1", GID, tool="interact")
+    await asyncio.to_thread(
+        calls_for(monitor, clock).begin, "ws1", GID, tool="interact"
+    )
     clock.now += 2
     await monitor.look()
     assert monitor.capturing(GID)
 
 
-async def test_the_deadline_never_closes_under_a_call_and_counts_from_its_end(running_monitor, clock):
+async def test_the_deadline_never_closes_under_a_call_and_counts_from_its_end(
+    running_monitor, clock
+):
     monitor, _ = running_monitor
     calls = calls_for(monitor, clock)
     await asyncio.to_thread(monitor.attach, "ws1", GID, "capture", grid_timeout=300)
@@ -201,7 +234,9 @@ async def test_the_deadline_never_closes_under_a_call_and_counts_from_its_end(ru
     await monitor.look()
     assert monitor.capturing(GID)
     assert monitor._wait() == monitor.tick  # no spin while the call runs on
-    await asyncio.to_thread(calls.end, begun, tool="assert", surface="mcp", browser="chrome")
+    await asyncio.to_thread(
+        calls.end, begun, tool="assert", surface="mcp", browser="chrome"
+    )
     clock.now += 299
     await monitor.look()
     assert monitor.capturing(GID)
@@ -259,7 +294,9 @@ async def test_two_calls_in_flight_hold_until_the_last_ends(running_monitor, clo
     clock.now += 900
     await monitor.look()
     assert monitor.capturing(GID)
-    await asyncio.to_thread(calls.end, second, tool="extract", surface="mcp", browser="")
+    await asyncio.to_thread(
+        calls.end, second, tool="extract", surface="mcp", browser=""
+    )
     clock.now += 301
     await monitor.look()
     assert not monitor.capturing(GID)
@@ -273,7 +310,9 @@ async def until(condition, turns=2000):
     raise AssertionError("never happened")
 
 
-async def test_a_resume_waiting_on_a_hold_that_fails_does_not_try_again(running_monitor, clock):
+async def test_a_resume_waiting_on_a_hold_that_fails_does_not_try_again(
+    running_monitor, clock
+):
     """The flaky back-off test's race, forced: a call's resume decides to hold
     while a look's hold is in flight, waits for it, and that hold fails. The
     back-off it set answers the call too: no second open."""
@@ -286,7 +325,9 @@ async def test_a_resume_waiting_on_a_hold_that_fails_does_not_try_again(running_
     FakeConnection.gate = asyncio.Event()
     monitor.calling(GID)  # a touch: the woken look holds again, and hangs
     await until(lambda: len(FakeConnection.made) == 2)
-    begun = asyncio.ensure_future(asyncio.to_thread(calls.begin, "ws1", GID, tool="interact"))
+    begun = asyncio.ensure_future(
+        asyncio.to_thread(calls.begin, "ws1", GID, tool="interact")
+    )
     await until(lambda: monitor._attaching)  # the resume waits on the hold
     FakeConnection.gate.set()  # the look's hold fails, and backs off
     await begun
@@ -308,17 +349,24 @@ async def test_a_looks_failed_hold_backs_off_from_when_it_failed(clock):
         answer.wait(5)
         return 1, {GID: 300}
 
-    monitor = Monitor(LocalBus(), listing=listing, socket_url=lambda s: f"ws://x/{s}",
-                      events_for={"capture": EVENTS}, collectors_for={"capture": COLLECTOR},
-                      connect=FakeConnection, sinks={"capture": FakeSink()}, clock=clock)
+    monitor = Monitor(
+        LocalBus(),
+        listing=listing,
+        socket_url=lambda s: f"ws://x/{s}",
+        events_for={"capture": EVENTS},
+        collectors_for={"capture": COLLECTOR},
+        connect=FakeConnection,
+        sinks={"capture": FakeSink()},
+        clock=clock,
+    )
     monitor.bus.start()
     await monitor.start()
     try:
         await asyncio.to_thread(monitor.attach, "ws1", GID, "capture", grid_timeout=300)
-        await asyncio.to_thread(began.wait, 5)       # a look began, and asks the Grid
-        FakeConnection.made[0].dropped = True        # meanwhile the connection drops
+        await asyncio.to_thread(began.wait, 5)  # a look began, and asks the Grid
+        FakeConnection.made[0].dropped = True  # meanwhile the connection drops
         FakeConnection.refuse = True
-        clock.now += 60                              # and the Grid takes a minute
+        clock.now += 60  # and the Grid takes a minute
         answer.set()
         await until(lambda: monitor.watches[GID].failures)
         assert monitor.backing_off(GID)
@@ -328,7 +376,9 @@ async def test_a_looks_failed_hold_backs_off_from_when_it_failed(clock):
         await monitor.bus.stop()
 
 
-async def test_a_failed_resume_backs_off_instead_of_costing_every_call(running_monitor, clock):
+async def test_a_failed_resume_backs_off_instead_of_costing_every_call(
+    running_monitor, clock
+):
     """A hanging /se/bidi would cost each call ATTACH_TIMEOUT under the
     session's lock; past one failure, the calls skip it until the back-off ends."""
     monitor, _ = running_monitor
@@ -339,7 +389,9 @@ async def test_a_failed_resume_backs_off_instead_of_costing_every_call(running_m
     FakeConnection.refuse = True
     for _ in range(3):
         begun = await asyncio.to_thread(calls.begin, "ws1", GID, tool="interact")
-        await asyncio.to_thread(calls.end, begun, tool="extract", surface="mcp", browser="")
+        await asyncio.to_thread(
+            calls.end, begun, tool="extract", surface="mcp", browser=""
+        )
     assert len(FakeConnection.made) == 2  # the hold, and one failed resume
     assert monitor.owes(GID, "capture")
     FakeConnection.refuse = False
@@ -393,10 +445,14 @@ async def both(clock):
     """A running monitor with capture's events and control's, each to its sink."""
     capture, pages = HeardCapture(), PagesSink()
     monitor = Monitor(
-        LocalBus(), listing=lambda: (1, {GID: 300}), socket_url=lambda s: f"ws://x/{s}",
+        LocalBus(),
+        listing=lambda: (1, {GID: 300}),
+        socket_url=lambda s: f"ws://x/{s}",
         events_for={"capture": capture_module.EVENTS, "control": pages_module.EVENTS},
         collectors_for={"capture": capture_module.COLLECTOR},
-        connect=FakeConnection, sinks={"capture": capture, "control": pages}, clock=clock,
+        connect=FakeConnection,
+        sinks={"capture": capture, "control": pages},
+        clock=clock,
     )
     monitor.bus.start()
     await monitor.start()
@@ -416,18 +472,28 @@ async def test_a_control_only_hold_never_reaches_capture(both):
     await conn.emit(LOAD, {"context": "top-1", "url": "https://a.example/"})
     await conn.emit("browsingContext.contextCreated", {"context": "t2", "parent": None})
     assert capture.calls == []
-    assert capture.mark("w1") is None and capture.counts("w1") is None  # no buffer opened
+    assert (
+        capture.mark("w1") is None and capture.counts("w1") is None
+    )  # no buffer opened
     assert not monitor.capturing(GID)
     assert conn.flushed == 1  # what subscribing contextCreated re-sent is behind
     assert pages.calls == [
         ("attached", "w1", GID, "", "top-1", False),
         ("subscribed", "w1", GID),
         ("ingest", "w1", GID, LOAD, {"context": "top-1", "url": "https://a.example/"}),
-        ("ingest", "w1", GID, "browsingContext.contextCreated", {"context": "t2", "parent": None}),
+        (
+            "ingest",
+            "w1",
+            GID,
+            "browsingContext.contextCreated",
+            {"context": "t2", "parent": None},
+        ),
     ]
 
 
-async def test_control_added_to_a_capture_hold_subscribes_its_events_on_the_same_connection(both):
+async def test_control_added_to_a_capture_hold_subscribes_its_events_on_the_same_connection(
+    both,
+):
     monitor, capture, pages = both
     await asyncio.to_thread(monitor.attach, "w1", GID, "capture", browser="chrome")
     assert FakeConnection.made[0].flushed == 0  # capture's first hold: no flush
@@ -442,16 +508,31 @@ async def test_control_added_to_a_capture_hold_subscribes_its_events_on_the_same
     ]
     await conn.emit(LOAD, {"context": "top-1", "url": "https://a.example/"})
     assert ("ingest", LOAD) not in capture.calls
-    assert pages.calls[-1] == ("ingest", "w1", GID, LOAD, {"context": "top-1", "url": "https://a.example/"})
+    assert pages.calls[-1] == (
+        "ingest",
+        "w1",
+        GID,
+        LOAD,
+        {"context": "top-1", "url": "https://a.example/"},
+    )
     history = {"context": "top-1", "url": "https://a.example/#/inbox"}
     await conn.emit("browsingContext.historyUpdated", history)
     assert ("ingest", "browsingContext.historyUpdated") in capture.calls
-    assert pages.calls[-1] == ("ingest", "w1", GID, "browsingContext.historyUpdated", history)
+    assert pages.calls[-1] == (
+        "ingest",
+        "w1",
+        GID,
+        "browsingContext.historyUpdated",
+        history,
+    )
     await conn.emit("log.entryAdded", {"level": "info", "text": "hi"})
     assert pages.calls[-1][3] != "log.entryAdded"
     [first, second] = conn.listeners
     second.on_drop()  # control's listener dropped one: control's to count, not capture's
-    assert pages.calls[-1] == ("lost", "w1", GID) and ("lost", "w1", GID) not in capture.calls
+    assert (
+        pages.calls[-1] == ("lost", "w1", GID)
+        and ("lost", "w1", GID) not in capture.calls
+    )
     first.on_drop()
     assert ("lost", "w1", GID) in capture.calls and pages.calls[-1][0] == "lost"
 
@@ -488,11 +569,17 @@ async def test_releasing_control_alone_closes_the_connection_clean(both):
 
 async def test_a_hold_with_both_owed_tells_each_sink_once(both, clock):
     monitor, capture, pages = both
-    await asyncio.to_thread(monitor.attach, "w1", GID, "capture", browser="chrome", grid_timeout=300)
+    await asyncio.to_thread(
+        monitor.attach, "w1", GID, "capture", browser="chrome", grid_timeout=300
+    )
     await monitor.attach_here("w1", GID, "control")
     clock.now += 301
     await monitor.look()  # the deadline lets the connection go: both told
-    assert capture.calls[-1] == ("detached", "w1", GID) and pages.calls[-1] == ("detached", "w1", GID)
+    assert capture.calls[-1] == ("detached", "w1", GID) and pages.calls[-1] == (
+        "detached",
+        "w1",
+        GID,
+    )
     monitor.touch(GID)
     await monitor.look()  # held again, for both, as again
     [held_again] = [c for c in pages.calls if c[0] == "attached" and c[-1] is True]
@@ -502,7 +589,9 @@ async def test_a_hold_with_both_owed_tells_each_sink_once(both, clock):
     assert monitor.capturing(GID)
 
 
-async def test_attach_here_that_cannot_hold_is_bidi_unavailable_and_owes_nothing(both, monkeypatch):
+async def test_attach_here_that_cannot_hold_is_bidi_unavailable_and_owes_nothing(
+    both, monkeypatch
+):
     monitor, capture, _pages = both
     FakeConnection.refuse = True
     with pytest.raises(BidiUnavailable):
@@ -541,9 +630,13 @@ async def test_a_tab_open_before_a_control_only_hold_is_not_followed(clock):
     """Ruling 26, through the real `Pages` on a first hold."""
     pages = Pages()
     monitor = Monitor(
-        LocalBus(), listing=lambda: (1, {GID: 300}), socket_url=lambda s: f"ws://x/{s}",
-        events_for={"control": pages_module.EVENTS}, connect=Resending,
-        sinks={"control": pages}, clock=clock,
+        LocalBus(),
+        listing=lambda: (1, {GID: 300}),
+        socket_url=lambda s: f"ws://x/{s}",
+        events_for={"control": pages_module.EVENTS},
+        connect=Resending,
+        sinks={"control": pages},
+        clock=clock,
     )
     pages.connection = monitor.connection
     monitor.bus.start()
@@ -554,11 +647,14 @@ async def test_a_tab_open_before_a_control_only_hold_is_not_followed(clock):
         [conn] = FakeConnection.made
         await conn.emit(LOAD, {"context": "old-tab", "url": "https://o.example/next"})
         assert pages.listed(GID) == ([], 0)
-        await conn.emit("browsingContext.contextCreated", {"context": "new-tab", "parent": None})
+        await conn.emit(
+            "browsingContext.contextCreated", {"context": "new-tab", "parent": None}
+        )
         await conn.emit(LOAD, {"context": "new-tab", "url": "https://n.example/"})
         await conn.emit(LOAD, {"context": "top-1", "url": "https://t.example/"})
         assert [e["url"] for e in pages.listed(GID)[0]] == [
-            "https://n.example/", "https://t.example/"
+            "https://n.example/",
+            "https://t.example/",
         ]
     finally:
         await monitor.stop()
@@ -573,7 +669,9 @@ async def lapsed(monitor, clock):
     assert monitor.owes(GID, "capture") and not monitor.capturing(GID)
 
 
-async def test_a_released_control_attach_is_no_failed_hold(both, clock, caplog, monkeypatch):
+async def test_a_released_control_attach_is_no_failed_hold(
+    both, clock, caplog, monkeypatch
+):
     monitor, _capture, _pages = both
     monkeypatch.setattr(monitor, "_ensure", lambda: None)  # no background look
     await lapsed(monitor, clock)
@@ -590,7 +688,9 @@ async def test_a_released_control_attach_is_no_failed_hold(both, clock, caplog, 
     assert monitor.owes(GID, "capture") and not monitor.owes(GID, "control")
 
 
-async def test_a_control_attach_that_times_out_still_backs_off(both, clock, monkeypatch):
+async def test_a_control_attach_that_times_out_still_backs_off(
+    both, clock, monkeypatch
+):
     monitor, _capture, _pages = both
     monkeypatch.setattr(monitor, "_ensure", lambda: None)
     await lapsed(monitor, clock)
@@ -620,10 +720,14 @@ async def told(clock):
     """Both reasons, each to a recording sink, so ``again`` is seen."""
     capture, pages = FakeSink(), PagesSink()
     monitor = Monitor(
-        LocalBus(), listing=lambda: (1, {GID: 300}), socket_url=lambda s: f"ws://x/{s}",
+        LocalBus(),
+        listing=lambda: (1, {GID: 300}),
+        socket_url=lambda s: f"ws://x/{s}",
         events_for={"capture": capture_module.EVENTS, "control": pages_module.EVENTS},
         collectors_for={"capture": capture_module.COLLECTOR},
-        connect=FakeConnection, sinks={"capture": capture, "control": pages}, clock=clock,
+        connect=FakeConnection,
+        sinks={"capture": capture, "control": pages},
+        clock=clock,
     )
     monitor.bus.start()
     await monitor.start()
@@ -662,7 +766,9 @@ async def test_capture_owed_after_a_control_only_hold_joins_it(told):
     assert ("ingest", "w1", GID, LOAD, loaded) not in capture.calls
 
 
-async def test_control_taken_after_capture_lapsed_holds_both_on_one_connection(told, clock):
+async def test_control_taken_after_capture_lapsed_holds_both_on_one_connection(
+    told, clock
+):
     """The reviewer's path: capture lapsed at the deadline, a person takes
     Control. The hold control opens owes capture too, so capture is held
     again on it (``again``, replay aligned) and the agent's next call resumes
@@ -674,7 +780,8 @@ async def test_control_taken_after_capture_lapsed_holds_both_on_one_connection(t
     conn = FakeConnection.made[1]
     assert conn.collectors == [capture_module.COLLECTOR] and monitor.capturing(GID)
     assert capture.calls[-2:] == [
-        ("attached", "w1", GID, "", "top-1", True), ("replayed", "w1", GID)
+        ("attached", "w1", GID, "", "top-1", True),
+        ("replayed", "w1", GID),
     ]
     calls = calls_for(monitor, clock)
     begun = await asyncio.to_thread(calls.begin, "w1", GID, tool="extract")
@@ -682,7 +789,9 @@ async def test_control_taken_after_capture_lapsed_holds_both_on_one_connection(t
     assert len(FakeConnection.made) == 2
 
 
-async def test_capture_let_go_while_control_stays_keeps_the_connection_for_control(told):
+async def test_capture_let_go_while_control_stays_keeps_the_connection_for_control(
+    told,
+):
     monitor, capture, pages = told
     await asyncio.to_thread(monitor.attach, "w1", GID, "capture", browser="chrome")
     await monitor.attach_here("w1", GID, "control")

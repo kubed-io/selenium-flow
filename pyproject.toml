@@ -98,7 +98,9 @@ test = [
   "pytest-xdist",
   # The coverage comment on a pull request (.github/workflows/test.yml).
   "pytest-cov>=7.1",
-  "ruff",
+  # CI checks the formatting (.github/workflows/test.yml), and a new ruff minor
+  # can change its style: move this pin and reformat in one change.
+  "ruff>=0.17.8,<0.18",
   "uvicorn",
   "openapi-spec-validator",
   # The in-memory span exporter and metric reader the telemetry tests read (CI
@@ -197,6 +199,11 @@ markers = [
 # The oldest interpreter supported, so ruff flags a construct that would break
 # there rather than one that merely looks dated on the newest.
 target-version = "py311"
+
+[tool.ruff.format]
+# Python only: ruff would otherwise format the code blocks in Markdown, and
+# docs/ is the wiki's own repository (a submodule).
+exclude = ["*.md", "docs/**"]
 
 [tool.ruff.lint]
 select = [

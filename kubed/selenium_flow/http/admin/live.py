@@ -56,7 +56,7 @@ EXPIRED = "this live view link has expired: open the tab again"
 UNAUTHORIZED = "unauthorized"
 NEEDS_CONTROL = "paste needs Control: switch the live view to Control first"
 PASTE_FAILED = "the paste failed in the browser"
-NEEDS_TEXT = "paste needs text: send {\"text\": \"...\"}"
+NEEDS_TEXT = 'paste needs text: send {"text": "..."}'
 
 OUR_REFUSALS = (IN_A_FRAME, NOTHING_FOCUSED, TOO_DEEP, CANNOT_TYPE)
 
@@ -322,6 +322,7 @@ def mount(
             return
         grid_id = record.session_id
         connect = dial or open_socket
+
         def touch() -> None:
             if monitor is not None:
                 monitor.touch(grid_id)
@@ -347,9 +348,7 @@ def mount(
         )
         tunnels.add(grid_id, tunnel)
         try:
-            await tunnel.run(
-                lambda: connect(actions.grid.vnc_url(grid_id)), password
-            )
+            await tunnel.run(lambda: connect(actions.grid.vnc_url(grid_id)), password)
         finally:
             tunnels.discard(grid_id, tunnel)
 

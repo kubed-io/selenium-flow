@@ -46,7 +46,9 @@ def test_every_command_has_a_hint_and_the_model_may_run_it(path):
     """PLG-3: a local install offers each file as a Claude Code command, with an
     `argument-hint` for the `/` menu, and nothing stops the model running it."""
     header = yaml.safe_load(path.read_text(encoding="utf-8").split("---", 2)[1])
-    assert isinstance(header.get("argument-hint"), str) and header["argument-hint"].strip()
+    assert (
+        isinstance(header.get("argument-hint"), str) and header["argument-hint"].strip()
+    )
     assert "disable-model-invocation" not in header
 
 
@@ -58,8 +60,12 @@ async def test_every_shipped_prompt_renders_with_its_defaults(server):
         assert {p.name for p in listed} == {path.stem for path in SHIPPED}
         for prompt in listed:
             for argument in prompt.arguments or []:
-                assert argument.description, f"{argument.name} has nothing to show a person"
-            given = {a.name: f"<{a.name}>" for a in prompt.arguments or [] if a.required}
+                assert argument.description, (
+                    f"{argument.name} has nothing to show a person"
+                )
+            given = {
+                a.name: f"<{a.name}>" for a in prompt.arguments or [] if a.required
+            }
             result = await client.get_prompt(prompt.name, given)
             assert "{{" not in result.messages[0].content.text
 
@@ -84,7 +90,10 @@ def test_the_prompts_are_where_claude_code_reads_commands():
 
 
 async def _served(tmp_path, files: dict) -> list[str]:
-    mcp = plugin_server(tmp_path / "p", {"commands/fine.md": "---\ndescription: fine\n---\nBody.\n", **files})
+    mcp = plugin_server(
+        tmp_path / "p",
+        {"commands/fine.md": "---\ndescription: fine\n---\nBody.\n", **files},
+    )
     async with Client(mcp.server) as client:
         return sorted(p.name for p in await client.list_prompts())
 
@@ -98,9 +107,15 @@ async def _served(tmp_path, files: dict) -> list[str]:
         ),
         # `arguments: 1` once raised out of the loop and took every prompt with it
         # (Copilot, #30).
-        pytest.param("---\ndescription: x\narguments: 1\n---\nBody.\n", id="arguments-must-be-a-list"),
+        pytest.param(
+            "---\ndescription: x\narguments: 1\n---\nBody.\n",
+            id="arguments-must-be-a-list",
+        ),
         pytest.param("Just a body.\n", id="no-frontmatter"),
-        pytest.param("---x\ndescription: a\n---\nBody\n", id="a-first-line-not-exactly-three-dashes"),
+        pytest.param(
+            "---x\ndescription: a\n---\nBody\n",
+            id="a-first-line-not-exactly-three-dashes",
+        ),
     ],
 )
 async def test_a_broken_command_is_skipped_rather_than_fatal(tmp_path, caplog, text):
@@ -109,12 +124,17 @@ async def test_a_broken_command_is_skipped_rather_than_fatal(tmp_path, caplog, t
 
 
 async def test_rendering_fills_defaults_and_demands_the_required(tmp_path):
-    mcp = plugin_server(tmp_path / "p", {
-        "commands/fix.md": "---\ndescription: x\narguments:\n- name: flow\n  required: true\n"
-        "- name: step\n  default: the run will say\n---\nFix {{ flow }} at {{ step }}.\n",
-    })
+    mcp = plugin_server(
+        tmp_path / "p",
+        {
+            "commands/fix.md": "---\ndescription: x\narguments:\n- name: flow\n  required: true\n"
+            "- name: step\n  default: the run will say\n---\nFix {{ flow }} at {{ step }}.\n",
+        },
+    )
     async with Client(mcp.server) as client:
-        text = (await client.get_prompt("fix", {"flow": "login"})).messages[0].content.text
+        text = (
+            (await client.get_prompt("fix", {"flow": "login"})).messages[0].content.text
+        )
         assert text == "Fix login at the run will say.\n"
         # A picker sends "" for a field somebody left alone, which is not an answer.
         blank = await client.get_prompt("fix", {"flow": "login", "step": ""})
@@ -124,7 +144,10 @@ async def test_rendering_fills_defaults_and_demands_the_required(tmp_path):
 
 
 async def test_a_crlf_prompt_has_no_carriage_return_before_its_body(tmp_path):
-    mcp = plugin_server(tmp_path / "p", {"commands/crlf.md": b"---\r\ndescription: a\r\n---\r\nBody\r\n"})
+    mcp = plugin_server(
+        tmp_path / "p",
+        {"commands/crlf.md": b"---\r\ndescription: a\r\n---\r\nBody\r\n"},
+    )
     async with Client(mcp.server) as client:
         text = (await client.get_prompt("crlf", {})).messages[0].content.text
     assert text.startswith("Body")
@@ -151,7 +174,9 @@ async def test_a_client_can_render_one(server):
 
 
 def test_a_failed_step_points_at_the_prompt_that_repairs_it():
-    hint = hint_for({"n": 3, "tool": "interact", "error": "no clickable element matched"}, "login")
+    hint = hint_for(
+        {"n": 3, "tool": "interact", "error": "no clickable element matched"}, "login"
+    )
     assert hint["prompt"] == "repair_flow"
     assert hint["arguments"] == {"flow": "login", "step": "3"}
 
@@ -159,9 +184,16 @@ def test_a_failed_step_points_at_the_prompt_that_repairs_it():
 @pytest.mark.parametrize(
     "step,page,section",
     [
-        ({"tool": "assert", "error": "Already signed in."}, "FLOWS.md", "say-what-must-be-true"),
         (
-            {"tool": "interact", "error": "no clickable element matched 'a.x' within 30s"},
+            {"tool": "assert", "error": "Already signed in."},
+            "FLOWS.md",
+            "say-what-must-be-true",
+        ),
+        (
+            {
+                "tool": "interact",
+                "error": "no clickable element matched 'a.x' within 30s",
+            },
             "FLOWS.md",
             "when-a-flow-fails",
         ),
@@ -235,7 +267,10 @@ def test_a_real_failed_run_carries_the_hint():
     document = {
         "steps": [
             {"tool": "navigate", "args": {"url": "https://example.test/"}},
-            {"tool": "interact", "args": {"action": "click", "selector": {"css": "button.go"}}},
+            {
+                "tool": "interact",
+                "args": {"action": "click", "selector": {"css": "button.go"}},
+            },
         ]
     }
     report = run(_Broken(), document, "b", params={})
@@ -282,5 +317,7 @@ def test_a_run_that_worked_carries_no_hint():
         def navigate(self, session_id, **kwargs):
             return {"url": kwargs.get("url"), "title": "Login"}
 
-    document = {"steps": [{"tool": "navigate", "args": {"url": "https://example.test/"}}]}
+    document = {
+        "steps": [{"tool": "navigate", "args": {"url": "https://example.test/"}}]
+    }
     assert "hint" not in run(_Fine(), document, "b")

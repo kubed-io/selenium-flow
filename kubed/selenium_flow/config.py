@@ -538,9 +538,7 @@ class ServerSettings(kubed.mcp.ServerSettings):
     """kubed-mcp's server section with this server's defaults: it listens on
     every address, and holds where it is mounted and reached."""
 
-    host: str = Field(
-        "0.0.0.0", doc="Address to listen on.", env="HOST", arg="--host"
-    )
+    host: str = Field("0.0.0.0", doc="Address to listen on.", env="HOST", arg="--host")
     port: int = Field(
         8000, ge=1, le=65535, doc="Port to listen on.", env="PORT", arg="--port"
     )
@@ -575,8 +573,7 @@ class ServerSettings(kubed.mcp.ServerSettings):
     openapi: bool = Field(
         False,
         doc=(
-            "Serve kubed-mcp's /openapi.* and config schema; the server serves its"
-            " own."
+            "Serve kubed-mcp's /openapi.* and config schema; the server serves its own."
         ),
         env="OPENAPI",
         arg="--openapi",
@@ -792,8 +789,7 @@ def recording_problem(settings: Config) -> str | None:
     """Why recording cannot run, or None. Checked after every layer merges."""
     if settings.recording.enabled and not settings.data.dir:
         return (
-            "recording.enabled needs data.dir: a recording is filed into its "
-            "workspace"
+            "recording.enabled needs data.dir: a recording is filed into its workspace"
         )
     if settings.recording.enabled:
         # Resolved as the server opens them: relative to the working directory.
@@ -844,8 +840,7 @@ RETIRED_ENV = {
         "REDIS_DB, REDIS_USERNAME, REDIS_PASSWORD, REDIS_SSL)"
     ),
     "REDIS_PREFIX": (
-        "set STORE_PREFIX, the server's part only: "
-        "the workspace keys add :workspace:"
+        "set STORE_PREFIX, the server's part only: the workspace keys add :workspace:"
     ),
     "WORKSPACE_STORE": "set STORE_ENGINE (memory or redis)",
     "LIVE_AWAIT_CAP": (

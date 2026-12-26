@@ -52,7 +52,11 @@ async def read(server, uri):
 async def test_the_handshake_reports_the_default_delivery(reader, mode):
     async with over_http(reader, mode=mode) as c:
         assert await delivery_meta(c) == {
-            "resources": "on", "listed": ["skills"], "via": "mcp", "prefix": None, "max": 100,
+            "resources": "on",
+            "listed": ["skills"],
+            "via": "mcp",
+            "prefix": None,
+            "max": 100,
             "show": [],
         }
 
@@ -66,13 +70,19 @@ VS_CODE = ["Visual Studio Code", "Visual Studio Code - Insiders"]
 
 @pytest.mark.parametrize("mode", ["auto", "legacy"])
 @pytest.mark.parametrize("name", VS_CODE)
-async def test_vs_code_with_no_header_gets_todays_delivery(reader, name, mode):  # Review Focus 3
-    async with over_http(reader, mode=mode, client_info=Implementation(name=name, version="1")) as c:
+async def test_vs_code_with_no_header_gets_todays_delivery(
+    reader, name, mode
+):  # Review Focus 3
+    async with over_http(
+        reader, mode=mode, client_info=Implementation(name=name, version="1")
+    ) as c:
         assert await listed(c) >= RESOURCE_TOOLS
         assert c.instructions == instructions.instructions(False)
 
 
-@pytest.mark.parametrize("info", [Implementation(name="a spec-complete client", version="1"), None])
+@pytest.mark.parametrize(
+    "info", [Implementation(name="a spec-complete client", version="1"), None]
+)
 async def test_any_other_client_with_no_header_is_on(reader, info):
     async with over_http(reader, client_info=info) as c:
         assert not RESOURCE_TOOLS & await listed(c)
@@ -97,7 +107,9 @@ async def test_vs_code_saying_on_is_taken_at_its_word(reader, name):
         {"params": {"resources": "off"}},
     ],
 )
-async def test_off_by_header_or_query_lists_the_tools_and_points_at_them(reader, mode, given):
+async def test_off_by_header_or_query_lists_the_tools_and_points_at_them(
+    reader, mode, given
+):
     async with over_http(reader, mode=mode, **given) as c:
         assert await listed(c) >= RESOURCE_TOOLS
         assert c.instructions == instructions.instructions(False)
@@ -110,7 +122,9 @@ async def test_the_header_beats_the_query(reader):
         assert await listed(c) >= RESOURCE_TOOLS
 
 
-async def test_an_unrecognised_value_is_ignored_with_one_warning(reader, caplog):  # named difference 1
+async def test_an_unrecognised_value_is_ignored_with_one_warning(
+    reader, caplog
+):  # named difference 1
     caplog.set_level(logging.WARNING, logger="kubed.mcp.delivery")
     # Legacy: one session id for the connection. On 2026-07-28 each request is its own (DLV-5).
     async with over_http(
@@ -122,14 +136,19 @@ async def test_an_unrecognised_value_is_ignored_with_one_warning(reader, caplog)
     assert len(said) == 1 and "header X-MCP-Resources" in said[0].getMessage()
 
 
-@pytest.mark.parametrize("given", [
-    {}, {"headers": {"X-MCP-Resources": "off"}}, {"headers": {"X-MCP-Resources": "on"}},
-    {"headers": {"Sf-Resources": "off"}},
-    {"headers": {"Sf-Via": "local", "Sf-Resources": "off"}},
-    {"headers": {"X-MCP-Resources": "bogus-190"}, "params": {"resources": "off"}},
-    {"params": {"resources": "none"}},
-    {"client_info": Implementation(name="Visual Studio Code", version="1")},
-])
+@pytest.mark.parametrize(
+    "given",
+    [
+        {},
+        {"headers": {"X-MCP-Resources": "off"}},
+        {"headers": {"X-MCP-Resources": "on"}},
+        {"headers": {"Sf-Resources": "off"}},
+        {"headers": {"Sf-Via": "local", "Sf-Resources": "off"}},
+        {"headers": {"X-MCP-Resources": "bogus-190"}, "params": {"resources": "off"}},
+        {"params": {"resources": "none"}},
+        {"client_info": Implementation(name="Visual Studio Code", version="1")},
+    ],
+)
 async def test_the_instructions_agree_with_the_listing(reader, given):  # Review Focus 4
     async with over_http(reader, **given) as c:
         tools_shown = "read_resource" in await listed(c)
@@ -143,7 +162,10 @@ EXAMPLE = "skill://selenium-flow/building-flows/references/FLOWS.md"
 def test_the_mcp_pointer_gives_every_skill_its_address():  # PLG-58, PROT-29
     for reads in (True, False):
         text = instructions.instructions(reads)
-        assert PATTERN in text and "references/FLOWS.md in building-flows is " + EXAMPLE in text
+        assert (
+            PATTERN in text
+            and "references/FLOWS.md in building-flows is " + EXAMPLE in text
+        )
     for via in ("extension", "local"):
         assert PATTERN not in instructions.instructions(True, via=via)
 
@@ -180,25 +202,42 @@ async def names(client, method, key):
 
 def test_the_skill_line_follows_via():
     for reads in (True, False):
-        assert instructions.instructions(reads, via="mcp") == instructions.instructions(reads)
-        assert instructions.instructions(reads, via="bogus") == instructions.instructions(reads)
+        assert instructions.instructions(reads, via="mcp") == instructions.instructions(
+            reads
+        )
+        assert instructions.instructions(
+            reads, via="bogus"
+        ) == instructions.instructions(reads)
     held = instructions.instructions(True, via="extension")
-    assert "the driving-a-browser skill, which your client already has from this server" in held
+    assert (
+        "the driving-a-browser skill, which your client already has from this server"
+        in held
+    )
     installed = instructions.instructions(True, via="local")
-    assert "the selenium-flow:driving-a-browser skill, installed with this server's plugin" in installed
+    assert (
+        "the selenium-flow:driving-a-browser skill, installed with this server's plugin"
+        in installed
+    )
     assert "this version" not in installed
     for via in ("extension", "local"):
         assert "skill://" not in instructions.instructions(True, via=via)
         off = instructions.instructions(False, via=via)
-        assert instructions.READING_POINTER in off and "Read it with read_resource" not in off
+        assert (
+            instructions.READING_POINTER in off
+            and "Read it with read_resource" not in off
+        )
 
 
 @pytest.mark.parametrize("mode", ["auto", "legacy"])
 async def test_the_sf_name_beats_the_x_mcp_name(reader, mode):
-    async with over_http(reader, {"Sf-Resources": "on", "X-MCP-Resources": "off"}, mode=mode) as c:
+    async with over_http(
+        reader, {"Sf-Resources": "on", "X-MCP-Resources": "off"}, mode=mode
+    ) as c:
         assert not RESOURCE_TOOLS & await listed(c)
         assert c.instructions == instructions.instructions(True)
-    async with over_http(reader, {"Sf-Resources": "off", "X-MCP-Resources": "on"}, mode=mode) as c:
+    async with over_http(
+        reader, {"Sf-Resources": "off", "X-MCP-Resources": "on"}, mode=mode
+    ) as c:
         assert await listed(c) >= RESOURCE_TOOLS
 
 
@@ -206,7 +245,9 @@ async def test_the_sf_name_beats_the_x_mcp_name(reader, mode):
 @pytest.mark.parametrize("via", ["extension", "local"])
 @pytest.mark.parametrize("sent", ["headers", "params"])
 async def test_via_fits_the_instructions_and_the_listings(reader, mode, via, sent):
-    given = {"headers": {"Sf-Via": via}} if sent == "headers" else {"params": {"via": via}}
+    given = (
+        {"headers": {"Sf-Via": via}} if sent == "headers" else {"params": {"via": via}}
+    )
     async with over_http(reader, mode=mode, **given) as c:
         assert c.instructions == instructions.instructions(True, via=via)
         assert "skill://" not in c.instructions
@@ -222,7 +263,12 @@ async def test_via_fits_the_instructions_and_the_listings(reader, mode, via, sen
         else:
             assert prompts >= PLUGIN_PROMPTS
         assert await delivery_meta(c) == {
-            "resources": "on", "listed": [], "via": via, "prefix": None, "max": 100, "show": [],
+            "resources": "on",
+            "listed": [],
+            "via": via,
+            "prefix": None,
+            "max": 100,
+            "show": [],
         }
 
 
@@ -235,20 +281,34 @@ async def test_what_via_hides_still_answers(reader, via):  # DLV-10
 
 @pytest.mark.parametrize("mode", ["auto", "legacy"])
 async def test_local_with_resources_off_lists_the_tools(reader, mode):
-    async with over_http(reader, {"Sf-Via": "local", "Sf-Resources": "off"}, mode=mode) as c:
+    async with over_http(
+        reader, {"Sf-Via": "local", "Sf-Resources": "off"}, mode=mode
+    ) as c:
         assert await listed(c) >= RESOURCE_TOOLS
         assert c.instructions == instructions.instructions(False, via="local")
 
 
 async def test_the_handshake_reports_the_prefix_and_off(reader):
-    async with over_http(reader, {"Sf-Resources": "off", "Sf-Resource-Prefix": "sf+"}) as c:
+    async with over_http(
+        reader, {"Sf-Resources": "off", "Sf-Resource-Prefix": "sf+"}
+    ) as c:
         assert await delivery_meta(c) == {
-            "resources": "off", "listed": ["skills"], "via": "mcp", "prefix": "sf+", "max": 100,
+            "resources": "off",
+            "listed": ["skills"],
+            "via": "mcp",
+            "prefix": "sf+",
+            "max": 100,
             "show": [],
         }
 
 
-@pytest.mark.parametrize("sent", [{"headers": {"Sf-Via": "extension", "Sf-Max": "2"}}, {"params": {"via": "extension", "max": "2"}}])
+@pytest.mark.parametrize(
+    "sent",
+    [
+        {"headers": {"Sf-Via": "extension", "Sf-Max": "2"}},
+        {"params": {"via": "extension", "max": "2"}},
+    ],
+)
 async def test_max_caps_the_skills_listed(reader, sent):
     async with over_http(reader, **sent) as c:
         assert len((await request(c, "skills/list"))["skills"]) == 2
@@ -285,9 +345,13 @@ async def test_a_gateway_prefix_leaves_the_local_line_alone(reader):  # Review F
         ).replace("session://", "sf+session://")
 
 
-async def test_listing_skills_under_local_keeps_the_local_line(reader):  # Review Focus 5
+async def test_listing_skills_under_local_keeps_the_local_line(
+    reader,
+):  # Review Focus 5
     async with over_http(reader, {"Sf-Via": "local", "Sf-Listed": "skills"}) as c:
-        assert ENTRY in {r["uri"] for r in (await request(c, "resources/list"))["resources"]}
+        assert ENTRY in {
+            r["uri"] for r in (await request(c, "resources/list"))["resources"]
+        }
         assert c.instructions == instructions.instructions(True, via="local")
 
 
@@ -296,8 +360,12 @@ async def test_the_old_per_resource_tools_are_gone(reader):
     async with over_http(reader, {"X-MCP-Resources": "off"}) as c:
         names = await listed(c)
     for gone in (
-        "current_session", "selenium_flow_skill", "list_flows", "get_flow",
-        "flow_schema", "list_secrets",
+        "current_session",
+        "selenium_flow_skill",
+        "list_flows",
+        "get_flow",
+        "flow_schema",
+        "list_secrets",
     ):
         assert gone not in names
         assert await reader.mcp.get_tool(gone) is None, gone
@@ -317,10 +385,16 @@ async def test_the_listing_is_every_uri_to_read_and_nothing_to_draw(built_ui, re
 
 
 async def test_a_resource_reads_the_same_through_the_tool(reader):
-    reader.flows.save(NAMED, "login", {"steps": [{"tool": "navigate", "args": {"url": "u"}}]})
+    reader.flows.save(
+        NAMED, "login", {"steps": [{"tool": "navigate", "args": {"url": "u"}}]}
+    )
     got = json.loads((await read(reader, "flow://flows/login")).content[0].text)
     assert got["name"] == "login" and got["steps"]
-    skill = (await read(reader, "skill://selenium-flow/driving-a-browser/SKILL.md")).content[0].text
+    skill = (
+        (await read(reader, "skill://selenium-flow/driving-a-browser/SKILL.md"))
+        .content[0]
+        .text
+    )
     assert "name: driving-a-browser" in skill
 
 
@@ -395,12 +469,15 @@ async def test_the_status_resource_is_always_offered(server):
 
 def named(monkeypatch):
     monkeypatch.setattr(
-        "kubed.selenium_flow.mcp.clients.request_values", lambda: http({"workspace": "d"})
+        "kubed.selenium_flow.mcp.clients.request_values",
+        lambda: http({"workspace": "d"}),
     )
 
 
 def unnamed(monkeypatch):
-    monkeypatch.setattr("kubed.selenium_flow.mcp.clients.request_values", lambda: http())
+    monkeypatch.setattr(
+        "kubed.selenium_flow.mcp.clients.request_values", lambda: http()
+    )
 
 
 async def test_no_tool_advertises_a_session_id(server, monkeypatch):
@@ -414,13 +491,15 @@ async def test_no_tool_advertises_a_session_id(server, monkeypatch):
 async def test_open_session_is_the_same_named_or_not(server, monkeypatch):
     """It has no session_id to shape, whoever calls it."""
     named(monkeypatch)
-    a = {t.name: t for t in await server.mcp.server.list_tools()}["open_session"].parameters
+    a = {t.name: t for t in await server.mcp.server.list_tools()}[
+        "open_session"
+    ].parameters
     unnamed(monkeypatch)
-    b = {t.name: t for t in await server.mcp.server.list_tools()}["open_session"].parameters
+    b = {t.name: t for t in await server.mcp.server.list_tools()}[
+        "open_session"
+    ].parameters
     assert a == b
     assert "session_id" not in a["properties"]
-
-
 
 
 # ---- for a person picking one --------------------------------------------------
@@ -433,8 +512,14 @@ async def test_a_person_picking_a_flow_is_offered_the_names_they_can_read(reader
     from mcp.types import PromptReference, ResourceTemplateReference
 
     for name in ("login", "logout", "checkout"):
-        reader.flows.save(NAMED, name, {"steps": [{"tool": "navigate", "args": {"url": "u"}}]})
-    reader.flows.save("someone-else", "log-secret", {"steps": [{"tool": "navigate", "args": {"url": "u"}}]})
+        reader.flows.save(
+            NAMED, name, {"steps": [{"tool": "navigate", "args": {"url": "u"}}]}
+        )
+    reader.flows.save(
+        "someone-else",
+        "log-secret",
+        {"steps": [{"tool": "navigate", "args": {"url": "u"}}]},
+    )
     async with Client(reader.mcp.server) as c:
         template = await c.complete(
             ResourceTemplateReference(type="ref/resource", uri="flow://flows/{name}"),
@@ -463,16 +548,22 @@ async def test_a_person_picking_a_file_is_offered_their_own_files(reader):
     reader.flows.write_file("someone-else", "report-secret.pdf", b"%PDF")
     async with Client(reader.mcp.server) as c:
         offered = await c.complete(
-            ResourceTemplateReference(type="ref/resource", uri="workspace://files/{name}"),
+            ResourceTemplateReference(
+                type="ref/resource", uri="workspace://files/{name}"
+            ),
             {"name": "name", "value": "rep"},
         )
     assert offered.values == ["report.pdf"]
 
 
-DOWNLOAD = ResourceTemplateReference(type="ref/resource", uri="session://downloads/{name}")
+DOWNLOAD = ResourceTemplateReference(
+    type="ref/resource", uri="session://downloads/{name}"
+)
 
 
-async def test_download_names_complete_to_nothing_with_no_session(reader):  # Review Focus 5
+async def test_download_names_complete_to_nothing_with_no_session(
+    reader,
+):  # Review Focus 5
     reader.workspaces.browser = lambda name: ""
     async with Client(reader.mcp.server) as c:
         offered = await c.complete(DOWNLOAD, {"name": "name", "value": ""})
@@ -509,7 +600,9 @@ async def test_a_flow_that_is_not_there_says_where_the_flows_are(reader):
 async def test_read_resource_refuses_an_old_uri_naming_the_new_one(reader):
     from fastmcp.exceptions import ToolError
 
-    with pytest.raises(ToolError, match="`session://current` is now `workspace://current`"):
+    with pytest.raises(
+        ToolError, match="`session://current` is now `workspace://current`"
+    ):
         await read(reader, "session://current")
 
 
@@ -545,10 +638,12 @@ async def read_part(server, part):
 
 async def test_a_part_answers_the_workspace_and_that_key(reader):
     assert await read_part(reader, "grid_timeout") == {
-        "workspace": NAMED, "grid_timeout": None,
+        "workspace": NAMED,
+        "grid_timeout": None,
     }
     assert await read_part(reader, "store") == {
-        "workspace": NAMED, "store": "memory",
+        "workspace": NAMED,
+        "store": "memory",
     }
 
 
@@ -598,10 +693,21 @@ def test_every_key_the_context_carries_is_in_the_list_of_keys():
     m = manager()
     m.hints = lambda name, url: [{"name": "login"}]
     m.open_browser(Caller(NAMED), url="https://a.test/")
-    m.store.update(NAMED_KEY, lambda r: replace(
-        r, settings={**r.settings, "capture": True}, site_data={"origins": {"https://a.test": {"cookies": [], "local": {}, "session": {}}}},
-    ))
-    m.capture = type("C", (), {"counts": lambda self, name: None, "kept": lambda self: []})()
+    m.store.update(
+        NAMED_KEY,
+        lambda r: replace(
+            r,
+            settings={**r.settings, "capture": True},
+            site_data={
+                "origins": {
+                    "https://a.test": {"cookies": [], "local": {}, "session": {}}
+                }
+            },
+        ),
+    )
+    m.capture = type(
+        "C", (), {"counts": lambda self, name: None, "kept": lambda self: []}
+    )()
     carried = set(m.describe(Caller(NAMED)))
     assert carried - set(CONTEXT_KEYS) == set()
     assert {"flows_here", "guidance", "captured"} <= carried

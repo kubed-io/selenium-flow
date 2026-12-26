@@ -292,9 +292,14 @@ async def test_a_dropped_connection_counts_as_a_miss(parts):
     await monitor.look()  # still listed: the connection is opened again
     assert heard == [] and monitor.capturing(GID) and len(FakeConnection.made) == 2
     assert [c[0] for c in monitor.sinks["capture"].calls] == [
-        "attached", "detached", "attached", "replayed"
+        "attached",
+        "detached",
+        "attached",
+        "replayed",
     ]
-    assert monitor.sinks["capture"].calls[2][-1] is True  # again: the same session's capture
+    assert (
+        monitor.sinks["capture"].calls[2][-1] is True
+    )  # again: the same session's capture
     FakeConnection.made[1].drop()
     listing.running.clear()
     await monitor.look()  # one miss after a drop is enough
@@ -427,8 +432,14 @@ def kept():
     bus, heard = LocalBus(), []
     bus.subscribe(("session.opened", "session.ended"), heard.append, name="t")
     clock, pings = Clock(), Pings()
-    monitor = Monitor(bus, listing=Listing({GID: 300}), ping=pings, keep_alive=900,
-                      clock=clock, tick=LISTING_TICK)
+    monitor = Monitor(
+        bus,
+        listing=Listing({GID: 300}),
+        ping=pings,
+        keep_alive=900,
+        clock=clock,
+        tick=LISTING_TICK,
+    )
     monitor.opened("bot", GID, "chrome", 300)
     return monitor, clock, pings, heard
 
@@ -446,9 +457,9 @@ async def test_a_ping_inside_the_window_and_none_after_it(kept):  # rulings 3, 4
     assert pings.sent == [GID]
     await at(monitor, clock, 240)
     await at(monitor, clock, 240)
-    assert len(pings.sent) == 3          # 240, 480, 720
+    assert len(pings.sent) == 3  # 240, 480, 720
     await at(monitor, clock, 240)
-    assert len(pings.sent) == 3          # 960: past 900
+    assert len(pings.sent) == 3  # 960: past 900
     assert monitor.watching(GID) == {KEEPALIVE}  # still listed, never pinged
 
 
@@ -461,7 +472,7 @@ async def test_activity_moves_the_window(kept, activity):  # rulings 5, 10
         monitor.called(GID)
     else:
         monitor.touch(GID)
-    await at(monitor, clock, 840)        # 1640 from the open, 840 from the activity
+    await at(monitor, clock, 840)  # 1640 from the open, 840 from the activity
     assert pings.sent == [GID]
 
 
@@ -472,9 +483,15 @@ async def test_a_ping_is_never_a_touch(kept):  # ruling 20
     assert pings.sent == [GID] and monitor.watches[GID].touched == touched
 
 
-@pytest.mark.parametrize("answer, heard", [
-    (True, [("bot", GID)]), (False, []), (ConnectionError("down"), []),
-], ids=["answered", "gone", "failed"])
+@pytest.mark.parametrize(
+    "answer, heard",
+    [
+        (True, [("bot", GID)]),
+        (False, []),
+        (ConnectionError("down"), []),
+    ],
+    ids=["answered", "gone", "failed"],
+)
 async def test_only_a_ping_the_grid_answered_is_reported(kept, answer, heard):
     monitor, clock, pings, _ = kept
     pings.answer, told = answer, []
@@ -498,7 +515,7 @@ async def test_a_sink_that_fails_leaves_the_keep_alive_going(kept):
 async def test_no_ping_while_a_call_is_in_flight(kept):  # Review Focus 4
     monitor, clock, pings, _ = kept
     monitor.calling(GID)
-    await at(monitor, clock, 600)        # inside the window, past the interval
+    await at(monitor, clock, 600)  # inside the window, past the interval
     assert pings.sent == []
     monitor.called(GID)
     await at(monitor, clock, 239)
@@ -514,7 +531,9 @@ async def test_no_ping_after_the_session_ended(kept):  # ruling 6
     assert pings.sent == [] and GID not in monitor.watches
 
 
-async def test_a_ping_that_finds_it_gone_stops_the_pings_and_ends_nothing(kept):  # ruling 21
+async def test_a_ping_that_finds_it_gone_stops_the_pings_and_ends_nothing(
+    kept,
+):  # ruling 21
     monitor, clock, pings, heard = kept
     pings.answer = False
     await at(monitor, clock, 240)
@@ -523,18 +542,26 @@ async def test_a_ping_that_finds_it_gone_stops_the_pings_and_ends_nothing(kept):
     assert [e.kind for e in heard] == ["session.opened"]
 
 
-async def test_a_ping_that_fails_is_logged_by_type_and_tried_again(kept, caplog):  # Review Focus 5
+async def test_a_ping_that_fails_is_logged_by_type_and_tried_again(
+    kept, caplog
+):  # Review Focus 5
     monitor, clock, pings, heard = kept
     caplog.set_level(logging.INFO, logger="kubed.selenium_flow.monitor")
     pings.answer = ConnectionError(f"http://u:pw@hub/session/{GID}/url")
     await at(monitor, clock, 240)
     await at(monitor, clock, 240)
     assert pings.sent == [GID, GID]
-    assert "ConnectionError" in caplog.text and GID not in caplog.text and "pw" not in caplog.text
+    assert (
+        "ConnectionError" in caplog.text
+        and GID not in caplog.text
+        and "pw" not in caplog.text
+    )
     assert [e.kind for e in heard] == ["session.opened"]
 
 
-@pytest.mark.parametrize("timeout, interval", [(300, 240), (600, 480), (120, 60), (60, 60), (None, 240)])
+@pytest.mark.parametrize(
+    "timeout, interval", [(300, 240), (600, 480), (120, 60), (60, 60), (None, 240)]
+)
 def test_the_interval_follows_the_nodes_timeout(timeout, interval):  # rulings 11, 25
     assert ping_interval(timeout) == interval
 
@@ -553,7 +580,9 @@ async def test_nothing_is_kept_without_a_ping_or_a_window():  # ruling 12
 
 
 async def test_a_call_on_an_unwatched_session_starts_its_keep_alive():  # Review Focus 3, ruling 18
-    monitor = Monitor(LocalBus(), listing=Listing({GID: 300}), ping=Pings(), keep_alive=900)
+    monitor = Monitor(
+        LocalBus(), listing=Listing({GID: 300}), ping=Pings(), keep_alive=900
+    )
     Calls(monitor=monitor).begin("bot", GID, browser="chrome", tool="extract")
     assert monitor.watching(GID) == {KEEPALIVE}
 
@@ -561,10 +590,16 @@ async def test_a_call_on_an_unwatched_session_starts_its_keep_alive():  # Review
 async def test_the_keep_alive_alone_holds_no_connection():  # Dr K, plan review (11-14)
     clock, pings = Clock(), Pings()
     monitor = Monitor(
-        LocalBus(), listing=Listing({GID: 300}), ping=pings, keep_alive=900,
+        LocalBus(),
+        listing=Listing({GID: 300}),
+        ping=pings,
+        keep_alive=900,
         socket_url=lambda gid: f"ws://grid/session/{gid}/se/bidi",
-        events_for={"capture": ("log.entryAdded",)}, connect=FakeConnection,
-        sinks={"capture": FakeSink()}, clock=clock, tick=LISTING_TICK,
+        events_for={"capture": ("log.entryAdded",)},
+        connect=FakeConnection,
+        sinks={"capture": FakeSink()},
+        clock=clock,
+        tick=LISTING_TICK,
     )
     monitor.opened("bot", GID, "chrome", 300)
     await at(monitor, clock, 240)
@@ -572,27 +607,32 @@ async def test_the_keep_alive_alone_holds_no_connection():  # Dr K, plan review 
     assert FakeConnection.made == [] and monitor.watches[GID].connection is None
 
 
-
 async def test_capture_beside_the_keep_alive_lets_go_at_the_nodes_timeout():  # Dr K, rulings 9, 20
     clock, pings, sink = Clock(), Pings(), FakeSink()
     monitor = Monitor(
-        LocalBus(), listing=Listing({GID: 300}), ping=pings, keep_alive=900,
+        LocalBus(),
+        listing=Listing({GID: 300}),
+        ping=pings,
+        keep_alive=900,
         socket_url=lambda gid: f"ws://grid/session/{gid}/se/bidi",
-        events_for={"capture": ("log.entryAdded",)}, connect=FakeConnection,
-        sinks={"capture": sink}, clock=clock, tick=LISTING_TICK,
+        events_for={"capture": ("log.entryAdded",)},
+        connect=FakeConnection,
+        sinks={"capture": sink},
+        clock=clock,
+        tick=LISTING_TICK,
     )
     monitor.opened("bot", GID, "chrome", 300)
     monitor.watch(GID, "bot", "capture", grid_timeout=300)
     await at(monitor, clock, 0)
     [conn] = FakeConnection.made
     assert monitor.capturing(GID)
-    await at(monitor, clock, 240)        # a ping, which extends no deadline
+    await at(monitor, clock, 240)  # a ping, which extends no deadline
     assert pings.sent == [GID] and monitor.capturing(GID)
-    await at(monitor, clock, 61)         # 301: past the last touch + 300
+    await at(monitor, clock, 61)  # 301: past the last touch + 300
     assert not monitor.capturing(GID) and conn.closed == 1
     assert ("detached", "bot", GID) in sink.calls
     assert monitor.watching(GID) == {"capture", KEEPALIVE}
-    await at(monitor, clock, 179)        # 480: inside the window, the pings go on
+    await at(monitor, clock, 179)  # 480: inside the window, the pings go on
     assert pings.sent == [GID, GID]
     assert FakeConnection.made == [conn] and monitor.connection(GID) is None
 

@@ -18,7 +18,10 @@ def flow(**overrides):
         "steps": [
             {"tool": "navigate", "args": {"url": "https://example.test/login"}},
             {"tool": "write", "args": {"selector": {"css": "#email"}, "text": "a@b.c"}},
-            {"tool": "interact", "args": {"action": "click", "selector": {"css": "button"}}},
+            {
+                "tool": "interact",
+                "args": {"action": "click", "selector": {"css": "button"}},
+            },
         ],
     }
     document.update(overrides)
@@ -66,7 +69,9 @@ async def test_lifecycle_tools_are_not_steps(step_schema_map):
         # It would end the caller's browser, and it would bake the browser choice
         # into a document whose whole point is running on either.
         pytest.param(
-            "not a step", [{"tool": "open_session", "args": {}}], id="a-flow-that-opens-its-own-browser-is-refused"
+            "not a step",
+            [{"tool": "open_session", "args": {}}],
+            id="a-flow-that-opens-its-own-browser-is-refused",
         ),
         # `text` is not `required` in write's schema — it can arrive as a binding
         # instead — so the validator has to know what the schema cannot say.
@@ -77,7 +82,11 @@ async def test_lifecycle_tools_are_not_steps(step_schema_map):
         ),
         # A schema cannot say "exactly one of xpath or css" without a oneOf, so
         # this was saving cleanly and failing at run time.
-        pytest.param("needs an element", [{"tool": "extract", "args": {}}], id="a-step-with-no-element-is-refused-at-save"),
+        pytest.param(
+            "needs an element",
+            [{"tool": "extract", "args": {}}],
+            id="a-step-with-no-element-is-refused-at-save",
+        ),
         # One selector names one element. A flow is YAML somebody may have written
         # by hand, so this is checked at save as well as by the model at run time —
         # a document that saves cleanly and fails later is the split save-time
@@ -122,19 +131,31 @@ async def test_lifecycle_tools_are_not_steps(step_schema_map):
         ),
         pytest.param(
             "wait_timeout should be integer",
-            [{"tool": "extract", "args": {"selector": {"css": "h1"}, "wait_timeout": "soon"}}],
+            [
+                {
+                    "tool": "extract",
+                    "args": {"selector": {"css": "h1"}, "wait_timeout": "soon"},
+                }
+            ],
             id="a-wrong-type-is-caught-before-the-browser-sees-it",
         ),
         # In Python True is an int, so the obvious check accepts `clear: true`
         # where a timeout belongs.
         pytest.param(
             "wait_timeout should be integer",
-            [{"tool": "extract", "args": {"selector": {"css": "h1"}, "wait_timeout": True}}],
+            [
+                {
+                    "tool": "extract",
+                    "args": {"selector": {"css": "h1"}, "wait_timeout": True},
+                }
+            ],
             id="a-boolean-does-not-pass-as-an-integer",
         ),
     ],
 )
-async def test_a_step_that_cannot_run_is_refused_at_save(step_schema_map, refusal, steps):
+async def test_a_step_that_cannot_run_is_refused_at_save(
+    step_schema_map, refusal, steps
+):
     with pytest.raises(InvalidFlow, match=refusal):
         validate(flow(steps=steps), step_schema_map)
 
@@ -171,7 +192,12 @@ async def test_an_action_that_needs_no_element_is_left_alone(step_schema_map):
     [
         pytest.param(
             {"type": "object", "properties": {"email": {"type": "string"}}},
-            [{"tool": "write", "args": {"selector": {"css": "#email"}, "text": "${email}"}}],
+            [
+                {
+                    "tool": "write",
+                    "args": {"selector": {"css": "#email"}, "text": "${email}"},
+                }
+            ],
             id="a-step-may-take-its-value-from-a-declared-parameter",
         ),
         # A step and a direct tool call are the same thing written twice: there is
@@ -180,7 +206,12 @@ async def test_an_action_that_needs_no_element_is_left_alone(step_schema_map):
         # argument `write` declares.
         pytest.param(
             {"type": "object", "properties": {"email": {}}},
-            [{"tool": "write", "args": {"selector": {"css": "#e"}, "text": "${email}"}}],
+            [
+                {
+                    "tool": "write",
+                    "args": {"selector": {"css": "#e"}, "text": "${email}"},
+                }
+            ],
             id="a-steps-args-are-the-calls-arguments-with-no-exception",
         ),
         # A parameter is text, so a flow can vary where it goes as well as what it
@@ -189,14 +220,22 @@ async def test_an_action_that_needs_no_element_is_left_alone(step_schema_map):
             {"type": "object", "properties": {"site": {}, "who": {}}},
             [
                 {"tool": "navigate", "args": {"url": "${site}/login"}},
-                {"tool": "write", "args": {"selector": {"css": "#u"}, "text": "${who}"}},
-                {"tool": "extract", "args": {"selector": {"css": "[data-user=${who}]"}}},
+                {
+                    "tool": "write",
+                    "args": {"selector": {"css": "#u"}, "text": "${who}"},
+                },
+                {
+                    "tool": "extract",
+                    "args": {"selector": {"css": "[data-user=${who}]"}},
+                },
             ],
             id="a-parameter-reaches-any-argument-of-any-action",
         ),
     ],
 )
-async def test_a_declared_parameter_may_be_referenced(step_schema_map, parameters, steps):
+async def test_a_declared_parameter_may_be_referenced(
+    step_schema_map, parameters, steps
+):
     assert validate(flow(parameters=parameters, steps=steps), step_schema_map)
 
 
@@ -207,7 +246,12 @@ async def test_a_declared_parameter_may_be_referenced(step_schema_map, parameter
         # type one, and a page that genuinely wants `${x}` in a field is not exotic —
         # it is every templating tutorial on the internet.
         pytest.param(
-            [{"tool": "write", "args": {"selector": {"css": "#e"}, "text": "$${notaparam}"}}],
+            [
+                {
+                    "tool": "write",
+                    "args": {"selector": {"css": "#e"}, "text": "$${notaparam}"},
+                }
+            ],
             id="an-escaped-sigil-is-not-a-reference",
         ),
         # `write` requires text; supplying it from a secret is supplying it.
@@ -215,7 +259,10 @@ async def test_a_declared_parameter_may_be_referenced(step_schema_map, parameter
             [
                 {
                     "tool": "write",
-                    "args": {"selector": {"css": "#p"}, "secret": {"name": "n", "key": "password"}},
+                    "args": {
+                        "selector": {"css": "#p"},
+                        "secret": {"name": "n", "key": "password"},
+                    },
                 }
             ],
             id="a-reference-satisfies-a-required-parameter",
@@ -256,7 +303,12 @@ async def test_a_reference_is_found_wherever_it_sits(step_schema_map):
         validate(
             flow(
                 parameters={"type": "object", "properties": {"email": {}}},
-                steps=[{"tool": "extract", "args": {"selector": {"css": "#row-${ident} .total"}}}],
+                steps=[
+                    {
+                        "tool": "extract",
+                        "args": {"selector": {"css": "#row-${ident} .total"}},
+                    }
+                ],
             ),
             step_schema_map,
         )
@@ -277,7 +329,10 @@ async def test_a_reference_is_found_wherever_it_sits(step_schema_map):
             [
                 {
                     "tool": "write",
-                    "args": {"selector": {"css": "#p"}, "secret": {"name": "nextcloud"}},
+                    "args": {
+                        "selector": {"css": "#p"},
+                        "secret": {"name": "nextcloud"},
+                    },
                 }
             ],
             id="a-secret-reference-needs-a-name-and-a-key",
@@ -302,7 +357,9 @@ async def test_a_reference_is_found_wherever_it_sits(step_schema_map):
         ),
     ],
 )
-async def test_a_reference_or_step_key_that_cannot_work_is_refused(step_schema_map, refusal, steps):
+async def test_a_reference_or_step_key_that_cannot_work_is_refused(
+    step_schema_map, refusal, steps
+):
     with pytest.raises(InvalidFlow, match=refusal):
         validate(flow(steps=steps), step_schema_map)
 
@@ -358,7 +415,9 @@ async def test_on_error_takes_two_values(step_schema_map):
     )
     with pytest.raises(InvalidFlow, match="onError is 'retry'"):
         validate(
-            flow(steps=[{"tool": "navigate", "args": {"url": "x"}, "onError": "retry"}]),
+            flow(
+                steps=[{"tool": "navigate", "args": {"url": "x"}, "onError": "retry"}]
+            ),
             step_schema_map,
         )
 
@@ -405,7 +464,9 @@ async def test_a_document_that_cannot_run_is_refused(step_schema_map, refusal, s
 async def test_a_required_parameter_must_be_declared(step_schema_map):
     with pytest.raises(InvalidFlow, match="required but not declared"):
         validate(
-            flow(parameters={"type": "object", "properties": {}, "required": ["email"]}),
+            flow(
+                parameters={"type": "object", "properties": {}, "required": ["email"]}
+            ),
             step_schema_map,
         )
 
@@ -431,11 +492,17 @@ async def test_every_problem_is_reported_at_once(step_schema_map):
     "steps",
     [
         pytest.param(
-            [{"tool": "extract", "args": {"selector": {"css": "h1"}, "wait_timeout": 5}}],
+            [
+                {
+                    "tool": "extract",
+                    "args": {"selector": {"css": "h1"}, "wait_timeout": 5},
+                }
+            ],
             id="wait-timeout-is-the-per-step-bound-and-is-accepted",
         ),
         pytest.param(
-            [{"tool": "frame", "args": {"action": "switch", "index": 0}}], id="switching-by-index-needs-no-selector"
+            [{"tool": "frame", "args": {"action": "switch", "index": 0}}],
+            id="switching-by-index-needs-no-selector",
         ),
     ],
 )
@@ -504,7 +571,9 @@ def test_the_skill_documents_flows_in_both_references():
 @pytest.mark.parametrize(
     "where,document", _documented(), ids=lambda v: v if isinstance(v, str) else ""
 )
-async def test_every_flow_the_skill_teaches_would_save(step_schema_map, where, document):
+async def test_every_flow_the_skill_teaches_would_save(
+    step_schema_map, where, document
+):
     """Checked against the live tool schemas, the same way `save_flow` checks.
 
     Every recurring defect in the flows and secrets work was documentation that
@@ -522,7 +591,9 @@ async def test_every_flow_the_skill_teaches_would_save(step_schema_map, where, d
     assert validate(document, step_schema_map), where
 
 
-async def test_a_document_with_integer_keys_is_refused_with_every_problem(step_schema_map):
+async def test_a_document_with_integer_keys_is_refused_with_every_problem(
+    step_schema_map,
+):
     """The save path of the same YAML hazard: every key a refusal lists is made a
     string first, so a malformed document is described rather than crashing."""
     from kubed.selenium_flow.flows.document import InvalidFlow
@@ -560,7 +631,12 @@ async def test_a_write_only_parameter_is_refused_rather_than_ignored(
                     "type": "object",
                     "properties": {"password": {"type": "string", "writeOnly": True}},
                 },
-                steps=[{"tool": "write", "args": {"selector": {"css": "#p"}, "text": "${password}"}}],
+                steps=[
+                    {
+                        "tool": "write",
+                        "args": {"selector": {"css": "#p"}, "text": "${password}"},
+                    }
+                ],
             ),
             step_schema_map,
         )
@@ -580,7 +656,12 @@ async def test_a_whole_reference_is_not_type_checked_against_the_schema(
                 "type": "object",
                 "properties": {"secs": {"type": "integer"}},
             },
-            steps=[{"tool": "extract", "args": {"selector": {"css": "#a"}, "wait_timeout": "${secs}"}}],
+            steps=[
+                {
+                    "tool": "extract",
+                    "args": {"selector": {"css": "#a"}, "wait_timeout": "${secs}"},
+                }
+            ],
         ),
         step_schema_map,
     )
@@ -596,7 +677,10 @@ async def test_a_reference_inside_a_longer_string_is_still_type_checked(
             flow(
                 parameters={"type": "object", "properties": {"secs": {}}},
                 steps=[
-                    {"tool": "extract", "args": {"selector": {"css": "#a"}, "wait_timeout": "${secs}s"}}
+                    {
+                        "tool": "extract",
+                        "args": {"selector": {"css": "#a"}, "wait_timeout": "${secs}s"},
+                    }
                 ],
             ),
             step_schema_map,
@@ -609,10 +693,15 @@ async def test_a_template_literal_in_a_script_says_how_to_write_it(step_schema_m
     told only "is not a parameter of this flow" the author goes hunting for a
     parameter they never wanted — `substitute` already treats such a payload as
     ordinary text, so this is the one place that can say how to write it."""
-    document = flow(steps=[
-        {"tool": "execute_script", "id": "measure",
-         "args": {"script": "return `${Math.round(n)} KB`"}},
-    ])
+    document = flow(
+        steps=[
+            {
+                "tool": "execute_script",
+                "id": "measure",
+                "args": {"script": "return `${Math.round(n)} KB`"},
+            },
+        ]
+    )
     with pytest.raises(InvalidFlow) as raised:
         validate(document, step_schema_map)
     said = str(raised.value)
@@ -622,10 +711,15 @@ async def test_a_template_literal_in_a_script_says_how_to_write_it(step_schema_m
 
 async def test_the_escape_it_suggests_actually_saves(step_schema_map):
     """The advice has to work, or it is worse than none."""
-    document = flow(steps=[
-        {"tool": "execute_script", "id": "measure",
-         "args": {"script": "return `$${Math.round(n)} KB`"}},
-    ])
+    document = flow(
+        steps=[
+            {
+                "tool": "execute_script",
+                "id": "measure",
+                "args": {"script": "return `$${Math.round(n)} KB`"},
+            },
+        ]
+    )
     assert validate(document, step_schema_map)
 
 
@@ -635,9 +729,18 @@ async def test_the_escape_it_suggests_actually_saves(step_schema_map):
 async def test_an_action_outside_its_set_is_refused_at_save_time(step_schema_map):
     """`mouseover` used to save cleanly and fail at run time — the one kind of
     mistake this server otherwise catches before the browser sees it."""
-    with pytest.raises(InvalidFlow, match=r"interact\.action is 'mouseover'") as refused:
+    with pytest.raises(
+        InvalidFlow, match=r"interact\.action is 'mouseover'"
+    ) as refused:
         validate(
-            flow(steps=[{"tool": "interact", "args": {"action": "mouseover", "selector": {"css": "a"}}}]),
+            flow(
+                steps=[
+                    {
+                        "tool": "interact",
+                        "args": {"action": "mouseover", "selector": {"css": "a"}},
+                    }
+                ]
+            ),
             step_schema_map,
         )
     assert "hover" in str(refused.value), "the refusal should list what is valid"
@@ -647,7 +750,14 @@ async def test_a_value_in_the_set_is_accepted_whatever_its_case(step_schema_map)
     """The action layer lowercases, so a run accepts `Hover`. Refusing it at save
     time would make validation stricter than execution, and the two must agree."""
     assert validate(
-        flow(steps=[{"tool": "interact", "args": {"action": "Hover", "selector": {"css": "a"}}}]),
+        flow(
+            steps=[
+                {
+                    "tool": "interact",
+                    "args": {"action": "Hover", "selector": {"css": "a"}},
+                }
+            ]
+        ),
         step_schema_map,
     )
 
@@ -658,7 +768,12 @@ async def test_a_whole_reference_is_not_checked_against_the_set(step_schema_map)
             "type": "object",
             "properties": {"gesture": {"type": "string"}},
         },
-        steps=[{"tool": "interact", "args": {"action": "${gesture}", "selector": {"css": "a"}}}],
+        steps=[
+            {
+                "tool": "interact",
+                "args": {"action": "${gesture}", "selector": {"css": "a"}},
+            }
+        ],
     )
     assert validate(document, step_schema_map)
 
@@ -676,7 +791,7 @@ async def test_a_flow_that_saves_site_data_confirms_the_sign_in_first(step_schem
     tools = [step["tool"] for step in document["steps"]]
     save = tools.index("save_site_data")
     click = max(i for i, t in enumerate(tools[:save]) if t == "interact")
-    assert "assert" in tools[click + 1:save]
+    assert "assert" in tools[click + 1 : save]
 
 
 # ---- a document somebody wrote by hand (D8, D19, D20) -----------------------
@@ -708,7 +823,9 @@ async def test_parameters_that_are_a_list_are_refused(step_schema_map):
 
 
 @pytest.mark.parametrize("properties", [[], None, "email"])
-async def test_properties_that_are_not_an_object_are_refused(step_schema_map, properties):
+async def test_properties_that_are_not_an_object_are_refused(
+    step_schema_map, properties
+):
     with pytest.raises(InvalidFlow) as caught:
         validate(flow(parameters={"properties": properties}), step_schema_map)
     assert caught.value.problems == ["parameters.properties must be an object"]
@@ -716,7 +833,9 @@ async def test_properties_that_are_not_an_object_are_refused(step_schema_map, pr
 
 async def test_an_integer_key_in_args_is_a_problem_not_a_crash(step_schema_map):
     """`args: {1: x, url: ...}` — YAML reads the key as an int (D19)."""
-    document = flow(steps=[{"tool": "navigate", "args": {1: "x", "url": "https://a.test/"}}])
+    document = flow(
+        steps=[{"tool": "navigate", "args": {1: "x", "url": "https://a.test/"}}]
+    )
     with pytest.raises(InvalidFlow, match="navigate has no parameter 1"):
         validate(document, step_schema_map)
 
@@ -910,7 +1029,9 @@ async def test_a_bare_type_name_beside_properties_is_merged_into_them(
         )
     shape = _shape_problem(caught.value.problems)
     assert shape.startswith("parameters: name sits")
-    assert '"properties": {"x": {"type": "string"}, "name": {"type": "string"}}' in shape
+    assert (
+        '"properties": {"x": {"type": "string"}, "name": {"type": "string"}}' in shape
+    )
 
 
 async def test_a_yaml_date_in_the_shape_is_still_a_refusal(step_schema_map):
@@ -968,21 +1089,29 @@ async def test_places_are_checked_with_every_other_problem(step_schema_map):
 
 
 async def test_a_flow_with_places_is_valid(step_schema_map):
-    document = flow(sites=["localhost:8080", "*.example.com"], paths=["/login", "/apps/*/settings"])
+    document = flow(
+        sites=["localhost:8080", "*.example.com"], paths=["/login", "/apps/*/settings"]
+    )
     assert validate(document, step_schema_map)
 
 
 async def test_a_keep_file_step_is_refused_at_save(step_schema_map):
     """`keep_file` is a files tool, not a browser action: a flow cannot name it."""
-    document = flow(steps=[{"tool": "keep_file", "args": {"uri": "session://downloads/a.txt"}}])
+    document = flow(
+        steps=[{"tool": "keep_file", "args": {"uri": "session://downloads/a.txt"}}]
+    )
     with pytest.raises(InvalidFlow, match="keep_file") as caught:
         validate(document, step_schema_map)
     assert "step 1" in caught.value.problems[0]
 
 
 @pytest.mark.parametrize("required", [{}, "", 0, None, ["a", 1]])
-async def test_a_required_that_is_not_a_list_of_names_is_refused(step_schema_map, required):
-    document = flow(parameters={"properties": {"a": {"type": "string"}}, "required": required})
+async def test_a_required_that_is_not_a_list_of_names_is_refused(
+    step_schema_map, required
+):
+    document = flow(
+        parameters={"properties": {"a": {"type": "string"}}, "required": required}
+    )
     with pytest.raises(InvalidFlow) as caught:
         validate(document, step_schema_map)
     assert caught.value.problems == ["parameters.required must be a list of names"]

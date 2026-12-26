@@ -90,4 +90,7 @@ def test_a_switch_and_a_refusal(caplog):
         "live: refused drk the live view of w1: the link expired",
     ]
     assert [r.levelno for r in caplog.records] == [
-        logging.INFO, logging.WARNING, logging.WARNING]
+        logging.INFO,
+        logging.WARNING,
+        logging.WARNING,
+    ]

@@ -67,9 +67,7 @@ def test_ids_are_never_reused():
 
 
 def test_when_the_current_tab_closes_the_session_goes_back_to_where_it_came_from():
-    three = state(
-        "t3", ("t1", "h1", None), ("t2", "h2", "t1"), ("t3", "h3", "t2")
-    )
+    three = state("t3", ("t1", "h1", None), ("t2", "h2", "t1"), ("t3", "h3", "t2"))
     r = reconcile(three, ["h1", "h2"])
     assert (r.state.current, r.closed, r.moved, r.handle) == ("t2", ["t3"], True, "h2")
 
@@ -105,7 +103,12 @@ def test_a_state_reads_back_what_it_wrote_and_nothing_else():
     assert TabState.from_json(s.to_json()) == s
     assert TabState.from_json(s.to_json().encode()) == s
     assert '"from": "t1"' in s.to_json()
-    for raw in ("not json", "[]", '{"next": 1}', '{"next": "x", "current": "t1", "known": []}'):
+    for raw in (
+        "not json",
+        "[]",
+        '{"next": 1}',
+        '{"next": "x", "current": "t1", "known": []}',
+    ):
         assert TabState.from_json(raw) is None
 
 
@@ -358,9 +361,7 @@ def test_a_check_reads_the_tree_once_and_activates_from_it(actions, scripted):
     assert _activated(channel) == ["w2"]
 
 
-def test_a_check_opens_one_channel_for_its_listing_and_its_activate(
-    actions, scripted
-):
+def test_a_check_opens_one_channel_for_its_listing_and_its_activate(actions, scripted):
     driver = scripted()
     channel = _linked(actions, driver)
     actions.check_tabs("abc")
@@ -440,9 +441,7 @@ def test_without_bidi_no_tab_is_brought_to_front(actions, scripted):
     assert not _switches(driver)
 
 
-def test_a_driver_on_another_window_is_moved_back_to_the_current_tab(
-    actions, scripted
-):
+def test_a_driver_on_another_window_is_moved_back_to_the_current_tab(actions, scripted):
     driver, _ = _two(actions, scripted)
     driver.__dict__["current"] = "w2"
     assert actions.check_tabs("abc") == {}
@@ -450,9 +449,7 @@ def test_a_driver_on_another_window_is_moved_back_to_the_current_tab(
     assert driver.current == "w1"
 
 
-def test_no_tab_is_brought_to_front_while_a_person_holds_the_browser(
-    actions, scripted
-):
+def test_no_tab_is_brought_to_front_while_a_person_holds_the_browser(actions, scripted):
     driver = scripted()
     channel = _linked(actions, driver)
     actions.check_tabs("abc")
@@ -501,11 +498,13 @@ def test_tabs_first_seen_together_are_numbered_as_bidi_lists_them(actions, scrip
     actions.check_tabs("abc")
     _popup(driver, "w2", ("https://one.example.test/", "One"))
     _popup(driver, "w3", (LOGIN, "Sign in"))
-    channel = FakeChannel(tree=[
-        {"context": "w1", "url": ""},
-        {"context": "w3", "url": LOGIN},
-        {"context": "w2", "url": "https://one.example.test/"},
-    ])
+    channel = FakeChannel(
+        tree=[
+            {"context": "w1", "url": ""},
+            {"context": "w3", "url": LOGIN},
+            {"context": "w2", "url": "https://one.example.test/"},
+        ]
+    )
     actions.channels = site_data_fakes.channels_for(channel)
     found = actions.check_tabs("abc")
     assert [o["tab"] for o in found["opened"]] == ["t2", "t3"]
@@ -611,7 +610,9 @@ def test_a_current_tab_that_closes_after_it_was_listed_is_reported_closed(
 
 def test_a_bidi_failure_never_fails_a_check(actions, scripted):
     driver = scripted()
-    _linked(actions, driver, down={"browsingContext.getTree", "browsingContext.activate"})
+    _linked(
+        actions, driver, down={"browsingContext.getTree", "browsingContext.activate"}
+    )
     actions.check_tabs("abc")
     _popup(driver, "w2", ("https://one.example.test/", "One"))
     _popup(driver, "w3", (LOGIN, "Sign in"))
@@ -678,9 +679,7 @@ def _two(actions, scripted, on="t1", **channel):
     )
     chan.windows = driver.pages  # what `getTree` lists without a ``tree``
     actions.channels = site_data_fakes.channels_for(chan)
-    actions.tabs.set(
-        "abc", state(on, ("t1", "w1", None), ("t2", "w2", "t1"))
-    )
+    actions.tabs.set("abc", state(on, ("t1", "w1", None), ("t2", "w2", "t1")))
     return driver, chan
 
 
@@ -797,7 +796,10 @@ def test_a_handle_that_is_not_a_context_id_reads_as_null(actions, scripted):
 def test_a_title_that_cannot_be_read_is_null_with_its_url(actions, scripted):
     _two(actions, scripted, down={"script.evaluate"})
     assert actions.tab("abc")["tabs"][1] == {
-        "tab": "t2", "url": None, "title": None, "current": False,
+        "tab": "t2",
+        "url": None,
+        "title": None,
+        "current": False,
     }
 
 
@@ -837,10 +839,15 @@ def test_switch_by_url_takes_the_newest_match(actions, scripted):
     actions.tabs.set(
         "abc", state("t1", ("t1", "w1", None), ("t2", "w2", "t1"), ("t3", "w3", "t1"))
     )
-    actions.channels = site_data_fakes.channels_for(FakeChannel(tree=[
-        {"context": "w1", "url": A}, {"context": "w2", "url": B},
-        {"context": "w3", "url": A + "again"},
-    ]))
+    actions.channels = site_data_fakes.channels_for(
+        FakeChannel(
+            tree=[
+                {"context": "w1", "url": A},
+                {"context": "w2", "url": B},
+                {"context": "w3", "url": A + "again"},
+            ]
+        )
+    )
     assert actions.tab("abc", "switch", url="a.example.test")["tab"] == "t3"
 
 
@@ -849,7 +856,9 @@ def test_switch_with_neither_takes_the_newest(actions, scripted):
     assert actions.tab("abc", "switch")["tab"] == "t2"
 
 
-def test_close_with_no_id_closes_the_current_and_returns_to_its_opener(actions, scripted):
+def test_close_with_no_id_closes_the_current_and_returns_to_its_opener(
+    actions, scripted
+):
     driver, _ = _two(actions, scripted, on="t2")
     result = actions.tab("abc", "close")
     assert result["tab"] == "t1" and result["closed"] == ["t2"]
@@ -861,9 +870,13 @@ def test_closing_another_tab_keeps_the_current_one(actions, scripted):
     driver, _ = _two(actions, scripted, on="t2")
     result = actions.tab("abc", "close", id="t1")
     assert (result["tab"], result["closed"]) == ("t2", ["t1"])
-    switches = [e for e in driver.log if e[0] in ("close",) or e[:2] == ("switch_to", "window")]
+    switches = [
+        e for e in driver.log if e[0] in ("close",) or e[:2] == ("switch_to", "window")
+    ]
     assert switches[:3] == [
-        ("switch_to", "window", "w1"), ("close",), ("switch_to", "window", "w2"),
+        ("switch_to", "window", "w1"),
+        ("close",),
+        ("switch_to", "window", "w2"),
     ]
     assert driver.current == "w2" and list(driver.pages) == ["w2"]
 
@@ -949,9 +962,7 @@ def test_a_tab_urls_text_is_never_a_navigation(actions, scripted):
     assert not [e for e in driver.log if e[0] == "get"]
 
 
-def test_tab_is_refused_under_control_so_no_tab_is_brought_forward(
-    actions, scripted
-):
+def test_tab_is_refused_under_control_so_no_tab_is_brought_forward(actions, scripted):
     from kubed.selenium_flow.core.capabilities import UNDER_CONTROL
 
     assert UNDER_CONTROL["tab"] == "refused"

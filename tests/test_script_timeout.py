@@ -88,6 +88,7 @@ def test_a_timeout_that_cannot_be_read_says_the_rest(actions, monkeypatch):
 
 def test_a_timeout_from_anything_else_stays_as_it_was(actions, monkeypatch):
     """A selector wait that runs out is the caller's element, not their script."""
+
     class Empty(ScriptedDriver):
         def find_element(self, by=None, value=None):
             raise NoSuchElementException("no such element")

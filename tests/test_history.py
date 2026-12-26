@@ -36,17 +36,34 @@ def origins(record):
 
 
 def test_a_page_bumps_its_origin_to_the_top_with_its_url_and_time():
-    record = Workspace().visited("https://a.test/1", now=10.0).visited("https://b.test/", now=20.0)
+    record = (
+        Workspace()
+        .visited("https://a.test/1", now=10.0)
+        .visited("https://b.test/", now=20.0)
+    )
     record = record.visited("https://a.test/2", now=30.0)
     assert record.history == [
-        {"origin": "https://a.test", "url": "https://a.test/2", "at": 30.0, "session": "default"},
-        {"origin": "https://b.test", "url": "https://b.test/", "at": 20.0, "session": "default"},
+        {
+            "origin": "https://a.test",
+            "url": "https://a.test/2",
+            "at": 30.0,
+            "session": "default",
+        },
+        {
+            "origin": "https://b.test",
+            "url": "https://b.test/",
+            "at": 20.0,
+            "session": "default",
+        },
     ]
 
 
 def test_the_current_url_is_the_top_of_the_history():
     assert Workspace().page("default") == ""
-    assert Workspace().visited("https://a.test/x", now=1.0).page("default") == "https://a.test/x"
+    assert (
+        Workspace().visited("https://a.test/x", now=1.0).page("default")
+        == "https://a.test/x"
+    )
 
 
 def test_a_page_with_no_origin_or_a_withheld_url_records_nothing():
@@ -60,7 +77,10 @@ def test_below_the_top_a_route_stays_and_a_token_goes():  # rulings 4, 9; Review
     record = record.visited("https://o.test/cb#access_token=T", now=2.0)
     record = record.visited("https://q.test/#!/home", now=3.0)
     assert [v["url"] for v in record.history] == [
-        "https://q.test/#!/home", "https://o.test/cb", "https://p.test/#/workspace"]
+        "https://q.test/#!/home",
+        "https://o.test/cb",
+        "https://p.test/#/workspace",
+    ]
 
 
 def test_only_the_current_page_keeps_its_query_and_fragment():
@@ -76,7 +96,9 @@ def test_only_the_current_page_keeps_its_query_and_fragment():
 
 
 def test_several_pages_are_recorded_in_order():
-    record = Workspace().visited("https://a.test/", "https://b.test/", "https://a.test/z", now=5.0)
+    record = Workspace().visited(
+        "https://a.test/", "https://b.test/", "https://a.test/z", now=5.0
+    )
     assert [v["url"] for v in record.history] == ["https://a.test/z", "https://b.test/"]
 
 
@@ -88,7 +110,9 @@ def test_an_entry_older_than_the_ttl_goes_but_the_top_one_stays():
         .visited("https://mid.test/", now=10.0)
     )
     later = record.visited(None, now=DAY + 20.0, ttl=DAY)
-    assert origins(later) == ["https://mid.test"], "both expired; the top is where a reopen goes"
+    assert origins(later) == ["https://mid.test"], (
+        "both expired; the top is where a reopen goes"
+    )
 
 
 def test_at_most_a_hundred_entries_and_the_oldest_goes_first():
@@ -117,7 +141,11 @@ def test_both_stores_round_trip_the_history(store):
 def test_a_record_from_before_the_history_reads_as_having_been_nowhere():
     raw = '{"session_id": "s", "set_by": {}, "url": "https://a.test/x"}'
     old = Workspace.from_json(raw)
-    assert (old.old.session.session_id, old.history, old.page("default")) == ("s", [], "")
+    assert (old.old.session.session_id, old.history, old.page("default")) == (
+        "s",
+        [],
+        "",
+    )
 
 
 def test_a_malformed_entry_is_dropped_not_fatal():
@@ -128,19 +156,31 @@ def test_a_malformed_entry_is_dropped_not_fatal():
         '{"origin": "https://b.test", "url": "https://b.test/", "at": "soon"}]}'
     )
     assert Workspace.from_json(raw).history == [
-        {"origin": "https://a.test", "url": "https://a.test/", "at": 1.0, "session": "default"}
+        {
+            "origin": "https://a.test",
+            "url": "https://a.test/",
+            "at": 1.0,
+            "session": "default",
+        }
     ]
     assert Workspace.from_json('{"session_id": "s", "history": {"a": 1}}').history == []
 
 
 def test_a_stored_url_that_does_not_parse_is_dropped_not_tripped_on():
-    raw = json.dumps({"history": [
-        {"origin": "https://a.test", "url": "https://a.test/", "at": 2.0},
-        {"origin": "https://b.test", "url": "https://[broken/path", "at": 1.0},
-    ]})
+    raw = json.dumps(
+        {
+            "history": [
+                {"origin": "https://a.test", "url": "https://a.test/", "at": 2.0},
+                {"origin": "https://b.test", "url": "https://[broken/path", "at": 1.0},
+            ]
+        }
+    )
     record = Workspace.from_json(raw)
     assert origins(record) == ["https://a.test"]
-    assert origins(record.visited("https://c.test/", now=3.0)) == ["https://c.test", "https://a.test"]
+    assert origins(record.visited("https://c.test/", now=3.0)) == [
+        "https://c.test",
+        "https://a.test",
+    ]
 
 
 def test_touch_bumps_the_history_and_a_withheld_url_still_slides_the_ttl():
@@ -153,7 +193,9 @@ def test_touch_bumps_the_history_and_a_withheld_url_still_slides_the_ttl():
     clock[0] += 50
     workspaces.touch(NAMED_KEY, None)
     clock[0] += 50
-    assert record_of(store, NAMED) is not None, "the session expired while it was being used"
+    assert record_of(store, NAMED) is not None, (
+        "the session expired while it was being used"
+    )
     record = shared_of(store, NAMED)
     assert record is not None, "the workspace expired while it was being used"
     assert origins(record) == ["https://b.test", "https://a.test"]
@@ -171,10 +213,18 @@ def test_a_save_never_reads_an_origin_that_aged_out_since_the_last_call():
     # The save reads `visited` before its own touch prunes.
     m = manager(RecordingActions())
     now = time.time()
-    seated(m.store, NAMED, history=[
-        {"origin": "https://new.test", "url": "https://new.test/", "at": now},
-        {"origin": "https://old.test", "url": "https://old.test/", "at": now - DAY - 10},
-    ])
+    seated(
+        m.store,
+        NAMED,
+        history=[
+            {"origin": "https://new.test", "url": "https://new.test/", "at": now},
+            {
+                "origin": "https://old.test",
+                "url": "https://old.test/",
+                "at": now - DAY - 10,
+            },
+        ],
+    )
     assert m.visited(NAMED_KEY) == ["https://new.test"]
 
 
@@ -183,7 +233,10 @@ def test_opening_another_browser_keeps_where_the_workspace_has_been():
     seated(workspaces.store, NAMED)
     workspaces.remember(NAMED_KEY, "one", "https://a.test/")
     workspaces.remember(NAMED_KEY, "two", "https://b.test/", replacing="one")
-    assert origins(shared_of(workspaces.store, NAMED)) == ["https://b.test", "https://a.test"]
+    assert origins(shared_of(workspaces.store, NAMED)) == [
+        "https://b.test",
+        "https://a.test",
+    ]
 
 
 def test_ending_a_browser_keeps_the_history():
@@ -213,9 +266,7 @@ def run_reporting(monkeypatch, report):
         return real(key, fn)
 
     monkeypatch.setattr(workspaces.store, "update", counting)
-    flowapi.run_for(
-        SOME_FLOW, workspaces.actions, workspaces, NAMED, "login"
-    )
+    flowapi.run_for(SOME_FLOW, workspaces.actions, workspaces, NAMED, "login")
     return workspaces, writes
 
 
@@ -256,59 +307,96 @@ def run_hinting(monkeypatch, report, flush=None, settles=None, asked=None):
     return workspaces, answered
 
 
-def test_a_run_hints_from_where_it_ended_against_where_it_began(monkeypatch):  # ruling 20
+def test_a_run_hints_from_where_it_ended_against_where_it_began(
+    monkeypatch,
+):  # ruling 20
     asked = []
-    _, report = run_hinting(monkeypatch, {"status": "ok", "steps": [
-        {"n": 1, "ok": True, "url": "https://start.test/login"}],
-        "url": "https://start.test/login"}, asked=asked)
+    _, report = run_hinting(
+        monkeypatch,
+        {
+            "status": "ok",
+            "steps": [{"n": 1, "ok": True, "url": "https://start.test/login"}],
+            "url": "https://start.test/login",
+        },
+        asked=asked,
+    )
     assert report["flows_here"] == [LOGIN_HINT]
     assert asked == ["https://start.test/login"], "asked once, for where it ended"
 
 
 def test_a_run_that_ends_on_a_withheld_page_hints_nothing(monkeypatch):  # ruling 6
     asked = []
-    _, report = run_hinting(monkeypatch, {"status": "ok", "steps": [
-        {"n": 1, "ok": True, "url": "https://start.test/login"},
-        {"n": 2, "ok": True}],
-        "url": "https://start.test/search?q=[hidden]", "url_redacted": True},
-        asked=asked)
+    _, report = run_hinting(
+        monkeypatch,
+        {
+            "status": "ok",
+            "steps": [
+                {"n": 1, "ok": True, "url": "https://start.test/login"},
+                {"n": 2, "ok": True},
+            ],
+            "url": "https://start.test/search?q=[hidden]",
+            "url_redacted": True,
+        },
+        asked=asked,
+    )
     assert "flows_here" not in report
     assert asked == [], "the login page is behind it: no hint for a page left"
 
 
 def test_a_run_that_saved_and_came_back_hints_nothing(monkeypatch):  # Review Focus 5
     asked = []
-    _, report = run_hinting(monkeypatch, {"status": "ok", "steps": [
-        {"n": 1, "ok": True, "url": "https://start.test/login"},
-        {"n": 2, "ok": True, "url": "https://start.test/"}], "url": "https://start.test/"},
-        flush=["https://start.test/login"], asked=asked)
+    _, report = run_hinting(
+        monkeypatch,
+        {
+            "status": "ok",
+            "steps": [
+                {"n": 1, "ok": True, "url": "https://start.test/login"},
+                {"n": 2, "ok": True, "url": "https://start.test/"},
+            ],
+            "url": "https://start.test/",
+        },
+        flush=["https://start.test/login"],
+        asked=asked,
+    )
     assert "flows_here" not in report
     assert asked == [], "back where it began: no page to hint for"
 
 
 def test_the_flush_before_a_save_never_hints(monkeypatch):  # ruling 20
     settles, asked = [], []
-    run_hinting(monkeypatch, {"status": "ok", "steps": [
-        {"n": 1, "ok": True, "url": "https://start.test/login"}],
-        "url": "https://start.test/login"},
-        flush=["https://start.test/login"], settles=settles, asked=asked)
+    run_hinting(
+        monkeypatch,
+        {
+            "status": "ok",
+            "steps": [{"n": 1, "ok": True, "url": "https://start.test/login"}],
+            "url": "https://start.test/login",
+        },
+        flush=["https://start.test/login"],
+        settles=settles,
+        asked=asked,
+    )
     assert settles == [False, True], "the flush, then the run's end"
     assert asked == ["https://start.test/login"], "only the run's end asked"
 
 
 def test_a_flow_run_records_each_steps_page_in_order_in_one_write(monkeypatch):
-    workspaces, writes = run_reporting(monkeypatch, {
-        "status": "ok",
-        "steps": [
-            {"n": 1, "ok": True, "url": "https://app.test/login"},
-            {"n": 2, "ok": True, "url": "https://sso.test/auth"},
-            {"n": 3, "ok": True},
-            {"n": 4, "ok": True, "url": "https://app.test/home"},
-        ],
-        "url": "https://app.test/home",
-    })
+    workspaces, writes = run_reporting(
+        monkeypatch,
+        {
+            "status": "ok",
+            "steps": [
+                {"n": 1, "ok": True, "url": "https://app.test/login"},
+                {"n": 2, "ok": True, "url": "https://sso.test/auth"},
+                {"n": 3, "ok": True},
+                {"n": 4, "ok": True, "url": "https://app.test/home"},
+            ],
+            "url": "https://app.test/home",
+        },
+    )
     assert [v["url"] for v in shared_of(workspaces.store, NAMED).history] == [
-        "https://app.test/home", "https://sso.test/auth", "https://start.test/",
+        "https://app.test/home",
+        "https://sso.test/auth",
+        "https://start.test/",
     ]
     # One update of each record for the whole run: the session's, then the
     # workspace's, which holds the history.
@@ -316,21 +404,27 @@ def test_a_flow_run_records_each_steps_page_in_order_in_one_write(monkeypatch):
 
 
 def test_a_failed_step_and_a_redacted_end_record_nothing(monkeypatch):
-    workspaces, _ = run_reporting(monkeypatch, {
-        "status": "failed",
-        "steps": [
-            {"n": 1, "ok": True, "url": "https://app.test/login"},
-            {"n": 2, "ok": False, "url": "https://other.test/?q=[hidden]"},
-        ],
-        "url": "https://other.test/?q=[hidden]",
-        "url_redacted": True,
-    })
+    workspaces, _ = run_reporting(
+        monkeypatch,
+        {
+            "status": "failed",
+            "steps": [
+                {"n": 1, "ok": True, "url": "https://app.test/login"},
+                {"n": 2, "ok": False, "url": "https://other.test/?q=[hidden]"},
+            ],
+            "url": "https://other.test/?q=[hidden]",
+            "url_redacted": True,
+        },
+    )
     assert [v["url"] for v in shared_of(workspaces.store, NAMED).history] == [
-        "https://app.test/login", "https://start.test/",
+        "https://app.test/login",
+        "https://start.test/",
     ]
 
 
 def test_a_run_that_went_nowhere_still_slides_the_ttl(monkeypatch):
-    workspaces, writes = run_reporting(monkeypatch, {"status": "ok", "steps": [{"n": 1, "ok": True}]})
+    workspaces, writes = run_reporting(
+        monkeypatch, {"status": "ok", "steps": [{"n": 1, "ok": True}]}
+    )
     assert writes == [NAMED_KEY, NAMED]
     assert shared_of(workspaces.store, NAMED).page("default") == "https://start.test/"

@@ -21,7 +21,9 @@ def server_for(monkeypatch, tmp_path, *, files_on: bool) -> SeleniumMCP:
     data = {"dir": str(tmp_path)} if files_on else {}
     server = SeleniumMCP(
         {
-            "grid": {"url": "http://grid.invalid:4444"}, "auth": {"token": TOKEN}, "data": data
+            "grid": {"url": "http://grid.invalid:4444"},
+            "auth": {"token": TOKEN},
+            "data": data,
         }
     )
     calling_as(monkeypatch, None)

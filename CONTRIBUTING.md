@@ -73,6 +73,7 @@ and [config.md](https://github.com/kubed-io/selenium-flow/wiki/config) holds the
 | Command | Does |
 |---|---|
 | `ruff check .` | Lints the whole checkout, tests included, with [Ruff](https://docs.astral.sh/ruff/). Rules in `[tool.ruff.lint]` |
+| `ruff format .` | Formats the Python with Ruff; Markdown and `docs/` are left out (`[tool.ruff.format]`). CI fails a file it would rewrite. The one whole-repository pass is in `.git-blame-ignore-revs`; `git config blame.ignoreRevsFile .git-blame-ignore-revs` makes a local `git blame` skip it |
 | `pytest` | The unit suite, with [pytest](https://docs.pytest.org/): no browser, no network |
 | `GRID_URL=... ADMIN_ORIGIN=... pytest tests/integration` | The integration suite (see Tests) |
 | `GOLDEN_UPDATE=1 pytest` | Rewrites the goldens under [`tests/golden/`](tests/golden) |
@@ -333,7 +334,7 @@ branch. A draft runs nothing.
 | Check | Workflow | What it is |
 |---|---|---|
 | `PR Tasks` | `pr.yml` | Assigns the author, and fails without a new `[Unreleased]` entry unless the PR has the `no changelog` label (Dependabot is exempt) |
-| `Test results` | [`test.yml`](.github/workflows/test.yml) | `ruff check .` and `pytest` on 3.11 and 3.15; the required check, failing if either leg fails |
+| `Test results` | [`test.yml`](.github/workflows/test.yml) | `ruff check .`, `ruff format --check .` and `pytest` on 3.11 and 3.15; the required check, failing if either leg fails |
 | `UI` | [`ui.yml`](.github/workflows/ui.yml) | Lint, types, tests, build, the eight built files ([noVNC](https://novnc.com/)'s MPL-2.0 banner kept), no `<script` or `</style` in the bundles, and the size report |
 | `Integration` | [`integration.yml`](.github/workflows/integration.yml) | The flows against a standalone Chrome and Redis; not required yet |
 | `Dependency Audit`, `Dockerfile Lint`, `OpenAPI Spec` | [`lint.yml`](.github/workflows/lint.yml) | [pip-audit](https://github.com/pypa/pip-audit), [hadolint](https://github.com/hadolint/hadolint), and a [Redocly](https://redocly.com/docs/cli/) lint of the generated document |

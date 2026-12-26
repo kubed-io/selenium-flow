@@ -143,9 +143,15 @@ def test_a_run_stops_at_the_first_failing_step():
 def test_a_failure_says_which_step_and_what_page():
     steps = [
         {"tool": "navigate", "args": {"url": "x"}},
-        {"tool": "write", "args": {"selector": {"css": "#a"}, "text": "b"}, "id": "fill-email"},
+        {
+            "tool": "write",
+            "args": {"selector": {"css": "#a"}, "text": "b"},
+            "id": "fill-email",
+        },
     ]
-    report = run(FakeActions(fail_on={"write"}, error="no element matched"), flow(steps), "b")
+    report = run(
+        FakeActions(fail_on={"write"}, error="no element matched"), flow(steps), "b"
+    )
     failed = report["steps"][-1]
     assert failed["ok"] is False
     assert failed["n"] == 2
@@ -158,8 +164,12 @@ def test_a_failure_says_which_step_and_what_page():
 def test_a_step_may_be_allowed_to_fail():
     """The cookie banner that is only sometimes there — a real and common case."""
     steps = [
-        {"tool": "interact", "args": {"action": "click", "selector": {"css": ".cookies"}},
-         "onError": "continue", "id": "dismiss-banner"},
+        {
+            "tool": "interact",
+            "args": {"action": "click", "selector": {"css": ".cookies"}},
+            "onError": "continue",
+            "id": "dismiss-banner",
+        },
         {"tool": "navigate", "args": {"url": "x"}},
     ]
     report = run(FakeActions(fail_on={1}), flow(steps), "b")
@@ -223,7 +233,12 @@ def test_an_explicit_zero_budget_is_not_read_as_unset(monkeypatch):
     ("steps", "parameters", "params", "argument", "expected"),
     [
         pytest.param(
-            [{"tool": "write", "args": {"selector": {"css": "#email"}, "text": "${email}"}}],
+            [
+                {
+                    "tool": "write",
+                    "args": {"selector": {"css": "#email"}, "text": "${email}"},
+                }
+            ],
             {"type": "object", "properties": {"email": {"type": "string"}}},
             {"email": "someone@example.test"},
             "text",
@@ -243,7 +258,12 @@ def test_an_explicit_zero_budget_is_not_read_as_unset(monkeypatch):
         ),
         # `wait_timeout` wants an integer. Interpolating would hand it "30".
         pytest.param(
-            [{"tool": "extract", "args": {"selector": {"css": "#a"}, "wait_timeout": "${secs}"}}],
+            [
+                {
+                    "tool": "extract",
+                    "args": {"selector": {"css": "#a"}, "wait_timeout": "${secs}"},
+                }
+            ],
             {"type": "object", "properties": {"secs": {}}},
             {"secs": 30},
             "wait_timeout",
@@ -283,7 +303,12 @@ def test_a_parameter_the_flow_does_not_take_is_refused():
 
 
 def test_an_escaped_sigil_arrives_as_one():
-    steps = [{"tool": "write", "args": {"selector": {"css": "#a"}, "text": "cost: $${total}"}}]
+    steps = [
+        {
+            "tool": "write",
+            "args": {"selector": {"css": "#a"}, "text": "cost: $${total}"},
+        }
+    ]
     actions = FakeActions()
     run(actions, flow(steps), "b")
     assert actions.calls[0][2]["text"] == "cost: ${total}"
@@ -426,7 +451,9 @@ def test_the_guard_keys_off_the_argument_not_a_flag():
         steps,
     )
     report = run(
-        FakeActions(), document, "b",
+        FakeActions(),
+        document,
+        "b",
         catalogue=Vault("https://example.test/login?token=abc123"),
     )
     assert "text=[secret:nextcloud/password]" in report["steps"][0]["summary"]
@@ -468,8 +495,9 @@ def test_a_run_error_reads_as_the_caller_s_mistake():
     request that was never going to work."""
     from kubed.selenium_flow import errors
 
-    document = flow(SIMPLE, parameters={"type": "object", "properties": {},
-                                        "required": ["email"]})
+    document = flow(
+        SIMPLE, parameters={"type": "object", "properties": {}, "required": ["email"]}
+    )
     try:
         run(FakeActions(), document, "b")
     except FlowError as exc:
@@ -491,8 +519,14 @@ def test_a_failure_reports_the_page_the_browser_is_actually_on():
 
     steps = [
         {"tool": "navigate", "args": {"url": "https://example.test/one"}},
-        {"tool": "write", "args": {"url": "https://example.test/two", "selector": {"css": "#a"},
-                                     "text": "x"}},
+        {
+            "tool": "write",
+            "args": {
+                "url": "https://example.test/two",
+                "selector": {"css": "#a"},
+                "text": "x",
+            },
+        },
     ]
     report = run(Navigating(), flow(steps), "b")
 
@@ -538,7 +572,9 @@ def test_a_guarded_value_does_not_come_back_in_the_result():
             return {"value": kwargs["text"], "url": "u", "title": "Welcome"}
 
     report = run(
-        Echoing(), document, "b",
+        Echoing(),
+        document,
+        "b",
         catalogue=Vault("https://example.test/login?token=abc123"),
     )
     assert report["steps"][0]["result"]["value"] is None
@@ -644,9 +680,7 @@ def test_a_guarded_value_does_not_come_back_under_an_unmapped_name():
             "return": True,
         }
     ]
-    document = flow(
-        steps
-    )
+    document = flow(steps)
 
     class Echoing(FakeActions):
         def write(self, session_id, **kwargs):
@@ -669,9 +703,7 @@ def test_a_guarded_value_is_swept_out_of_any_field_at_all():
             "return": True,
         }
     ]
-    document = flow(
-        steps
-    )
+    document = flow(steps)
 
     class Nested(FakeActions):
         def write(self, session_id, **kwargs):
@@ -734,7 +766,11 @@ def test_an_unbound_write_still_reads_the_field_back():
             seen.update(kwargs)
             return {"value": text, "url": "u", "title": "t"}
 
-    run(Recording(), flow([{"tool": "write", "args": {"selector": {"css": "#a"}, "text": "x"}}]), "b")
+    run(
+        Recording(),
+        flow([{"tool": "write", "args": {"selector": {"css": "#a"}, "text": "x"}}]),
+        "b",
+    )
     assert seen.get("read_back") is None
 
 
@@ -797,6 +833,7 @@ def test_a_non_string_secret_value_is_still_scrubbed():
     report = run(Submitting(), flow(steps), "b", catalogue=Vault(123456))
     assert "123456" not in str(report)
 
+
 def test_a_value_typed_early_is_still_hidden_from_a_later_step():
     """A submitting bound write leaves the value in the browser's URL, and a
     later ordinary step's page state would carry it back out."""
@@ -824,15 +861,25 @@ def test_a_value_a_later_script_returns_as_a_key_is_hidden_too(return_, verbose)
     write can return an object keyed by what was typed (Copilot, #52)."""
     steps = [
         {"tool": "write", "args": {"selector": {"css": "#p"}, "secret": SECRET_STEP}},
-        {"tool": "execute_script", "args": {"script": "return {[v]: v}"}, "return": return_},
+        {
+            "tool": "execute_script",
+            "args": {"script": "return {[v]: v}"},
+            "return": return_,
+        },
     ]
 
     class Keyed(FakeActions):
         def execute_script(self, session_id, script, **kwargs):
-            return {"result": {"hunter2": "hunter2"}, "url": "https://x.test/", "title": "t"}
+            return {
+                "result": {"hunter2": "hunter2"},
+                "url": "https://x.test/",
+                "title": "t",
+            }
 
     report = run(Keyed(), flow(steps), "b", verbose=verbose, catalogue=Vault())
-    assert report["steps"][1]["result"]["result"] == {"[secret:nextcloud/password]": "[secret:nextcloud/password]"}
+    assert report["steps"][1]["result"]["result"] == {
+        "[secret:nextcloud/password]": "[secret:nextcloud/password]"
+    }
     assert "hunter2" not in json.dumps(report)
 
 
@@ -846,7 +893,11 @@ def test_a_value_a_later_script_returns_as_a_key_is_hidden_too(return_, verbose)
             [
                 {
                     "tool": "write",
-                    "args": {"selector": {"css": "#p"}, "text": "literal", "secret": {}},
+                    "args": {
+                        "selector": {"css": "#p"},
+                        "text": "literal",
+                        "secret": {},
+                    },
                 }
             ],
             "one value, one place",
@@ -859,7 +910,11 @@ def test_a_value_a_later_script_returns_as_a_key_is_hidden_too(return_, verbose)
             [
                 {
                     "tool": "write",
-                    "args": {"selector": {"css": "#p"}, "text": "literal", "secret": SECRET_STEP},
+                    "args": {
+                        "selector": {"css": "#p"},
+                        "text": "literal",
+                        "secret": SECRET_STEP,
+                    },
                 }
             ],
             "one value, one place",
@@ -966,7 +1021,9 @@ def test_a_key_is_scrubbed_like_a_value_and_a_collision_keeps_the_later():
     }
     # Two spellings of one value are two keys that scrub to one: the later wins.
     forms = redaction.Forms.of("a/b", ID)
-    collided = redact.scrub_values({"result": {"a/b": "first", "a%2Fb": "later"}}, forms)
+    collided = redact.scrub_values(
+        {"result": {"a/b": "first", "a%2Fb": "later"}}, forms
+    )
     assert collided == {"result": {M: "later"}}
 
 
@@ -1004,8 +1061,11 @@ def test_the_other_servers_escapes_of_a_value_are_scrubbed_whole():
 
 def test_the_responses_own_fields_are_never_scrubbed():
     """A secret that spells `url` must not rename the field a caller reads."""
-    assert redact.scrub_values({"url": "https://x.test/", "title": "t"}, redaction.Forms.of("url", ID)) == {
-        "url": "https://x.test/", "title": "t",
+    assert redact.scrub_values(
+        {"url": "https://x.test/", "title": "t"}, redaction.Forms.of("url", ID)
+    ) == {
+        "url": "https://x.test/",
+        "title": "t",
     }
 
 
@@ -1045,7 +1105,9 @@ def test_a_hand_edited_flow_with_an_integer_key_is_refused_not_a_crash(reference
     """YAML turns `1:` into an integer key, and the stored flow never passed
     through save-time validation. Listing that key in the refusal raised
     TypeError — a 500 about our code instead of a refusal of the document."""
-    steps = [{"tool": "write", "args": {"selector": {"css": "#p"}, "secret": reference}}]
+    steps = [
+        {"tool": "write", "args": {"selector": {"css": "#p"}, "secret": reference}}
+    ]
     actions = FakeActions()
     report = run(actions, flow(steps), "b", catalogue=Vault())
     assert report["status"] == "failed"
@@ -1065,7 +1127,11 @@ def test_a_stored_flow_that_still_marks_a_parameter_write_only_is_refused():
     hides nothing, so an author who trusted it would have the value echoed back
     by any `return: true` step."""
     steps = [
-        {"tool": "write", "args": {"selector": {"css": "#p"}, "text": "${password}"}, "return": True}
+        {
+            "tool": "write",
+            "args": {"selector": {"css": "#p"}, "text": "${password}"},
+            "return": True,
+        }
     ]
     document = flow(
         steps,
@@ -1107,7 +1173,6 @@ def test_a_malformed_parameters_block_does_not_crash_the_preflight(parameters):
     assert report["status"] in {"ok", "failed"}
 
 
-
 @pytest.mark.parametrize("steps", [1, {"tool": "navigate"}, "go"])
 def test_a_stored_flow_whose_steps_are_not_a_list_is_refused_not_a_crash(steps):
     """Copilot, review 2: the preflight found it, then the refusal counted the
@@ -1142,6 +1207,7 @@ def test_a_stored_step_whose_tool_is_not_a_name_is_refused_not_a_crash(tool):
     )
     assert actions.calls == []
 
+
 # ---- declared defaults -------------------------------------------------------
 
 
@@ -1153,7 +1219,9 @@ def test_a_stored_step_whose_tool_is_not_a_name_is_refused_not_a_crash(tool):
         pytest.param(
             {
                 "name": "wiki",
-                "parameters": {"properties": {"lang": {"type": "string", "default": "en"}}},
+                "parameters": {
+                    "properties": {"lang": {"type": "string", "default": "en"}}
+                },
             },
             {},
             {"lang": "en"},
@@ -1331,7 +1399,14 @@ def test_a_flow_reads_a_kept_file_from_the_library_the_run_belongs_to():
 
     report = run(
         _Uploading(),
-        flow([{"tool": "upload_file", "args": {"selector": {"css": "input"}, "file": "export.csv"}}]),
+        flow(
+            [
+                {
+                    "tool": "upload_file",
+                    "args": {"selector": {"css": "input"}, "file": "export.csv"},
+                }
+            ]
+        ),
         "b",
         library="desktop",
     )
@@ -1357,12 +1432,18 @@ def test_a_step_can_never_name_another_callers_library():
 
     run(
         _Uploading(),
-        flow([
-            {
-                "tool": "upload_file",
-                "args": {"selector": {"css": "input"}, "file": "x.csv", "workspace": "somebody-else"},
-            }
-        ]),
+        flow(
+            [
+                {
+                    "tool": "upload_file",
+                    "args": {
+                        "selector": {"css": "input"},
+                        "file": "x.csv",
+                        "workspace": "somebody-else",
+                    },
+                }
+            ]
+        ),
         "b",
         library="desktop",
     )
@@ -1386,7 +1467,11 @@ def test_a_saved_flow_cannot_carry_a_library_selector():
                 "steps": [
                     {
                         "tool": "upload_file",
-                        "args": {"selector": {"css": "input"}, "file": "x.csv", "workspace": "other"},
+                        "args": {
+                            "selector": {"css": "input"},
+                            "file": "x.csv",
+                            "workspace": "other",
+                        },
                     }
                 ]
             },
@@ -1524,7 +1609,9 @@ def test_the_page_is_read_only_for_a_step_that_binds_a_secret():
     ]
     report = run(bound, flow(steps), "b", catalogue=Vault())
     assert report["status"] == "ok"
-    assert bound.order == ["navigate", "page", "write"], "read once, before the keystroke"
+    assert bound.order == ["navigate", "page", "write"], (
+        "read once, before the keystroke"
+    )
 
 
 def test_a_failed_step_says_one_line_not_the_driver_s_stack_trace():
@@ -1538,7 +1625,10 @@ def test_a_failed_step_says_one_line_not_the_driver_s_stack_trace():
             raise WebDriverException(
                 "timeout: Timed out receiving message from renderer: 10.000\n"
                 "  (Session info: chrome=152.0.7977.82)",
-                stacktrace=["#0 0x5c3ce3ab803a <unknown>", "#1 0x5c3ce34204c9 <unknown>"],
+                stacktrace=[
+                    "#0 0x5c3ce3ab803a <unknown>",
+                    "#1 0x5c3ce34204c9 <unknown>",
+                ],
             )
 
     report = run(Renderer(), flow([{"tool": "navigate", "args": {"url": "x"}}]), "b")
@@ -1571,10 +1661,16 @@ def test_a_bound_value_is_handed_over_before_the_step_acts():
     order = []
     steps = [
         {"tool": "navigate", "args": {"url": "x"}},
-        {"tool": "write", "args": {"selector": {"css": "#password"}, "secret": SECRET_STEP}},
+        {
+            "tool": "write",
+            "args": {"selector": {"css": "#password"}, "secret": SECRET_STEP},
+        },
     ]
     run(
-        Seen(order), flow(steps), "b", catalogue=Vault("a b"),
+        Seen(order),
+        flow(steps),
+        "b",
+        catalogue=Vault("a b"),
         bound=lambda forms: order.append(("bound", frozenset(forms))),
     )
     assert order == [
@@ -1592,22 +1688,34 @@ def test_every_step_that_acted_is_done_once_with_its_failure():
         {"tool": "navigate", "args": {"url": "y"}},
     ]
     run(
-        FakeActions(fail_on={1, 2}), flow(steps), "b",
+        FakeActions(fail_on={1, 2}),
+        flow(steps),
+        "b",
         step_done=lambda tool, error: done.append((tool, type(error).__name__)),
     )
     assert done == [("navigate", "RuntimeError"), ("interact", "RuntimeError")]
     done.clear()
-    run(FakeActions(), flow(SIMPLE), "b", step_done=lambda tool, error: done.append((tool, error)))
+    run(
+        FakeActions(),
+        flow(SIMPLE),
+        "b",
+        step_done=lambda tool, error: done.append((tool, error)),
+    )
     assert done == [("navigate", None), ("write", None), ("interact", None)]
 
 
 def test_a_step_refused_before_acting_is_never_done():
     done = []
     steps = [
-        {"tool": "write", "args": {"selector": {"css": "#password"}, "secret": SECRET_STEP}},
+        {
+            "tool": "write",
+            "args": {"selector": {"css": "#password"}, "secret": SECRET_STEP},
+        },
     ]
     report = run(
-        FakeActions(), flow(steps), "b",
+        FakeActions(),
+        flow(steps),
+        "b",
         step_done=lambda tool, error: done.append(tool),
     )
     assert report["status"] == "failed" and done == []
@@ -1659,14 +1767,21 @@ def test_a_step_echoing_a_value_never_typed_in_this_run_is_marked():  # ruling 1
     assert report["steps"][0]["result"]["text"] == f"signed in with {IN_SCOPE_M}"
     assert IN_SCOPE not in json.dumps(report)
     # Asked with the step's own result, raw: its URL is where the step ran.
-    assert asked == [{"url": "https://example.test/extract", "title": "Extract",
-                      "text": f"signed in with {IN_SCOPE}"}]
+    assert asked == [
+        {
+            "url": "https://example.test/extract",
+            "title": "Extract",
+            "text": f"signed in with {IN_SCOPE}",
+        }
+    ]
 
 
 def test_a_failed_step_is_scrubbed_with_every_leashed_secret():  # in_scope(None)
     asked = []
     actions = Echoing(fail_on={"interact"}, error=f"no button on ?q={IN_SCOPE}")
-    steps = [{"tool": "interact", "args": {"action": "click", "selector": {"css": "b"}}}]
+    steps = [
+        {"tool": "interact", "args": {"action": "click", "selector": {"css": "b"}}}
+    ]
     report = run(actions, flow(steps), "b", in_scope=scope(asked))
     assert asked == [None]  # a failed step has no result: its origin is unknown
     assert report["status"] == "failed"
@@ -1714,7 +1829,9 @@ def test_a_failed_step_whose_scrub_fails_says_only_the_sentence():
 def test_without_a_hook_a_run_reads_nothing_new():  # Review Focus 1
     """No hook (a run with secrets off) is an empty set: the report is the
     one a run gave before scope, value and all."""
-    report = run(Echoing(), flow([{"tool": "extract", "args": {}, "return": True}]), "b")
+    report = run(
+        Echoing(), flow([{"tool": "extract", "args": {}, "return": True}]), "b"
+    )
     assert report["steps"][0]["result"]["text"] == f"signed in with {IN_SCOPE}"
 
 
@@ -1751,14 +1868,22 @@ def test_a_run_scrubs_each_step_with_the_origins_it_began_and_ended_on(monkeypat
     try:
         flowapi.run_for(
             SimpleNamespace(get=lambda workspace, name: {"steps": []}),
-            workspaces.actions, workspaces, "w", "login",
+            workspaces.actions,
+            workspaces,
+            "w",
+            "login",
         )
         assert not seen["stayed"]  # nothing allowed on b: nothing to scan
         assert seen["moved"].ids == {IN_SCOPE_ID}  # a's, read when it arrived
         assert seen["leashed_before_failing"] == 0
         assert seen["failed"].ids == {IN_SCOPE_ID}  # unknown: every leashed secret
         assert catalogue.calls["leashed"] == 1
-        assert workspaces.origins.current("w/default", record_of(workspaces.store, "w").session_id) == a
+        assert (
+            workspaces.origins.current(
+                "w/default", record_of(workspaces.store, "w").session_id
+            )
+            == a
+        )
     finally:
         workspaces.scrubber.close()
 
@@ -1796,8 +1921,13 @@ def test_the_progress_line_hides_what_the_run_typed():
         {"tool": "write", "args": {"selector": {"css": "#q"}, "secret": SECRET_STEP}},
         {"tool": "navigate", "args": {"url": "https://x.test/?q=hunter2"}},
     ]
-    run(FakeActions(), flow(steps), "b", catalogue=Vault(),
-        before_step=lambda entry, total: entries.append(entry))
+    run(
+        FakeActions(),
+        flow(steps),
+        "b",
+        catalogue=Vault(),
+        before_step=lambda entry, total: entries.append(entry),
+    )
     assert "hunter2" not in json.dumps(entries)
     assert M in entries[1]["summary"]
 
@@ -1830,7 +1960,10 @@ def _progress_run(monkeypatch, broken=False):
     try:
         flowapi.run_for(
             SimpleNamespace(get=lambda workspace, name: {"steps": []}),
-            workspaces.actions, workspaces, "w", "login",
+            workspaces.actions,
+            workspaces,
+            "w",
+            "login",
             before_step=lambda entry, total: lines.append(entry),
         )
     finally:
@@ -1869,8 +2002,12 @@ def test_each_step_checks_the_tabs_before_and_after_it_acts():
     ]
     run(Ordered(), flow(steps), "b", tabs=tabs)
     assert order == [
-        "tabs:before", "navigate", "tabs:after",
-        "tabs:before", "extract", "tabs:after",
+        "tabs:before",
+        "navigate",
+        "tabs:after",
+        "tabs:before",
+        "extract",
+        "tabs:after",
     ]
 
 
@@ -1904,8 +2041,11 @@ def test_a_step_whose_tab_closed_fails_and_its_on_error_applies():
         return {}
 
     steps = [
-        {"tool": "write", "args": {"selector": {"css": "#a"}, "text": "x"},
-         "onError": "continue"},
+        {
+            "tool": "write",
+            "args": {"selector": {"css": "#a"}, "text": "x"},
+            "onError": "continue",
+        },
         {"tool": "navigate", "args": {"url": "https://example.test/"}},
     ]
     actions = FakeActions(fail_on={"write"})

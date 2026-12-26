@@ -24,9 +24,12 @@ from .jwks import AUDIENCE
 from .test_http_answer import TREES
 
 INIT = {
-    "jsonrpc": "2.0", "id": 1, "method": "initialize",
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
     "params": {
-        "protocolVersion": "2025-11-25", "capabilities": {},
+        "protocolVersion": "2025-11-25",
+        "capabilities": {},
         "clientInfo": {"name": "test", "version": "1"},
     },
 }

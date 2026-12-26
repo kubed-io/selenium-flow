@@ -35,7 +35,10 @@ def test_without_a_build_the_page_is_the_placeholder():
     res = TestClient(_server().mcp.server.http_app()).get("/")
     assert res.status_code == 200
     assert res.text == admin.PLACEHOLDER
-    assert "<title>Selenium Flow</title>" in res.text and "<h1>Selenium Flow</h1>" in res.text
+    assert (
+        "<title>Selenium Flow</title>" in res.text
+        and "<h1>Selenium Flow</h1>" in res.text
+    )
 
 
 def test_live_js_is_served_with_an_etag_and_answers_304(built_ui):
@@ -48,7 +51,9 @@ def test_live_js_is_served_with_an_etag_and_answers_304(built_ui):
     assert re.fullmatch(r'"[0-9a-f]{32}"', res.headers["etag"])
     again = client.get("/live.js", headers={"If-None-Match": res.headers["etag"]})
     assert again.status_code == 304
-    assert client.get("/live.js", headers={"If-None-Match": '"other"'}).status_code == 200
+    assert (
+        client.get("/live.js", headers={"If-None-Match": '"other"'}).status_code == 200
+    )
 
 
 def test_live_js_needs_no_credential_and_a_rebuild_changes_its_etag(built_ui):
@@ -110,7 +115,6 @@ def test_the_bundle_goes_in_after_the_placeholders(built_ui):
     assert "const s = '__MOUNT__'" in admin.page("admin", MOUNT="/flow", CONSOLE="/")
 
 
-
 def test_one_bundle_is_never_searched_for_the_other(built_ui):
     """The stylesheet goes in first; a `__JS__` inside it is text, not a slot."""
     (built_ui / "admin.css").write_text("/* __JS__ */")
@@ -118,8 +122,11 @@ def test_one_bundle_is_never_searched_for_the_other(built_ui):
     assert "<style>/* __JS__ */</style>" in out
     assert '<script type="module">/* admin js */</script>' in out
 
+
 def test_a_script_close_in_the_bundle_cannot_end_the_inline_script(built_ui):
-    (built_ui / "admin.js").write_text("const s = '</script><b>'; const t = '</SCRIPT>'")
+    (built_ui / "admin.js").write_text(
+        "const s = '</script><b>'; const t = '</SCRIPT>'"
+    )
     out = admin.page("admin", MOUNT="", CONSOLE="/")
     assert out.count("</script>") == 1 and "</SCRIPT>" not in out
 
@@ -135,7 +142,9 @@ def test_a_placeholder_named_in_a_shell_comment_does_not_take_the_bundle(built_u
     assert "__CSS__" not in out and "__JS__" not in out
 
 
-@pytest.mark.skipif(not SHELLS.is_dir(), reason="ui/ is not in this tree (an sdist without it)")
+@pytest.mark.skipif(
+    not SHELLS.is_dir(), reason="ui/ is not in this tree (an sdist without it)"
+)
 @pytest.mark.parametrize("name", ["admin", "app"])
 def test_the_real_shells_are_filled_completely(built_ui, name):
     """Against the shells the build actually copies, not a stand-in."""
@@ -166,7 +175,9 @@ def test_the_app_csp_admits_our_own_origin_and_nothing_else():
     assert csp.connect_domains == ["https://selenium.example.com"]
 
 
-@pytest.mark.skipif(not FLOW_TS.is_file(), reason="ui/ is not in this tree (an sdist without it)")
+@pytest.mark.skipif(
+    not FLOW_TS.is_file(), reason="ui/ is not in this tree (an sdist without it)"
+)
 def test_every_runnable_action_has_a_glyph_and_no_glyph_is_stale():
     """An outline row drops the tool's name, so a tool with no icon would be a
     step with no identity; the unknown glyph is reserved for a flow naming an
@@ -174,12 +185,16 @@ def test_every_runnable_action_has_a_glyph_and_no_glyph_is_stale():
     knows is a rename that only half happened."""
     from kubed.selenium_flow.flows.api import RUNNABLE
 
-    body = re.search(r"export const TOOL_ICON[^=]*=\s*\{(.*?)\n\}", FLOW_TS.read_text(), re.DOTALL)
+    body = re.search(
+        r"export const TOOL_ICON[^=]*=\s*\{(.*?)\n\}", FLOW_TS.read_text(), re.DOTALL
+    )
     assert body, "TOOL_ICON is no longer an object literal in flow.ts"
     keys = set(re.findall(r"(?:^|[\s,{])([A-Za-z_]\w*)\s*:", body.group(1)))
     assert keys, "no keys parsed out of TOOL_ICON"
     assert sorted(set(RUNNABLE) - keys) == [], "runnable actions with no glyph"
-    assert sorted(keys - set(RUNNABLE)) == [], "glyphs for actions the runner does not know"
+    assert sorted(keys - set(RUNNABLE)) == [], (
+        "glyphs for actions the runner does not know"
+    )
 
 
 def test_the_page_is_built_once_and_rebuilt_when_the_ui_is(built_ui, monkeypatch):
@@ -232,7 +247,9 @@ def test_listed_frame_ancestors_are_the_only_framers_and_a_304_says_so(built_ui)
         {
             "grid": {"url": "http://grid.invalid:4444"},
             "auth": {"token": TOKEN},
-            "security": {"frame_ancestors": ["https://cloud.example", "https://g.example"]},
+            "security": {
+                "frame_ancestors": ["https://cloud.example", "https://g.example"]
+            },
         }
     )
     client = TestClient(server.mcp.server.http_app())

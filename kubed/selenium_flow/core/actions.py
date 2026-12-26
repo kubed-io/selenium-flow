@@ -264,9 +264,7 @@ def _ran(driver) -> dict:
 class Actions:
     """The browser operations, bound to one Grid."""
 
-    def __init__(
-        self, grid: Grid, keep=None, pointers=None, read_file=None, tabs=None
-    ):
+    def __init__(self, grid: Grid, keep=None, pointers=None, read_file=None, tabs=None):
         self.grid = grid
         # `keep`, `read_file` and `visited` are functions because which
         # workspace is calling is not this layer's to see.
@@ -488,9 +486,7 @@ class Actions:
             )
             return {"url": None, "title": None}
 
-    def _front(
-        self, session_id: str, handle: str, tree: dict | None, channel
-    ) -> None:
+    def _front(self, session_id: str, handle: str, tree: dict | None, channel) -> None:
         """Bring ``handle``'s tab to the front, unless a person holds the browser.
 
         Chrome does not render a tab that is not in front and Firefox throttles
@@ -1855,9 +1851,7 @@ class Actions:
             None if self.capture is None else self.capture.request_for(session_id, id)
         )
         if located is None:
-            raise ValueError(
-                f"no captured request {id!r}: {NETWORK_LISTINGS}"
-            )
+            raise ValueError(f"no captured request {id!r}: {NETWORK_LISTINGS}")
         if located.session_id != session_id:
             raise NotFound(_body_ended(id))
         answer = {

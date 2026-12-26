@@ -111,7 +111,8 @@ def test_each_live_sessions_current_page_is_kept_whole():
     )
     assert record.page("tester") == "https://c.test/?q=3"
     assert [v["url"] for v in record.entries("tester")] == [
-        "https://c.test/?q=3", "https://b.test/reset"
+        "https://c.test/?q=3",
+        "https://b.test/reset",
     ], "below a session's top a query goes"
     # The head's top stays whole past the TTL: its reopen goes there.
     later = record.visited(None, now=DAY + 10.0, ttl=DAY, sub_ttl=HOUR)
@@ -147,25 +148,48 @@ def test_sub_sessions_never_push_the_defaults_page_out():
 
 
 def test_a_stored_entry_names_its_session_or_is_the_defaults():
-    raw = json.dumps({"history": [
-        {"origin": "https://a.test", "url": "https://a.test/", "at": 3.0, "session": "tester"},
-        {"origin": "https://b.test", "url": "https://b.test/", "at": 2.0},
-        {"origin": "https://c.test", "url": "https://c.test/", "at": 1.0, "session": 7},
-        {"origin": "https://d.test", "url": "https://d.test/", "at": 0.5, "session": ""},
-    ]})
+    raw = json.dumps(
+        {
+            "history": [
+                {
+                    "origin": "https://a.test",
+                    "url": "https://a.test/",
+                    "at": 3.0,
+                    "session": "tester",
+                },
+                {"origin": "https://b.test", "url": "https://b.test/", "at": 2.0},
+                {
+                    "origin": "https://c.test",
+                    "url": "https://c.test/",
+                    "at": 1.0,
+                    "session": 7,
+                },
+                {
+                    "origin": "https://d.test",
+                    "url": "https://d.test/",
+                    "at": 0.5,
+                    "session": "",
+                },
+            ]
+        }
+    )
     assert tagged(Workspace.from_json(raw)) == [
-        ("tester", "https://a.test"), ("default", "https://b.test"),
+        ("tester", "https://a.test"),
+        ("default", "https://b.test"),
     ]
 
 
 def test_the_admins_clear_keeps_every_live_sessions_current_page(server):
     store = server.workspaces.store
-    seated(store, NAMED,
+    seated(
+        store,
+        NAMED,
         history=Workspace(sessions=["default"])
         .visited("https://old.example.test/")
         .visited(A_SITE)
         .visited(C_SITE, session="gone")
-        .visited(B_SITE, session="tester").history,
+        .visited(B_SITE, session="tester")
+        .history,
     )
     # `gone`'s record expired: it cannot reopen, so its page is cleared too.
     seated(store, NAMED, "tester")
@@ -173,13 +197,15 @@ def test_the_admins_clear_keeps_every_live_sessions_current_page(server):
     client = TestClient(server.mcp.server.http_app(), headers=AUTH)
     url = f"/admin/workspaces/{NAMED}/history"
     assert client.get(url).json()["clears"] == [
-        origin(C_SITE), "https://old.example.test"
+        origin(C_SITE),
+        "https://old.example.test",
     ]
     assert client.delete(url).json() == {
         "cleared": ["c.example.test", "old.example.test"]
     }
     assert tagged(shared_of(store, NAMED)) == [
-        ("tester", origin(B_SITE)), ("default", origin(A_SITE)),
+        ("tester", origin(B_SITE)),
+        ("default", origin(A_SITE)),
     ]
 
 
@@ -231,11 +257,14 @@ def test_a_call_knows_the_session_it_acts_in():
 
 def test_a_sub_sessions_save_site_data_reads_its_own_sites(server, monkeypatch):
     store = server.workspaces.store
-    seated(store, NAMED,
+    seated(
+        store,
+        NAMED,
         history=Workspace(sessions=["default"])
         .visited(A_SITE)
         .visited(B_SITE, session="tester")
-        .visited(C_SITE).history,
+        .visited(C_SITE)
+        .history,
     )
     seated(store, NAMED, "tester")
     monkeypatch.setattr(
@@ -256,7 +285,9 @@ def test_flows_files_and_config_are_the_same_from_every_session(data_server):
     store = data_server.workspaces.store
     seated(store, NAMED)
     seated(store, NAMED, "tester")
-    seated(store, NAMED, TOKEN_SESSION)  # the token's unnamed reads are its own session's
+    seated(
+        store, NAMED, TOKEN_SESSION
+    )  # the token's unnamed reads are its own session's
     data_server.flows.write_file(NAMED, "report.pdf", b"PDF")
     data_server.flows.save(NAMED, "mine", {"steps": [], "description": "mine"})
     data_server.flows.save(GLOBAL_WORKSPACE, "offered", {"steps": [], "tags": ["web"]})
@@ -346,9 +377,7 @@ async def test_each_session_has_its_own_downloads(data_server, monkeypatch):
         assert client.get(f"{admin}?session=a%2Fb").status_code == 400
 
 
-async def test_keep_file_reads_the_callers_sessions_downloads(
-    data_server, monkeypatch
-):
+async def test_keep_file_reads_the_callers_sessions_downloads(data_server, monkeypatch):
     _two_browsers(data_server)
     reads = []
 
@@ -388,5 +417,10 @@ async def test_keep_file_reads_the_callers_sessions_downloads(
         async with Client(data_server.mcp.server) as mcp:
             await mcp.call_tool("keep_file", {"uri": uri})
     assert reads == [
-        "g-tester", "g-default", "g-tester", "g-tester", "g-tester", "g-tester"
+        "g-tester",
+        "g-default",
+        "g-tester",
+        "g-tester",
+        "g-tester",
+        "g-tester",
     ]

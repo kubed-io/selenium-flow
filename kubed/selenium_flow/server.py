@@ -348,9 +348,7 @@ class SeleniumMCP:
                     settings.redis.password
                     and settings.redis.password.get_secret_value()
                 ),
-                environ=(
-                    environ if environ is not None else secrets.process_environ()
-                ),
+                environ=(environ if environ is not None else secrets.process_environ()),
             )
         except ValueError as exc:
             raise ConfigError(str(exc)) from None
@@ -482,7 +480,9 @@ class SeleniumMCP:
         self.telemetry = (
             telemetry
             if telemetry is not None
-            else Telemetry() if settings.telemetry.otel else None
+            else Telemetry()
+            if settings.telemetry.otel
+            else None
         )
         if self.telemetry is not None:
             grid = self.grid
@@ -605,6 +605,7 @@ class SeleniumMCP:
             folder,
             ttl=settings.link_ttl,
         )
+
         # For `upload_file(file=...)`: a download is the session the call acts
         # in, or the one its URI names if the caller's subject holds it, the
         # rest the workspace's.
@@ -646,7 +647,10 @@ class SeleniumMCP:
             schemas=schemas,
         )
         secrets.register(
-            self.mcp, self.secrets, auth_token, prefix=self.prefix,
+            self.mcp,
+            self.secrets,
+            auth_token,
+            prefix=self.prefix,
             configs=self.configs,
         )
         self.mcp.add_middleware(apps.HideApps(app_tools, apps_enabled))

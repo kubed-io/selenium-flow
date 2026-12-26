@@ -75,17 +75,23 @@ class FakeBrowser:
             elif method == "browsingContext.getTree":
                 reply = {"contexts": []}
             elif method == "too.big":
-                await ws.close(1009, "message too big")  # what a peer past its limit sends
+                await ws.close(
+                    1009, "message too big"
+                )  # what a peer past its limit sends
                 return
             elif method == "silence":
                 continue  # what a socket whose browser ended does (measured)
             elif method == "slow":
-                task = asyncio.get_running_loop().create_task(self._answer_later(ws, cid))
+                task = asyncio.get_running_loop().create_task(
+                    self._answer_later(ws, cid)
+                )
                 self._later.add(task)
                 task.add_done_callback(self._later.discard)
                 continue
             else:
-                await self._error(ws, cid, "unknown command", f"Unknown command '{method}'.")
+                await self._error(
+                    ws, cid, "unknown command", f"Unknown command '{method}'."
+                )
                 continue
             await ws.send(json.dumps({"id": cid, "type": "success", "result": reply}))
 
@@ -107,7 +113,9 @@ class FakeBrowser:
         """``n`` events in one burst, sent before this returns."""
         ws = self.connections[-1]
         for i in range(n):
-            await ws.send(json.dumps({"type": "event", "method": method, "params": {"i": i}}))
+            await ws.send(
+                json.dumps({"type": "event", "method": method, "params": {"i": i}})
+            )
 
     async def __aenter__(self):
         self.server = await serve(self.handler, "127.0.0.1", 0)
@@ -162,6 +170,8 @@ def browser_params(method: str) -> list[dict]:
     """The params of each ``method`` command the running browser received."""
     return [
         params
-        for name, params in zip(_running.received, _running.received_params, strict=True)
+        for name, params in zip(
+            _running.received, _running.received_params, strict=True
+        )
         if name == method
     ]

@@ -82,7 +82,8 @@ def test_the_main_part_is_served_and_default_is_not():
     workspaces, _, _ = built()
     workspaces.open_browser(as_(FIRST))
     assert workspaces.describe_part(as_(FIRST), "main") == {
-        "workspace": "shop", "main": True,
+        "workspace": "shop",
+        "main": True,
     }
     with pytest.raises(ValueError, match=r"the parts are .*main"):
         workspaces.describe_part(as_(FIRST), "default")

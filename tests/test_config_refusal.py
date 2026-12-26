@@ -74,7 +74,9 @@ async def test_the_context_carries_every_setting_with_its_source(tmp_path, monke
 async def test_the_context_links_the_config_tab_when_the_server_knows_its_url(
     tmp_path, monkeypatch
 ):
-    server = built(tmp_path, public_base_url="https://flows.example.com/", route_prefix="/sf")
+    server = built(
+        tmp_path, public_base_url="https://flows.example.com/", route_prefix="/sf"
+    )
     calling_as(monkeypatch, NAMED)
     assert (await current(server))["config_url"] == (
         f"https://flows.example.com/sf/#/workspaces/{NAMED}/config"
@@ -116,9 +118,11 @@ async def test_without_a_data_dir_there_is_no_config(server, monkeypatch):
 def test_the_rest_route_carries_it_too(tmp_path):
     server = built(tmp_path)
     put_file(tmp_path, "flows:\n  global: [shop]\n")
-    body = TestClient(server.mcp.server.http_app(), headers=AUTH).get(
-        "/browser", params={"workspace": NAMED}
-    ).json()
+    body = (
+        TestClient(server.mcp.server.http_app(), headers=AUTH)
+        .get("/browser", params={"workspace": NAMED})
+        .json()
+    )
     assert body["config"]["flows.global"]["source"] == "workspace"
 
 
@@ -162,7 +166,8 @@ async def test_every_resource_is_refused_the_context_included(broken):
             assert REFUSED in str(refused.value), uri
         # A folder's rows, listed or completed, are what it holds too (#280).
         folders = [
-            str(r.uri) for r in await client.list_resources()
+            str(r.uri)
+            for r in await client.list_resources()
             if r.mime_type == "inode/directory"
         ]
         assert "workspace://files" in folders
@@ -173,7 +178,8 @@ async def test_every_resource_is_refused_the_context_included(broken):
                 await request(client, "resources/directory/read", uri=folder)
             assert REFUSED in str(refused.value), folder
         templates = [
-            t.uri_template for t in await client.list_resource_templates()
+            t.uri_template
+            for t in await client.list_resource_templates()
             if not t.uri_template.startswith("skill://")
         ]
         assert "workspace://files/{name}" in templates
@@ -227,7 +233,9 @@ async def test_a_caller_that_names_no_workspace_reads_the_shared_library(
 ):
     calling_as(monkeypatch, None)
     async with Client(broken.mcp.server) as client:
-        listed = json.loads((await client.read_resource("flow://flows/_index.json"))[0].text)
+        listed = json.loads(
+            (await client.read_resource("flow://flows/_index.json"))[0].text
+        )
     assert isinstance(listed, list)
 
 
@@ -256,8 +264,15 @@ def _token_door_routes(server):
     one. The path parameters are filled with a plain name."""
     skipped = ("/admin", "/files/", "/kept/", "/screenshots/", "/recordings/")
     open_paths = {
-        "/health", "/started", "/ready", "/info", "/openapi.yaml", "/openapi.json",
-        "/", "/live.js", "/admin",
+        "/health",
+        "/started",
+        "/ready",
+        "/info",
+        "/openapi.yaml",
+        "/openapi.json",
+        "/",
+        "/live.js",
+        "/admin",
     }
     for route in server.mcp.server._additional_http_routes:
         path = route.path
@@ -298,14 +313,23 @@ ENV = {"GRID_URL": "http://grid.invalid:4444"}
 
 def test_a_config_error_is_kubed_mcps_and_still_a_value_error():
     import kubed.mcp
-    assert issubclass(ConfigError, kubed.mcp.ConfigError) and issubclass(ConfigError, ValueError)
+
+    assert issubclass(ConfigError, kubed.mcp.ConfigError) and issubclass(
+        ConfigError, ValueError
+    )
 
 
 def test_refusal_runs_the_retired_variables_first_then_the_config():
-    settings = configured(grid={"url": "http://grid.invalid:4444"}, oidc={"client_id": "x"})
+    settings = configured(
+        grid={"url": "http://grid.invalid:4444"}, oidc={"client_id": "x"}
+    )
     assert refusal(settings, {"REDIS_URL": "x"}).endswith(
-        "(env REDIS_URL): no item reads it any more; " + RETIRED_ENV["REDIS_URL"])
-    assert refusal(settings, {}) == "oidc.client_id and oidc.admin_roles are set together or not at all"
+        "(env REDIS_URL): no item reads it any more; " + RETIRED_ENV["REDIS_URL"]
+    )
+    assert (
+        refusal(settings, {})
+        == "oidc.client_id and oidc.admin_roles are set together or not at all"
+    )
     assert refusal(configured(grid={"url": "http://grid.invalid:4444"}), {}) is None
 
 
@@ -320,14 +344,19 @@ def test_check_and_the_build_refuse_alike(tmp_path, capsys, cli_logs, monkeypatc
     assert capsys.readouterr().err == line
 
 
-@pytest.mark.parametrize(("name", "replacement"), [
-    ("REDIS_URL", "STORE_ENGINE=redis"),
-    ("REDIS_PREFIX", "STORE_PREFIX"),
-    ("WORKSPACE_STORE", "STORE_ENGINE"),
-])
+@pytest.mark.parametrize(
+    ("name", "replacement"),
+    [
+        ("REDIS_URL", "STORE_ENGINE=redis"),
+        ("REDIS_PREFIX", "STORE_PREFIX"),
+        ("WORKSPACE_STORE", "STORE_ENGINE"),
+    ],
+)
 def test_a_retired_variable_stops_the_boot_naming_its_replacement(name, replacement):
     with pytest.raises(ConfigError) as caught:
-        SeleniumMCP(argv=[], environ={**ENV, name: "redis://user:hunter2@r.example.com:6379"})
+        SeleniumMCP(
+            argv=[], environ={**ENV, name: "redis://user:hunter2@r.example.com:6379"}
+        )
     text = str(caught.value)
     assert text.startswith("the config did not load:\n")
     assert f"  the environment (env {name}): no item reads it any more; " in text
@@ -336,13 +365,25 @@ def test_a_retired_variable_stops_the_boot_naming_its_replacement(name, replacem
 
 def test_every_retired_variable_set_is_named_at_once():
     with pytest.raises(ConfigError) as caught:
-        SeleniumMCP(argv=[], environ={**ENV, "REDIS_URL": "x", "WORKSPACE_STORE": "redis"})
-    assert "(env REDIS_URL)" in str(caught.value) and "(env WORKSPACE_STORE)" in str(caught.value)
+        SeleniumMCP(
+            argv=[], environ={**ENV, "REDIS_URL": "x", "WORKSPACE_STORE": "redis"}
+        )
+    assert "(env REDIS_URL)" in str(caught.value) and "(env WORKSPACE_STORE)" in str(
+        caught.value
+    )
 
 
 def test_blank_store_variables_read_as_unset(caplog):
-    server = SeleniumMCP(argv=[], environ={
-        **ENV, "REDIS_URL": "", "WORKSPACE_STORE": " ", "STORE_ENGINE": "", "REDIS_HOST": ""})
+    server = SeleniumMCP(
+        argv=[],
+        environ={
+            **ENV,
+            "REDIS_URL": "",
+            "WORKSPACE_STORE": " ",
+            "STORE_ENGINE": "",
+            "REDIS_HOST": "",
+        },
+    )
     assert server.store.kind == "memory"
     assert "store.engine is memory" not in caplog.text
 
@@ -357,11 +398,14 @@ def test_a_redis_host_with_the_memory_engine_is_warned_of(caplog):
     assert "redis.host is set but store.engine is memory" in caplog.text
 
 
-@pytest.mark.parametrize(("name", "replacement"), [
-    ("OPENAPI_ENABLED", "server.openapi (OPENAPI)"),
-    ("HEALTH_READY_TIMEOUT", "HealthComponent(ready_timeout=...)"),
-    ("HEALTH_READY_TTL", "HealthComponent(ready_ttl=...)"),
-])
+@pytest.mark.parametrize(
+    ("name", "replacement"),
+    [
+        ("OPENAPI_ENABLED", "server.openapi (OPENAPI)"),
+        ("HEALTH_READY_TIMEOUT", "HealthComponent(ready_timeout=...)"),
+        ("HEALTH_READY_TTL", "HealthComponent(ready_ttl=...)"),
+    ],
+)
 def test_kubed_mcps_retired_variables_stop_the_boot_too(name, replacement):
     with pytest.raises(ConfigError) as caught:
         SeleniumMCP(argv=[], environ={**ENV, name: "true"})
@@ -372,7 +416,11 @@ def test_kubed_mcps_retired_variables_stop_the_boot_too(name, replacement):
 @pytest.mark.parametrize(("openapi", "status"), [(None, 404), ("true", 200)])
 def test_kubed_mcps_openapi_document_is_off_unless_openapi_is_set(openapi, status):
     # Under a mount, so the root's /openapi.json can only be kubed-mcp's.
-    environ = {**ENV, "ROUTE_PREFIX": "/flow", **({"OPENAPI": openapi} if openapi else {})}
+    environ = {
+        **ENV,
+        "ROUTE_PREFIX": "/flow",
+        **({"OPENAPI": openapi} if openapi else {}),
+    }
     server = SeleniumMCP(argv=[], environ=environ)
     assert server.mcp.config.server.openapi is bool(openapi)
     with TestClient(server.mcp.server.http_app()) as client:
@@ -388,7 +436,11 @@ OPENAPI_AT_ROOT = (
 
 @pytest.mark.parametrize("prefix", [None, "/", "", "//", " / "])
 def test_kubed_mcps_openapi_at_the_root_is_refused_when_the_config_loads(prefix):
-    environ = {**ENV, "OPENAPI": "true", **({} if prefix is None else {"ROUTE_PREFIX": prefix})}
+    environ = {
+        **ENV,
+        "OPENAPI": "true",
+        **({} if prefix is None else {"ROUTE_PREFIX": prefix}),
+    }
     with pytest.raises(ConfigError) as caught:
         SeleniumMCP(argv=[], environ=environ)
     assert str(caught.value) == OPENAPI_AT_ROOT
@@ -396,9 +448,13 @@ def test_kubed_mcps_openapi_at_the_root_is_refused_when_the_config_loads(prefix)
 
 def test_a_config_given_in_code_with_openapi_at_the_root_is_refused():
     with pytest.raises(ConfigError, match="set ROUTE_PREFIX, or OPENAPI=false"):
-        SeleniumMCP({"grid": {"url": "http://grid.invalid:4444"}, "server": {"openapi": True}})
+        SeleniumMCP(
+            {"grid": {"url": "http://grid.invalid:4444"}, "server": {"openapi": True}}
+        )
 
 
 def test_openapi_off_at_the_root_still_boots():
-    server = SeleniumMCP(argv=[], environ={**ENV, "OPENAPI": "false", "ROUTE_PREFIX": "/"})
+    server = SeleniumMCP(
+        argv=[], environ={**ENV, "OPENAPI": "false", "ROUTE_PREFIX": "/"}
+    )
     assert server.prefix == ""

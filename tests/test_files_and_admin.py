@@ -42,7 +42,12 @@ def flow_session(server):
     The admin surface lists *our* workspaces, not the Grid's, so a test that does
     not put one in the store is asking about an empty server.
     """
-    seated(server.workspaces.store, KEY, record=Session(session_id="abc"), history=visits("https://x/"))
+    seated(
+        server.workspaces.store,
+        KEY,
+        record=Session(session_id="abc"),
+        history=visits("https://x/"),
+    )
     return server
 
 
@@ -72,7 +77,9 @@ def test_rounding_never_shortens_a_link():
     path = links.file_path("abc", "shot.png")
     for now in (0, 1, links.EXPIRY_STEP - 1, links.EXPIRY_STEP, 12345.6):
         exp = int(links.sign(path, TOKEN, now=now).split("exp=")[1].split("&")[0])
-        assert now + links.DEFAULT_TTL <= exp < now + links.DEFAULT_TTL + links.EXPIRY_STEP
+        assert (
+            now + links.DEFAULT_TTL <= exp < now + links.DEFAULT_TTL + links.EXPIRY_STEP
+        )
 
 
 def test_a_signature_is_bound_to_its_path():
@@ -112,7 +119,7 @@ def test_junk_is_refused_rather_than_raising():
 
 
 def test_a_refusal_says_expired_only_of_a_real_link():
-    """"Ask for a fresh one" is only the right advice for a link this server
+    """ "Ask for a fresh one" is only the right advice for a link this server
     minted, so a forged one is invalid however old its `exp`."""
     path = links.file_path("abc", "shot.png")
     past = int(time.time()) - 1
@@ -141,8 +148,12 @@ def test_an_exact_link_expires_on_the_second():
 
 def test_only_an_exact_link_skips_the_rounding():
     start = 1_793_109_731.0
-    assert links.sign("/p", TOKEN, 60, now=start) == links.sign("/p", TOKEN, 60, now=start, exact=False)
-    exp = int(parse_qs(urlsplit(links.sign("/p", TOKEN, 60, now=start)).query)["exp"][0])
+    assert links.sign("/p", TOKEN, 60, now=start) == links.sign(
+        "/p", TOKEN, 60, now=start, exact=False
+    )
+    exp = int(
+        parse_qs(urlsplit(links.sign("/p", TOKEN, 60, now=start)).query)["exp"][0]
+    )
     assert exp % links.EXPIRY_STEP == 0
 
 
@@ -198,9 +209,9 @@ def test_describe_marks_images_and_types():
     assert described["image"] is True
     assert described["url"] == url
     assert "kept" not in described, "the folder says that now, not a flag"
-    assert described["keep_with"] == f'{files.KEEP_TOOL}({json.dumps(described["uri"])})', (
-        "a download is not kept until keep_file is called"
-    )
+    assert (
+        described["keep_with"] == f"{files.KEEP_TOOL}({json.dumps(described['uri'])})"
+    ), "a download is not kept until keep_file is called"
     assert files.describe(files.DOWNLOADS, ENTRIES[1], url)["image"] is False
 
 
@@ -221,13 +232,19 @@ def test_ending_a_workspace_requires_the_token(client):
     """It quits somebody's browser, so it is the last route to leave open."""
     assert client.delete("/admin/workspaces/abc/session").status_code == 401
     bad = {"Authorization": "Bearer nope"}
-    assert client.delete("/admin/workspaces/abc/session?session=default", headers=bad).status_code == 401
+    assert (
+        client.delete(
+            "/admin/workspaces/abc/session?session=default", headers=bad
+        ).status_code
+        == 401
+    )
 
 
 def test_ending_a_workspace_quits_the_browser(client, flow_session):
     with patch.object(browser.Grid, "quit") as quit_:
         response = client.delete(
-            f"/admin/workspaces/{KEY}/session?session=default", headers={"Authorization": f"Bearer {TOKEN}"}
+            f"/admin/workspaces/{KEY}/session?session=default",
+            headers={"Authorization": f"Bearer {TOKEN}"},
         )
     assert response.status_code == 200
     assert response.json() == {"success": True, "key": KEY, "session_id": "abc"}
@@ -243,7 +260,8 @@ def test_a_grid_that_refuses_to_quit_is_still_a_200(client, flow_session):
     test_workspaces.py; the route's contract is the status code."""
     with patch.object(browser.Grid, "quit", side_effect=RuntimeError("gone")):
         response = client.delete(
-            f"/admin/workspaces/{KEY}/session?session=default", headers={"Authorization": f"Bearer {TOKEN}"}
+            f"/admin/workspaces/{KEY}/session?session=default",
+            headers={"Authorization": f"Bearer {TOKEN}"},
         )
     assert response.status_code == 200
 
@@ -254,7 +272,8 @@ def test_ending_a_workspace_with_no_browser_is_a_no_op(client, server):
     seated(server.workspaces.store, "idle", session_id="")
     with patch.object(browser.Grid, "quit") as quit_:
         response = client.delete(
-            "/admin/workspaces/idle/session?session=default", headers={"Authorization": f"Bearer {TOKEN}"}
+            "/admin/workspaces/idle/session?session=default",
+            headers={"Authorization": f"Bearer {TOKEN}"},
         )
     assert response.status_code == 200
     assert response.json()["session_id"] is None
@@ -280,12 +299,16 @@ def test_the_admins_end_is_never_refused_while_a_person_holds_control(
     # ends the default's.
     seated(flow_session.workspaces.store, KEY, TOKEN_SESSION, session_id="abc")
     auth = {"Authorization": f"Bearer {TOKEN}"}
-    with patch.object(browser.Grid, "is_alive", return_value=True), \
-            patch.object(browser.Grid, "quit") as quit_:
+    with (
+        patch.object(browser.Grid, "is_alive", return_value=True),
+        patch.object(browser.Grid, "quit") as quit_,
+    ):
         refused = client.delete("/browser", headers={**auth, "Sf-Workspace": KEY})
         assert refused.status_code == 409, refused.text
         quit_.assert_not_called()
-        ended = client.delete(f"/admin/workspaces/{KEY}/session?session=default", headers=auth)
+        ended = client.delete(
+            f"/admin/workspaces/{KEY}/session?session=default", headers=auth
+        )
     assert ended.status_code == 200
     quit_.assert_called_once_with("abc")
     assert asked == ["end_browser"]
@@ -299,7 +322,8 @@ def test_ending_a_workspace_does_not_disturb_the_files_route(client, flow_sessio
         patch.object(browser.Grid, "quit") as quit_,
     ):
         client.delete(
-            f"/admin/workspaces/{KEY}/session?session=default", headers={"Authorization": f"Bearer {TOKEN}"}
+            f"/admin/workspaces/{KEY}/session?session=default",
+            headers={"Authorization": f"Bearer {TOKEN}"},
         )
     quit_.assert_called_once()
     clear.assert_not_called()
@@ -384,8 +408,7 @@ def test_an_unreachable_grid_on_download_is_a_503_not_a_404(client):
         browser.Grid,
         "read_file",
         side_effect=requests.ConnectionError(
-            "HTTPConnectionPool(host='grid.invalid', "
-            "port=4444): Max retries exceeded"
+            "HTTPConnectionPool(host='grid.invalid', port=4444): Max retries exceeded"
         ),
     ):
         response = client.get(links.file_url("abc", "shot.png", TOKEN))
@@ -424,19 +447,29 @@ def test_the_admin_api_lists_files_with_signed_urls(client, flow_session):
     assert [f["name"] for f in body["downloads"]] == ["report.pdf", "shot.png"]
     assert all("sig=" in f["url"] for f in body["downloads"])
     assert listing["files"] == [], "no store, nothing to keep into"
-    assert "downloads" not in listing, "downloads are each session's, not the workspace's"
+    assert "downloads" not in listing, (
+        "downloads are each session's, not the workspace's"
+    )
 
 
 def test_the_listing_shows_workspaces_not_grid_sessions(client, server):
     """The Grid is the superset — it runs browsers put there by anything at all.
     Listing those would be showing somebody else's work as though it were ours,
     and handing whoever holds the admin token a browser id they never opened."""
-    seated(server.workspaces.store, "mine",
-        record=Session(session_id="mine", settings={"browser": "firefox"}), history=visits("https://x/"),
+    seated(
+        server.workspaces.store,
+        "mine",
+        record=Session(session_id="mine", settings={"browser": "firefox"}),
+        history=visits("https://x/"),
     )
     grid_rows = [
         {"session_id": "mine", "browser": "firefox", "version": "155", "node": "n1"},
-        {"session_id": "somebody-else", "browser": "chrome", "version": "1", "node": "n1"},
+        {
+            "session_id": "somebody-else",
+            "browser": "chrome",
+            "version": "1",
+            "node": "n1",
+        },
     ]
     with (
         patch.object(browser.Grid, "sessions", return_value=grid_rows),
@@ -452,8 +485,11 @@ def test_the_listing_shows_workspaces_not_grid_sessions(client, server):
 
 def test_a_detached_workspace_is_listed_as_idle_with_its_context(client, server):
     """The point of the split: no browser, but still a workspace worth seeing."""
-    seated(server.workspaces.store, "idle",
-        record=Session(session_id="", settings={"browser": "firefox"}), history=visits("https://x/"),
+    seated(
+        server.workspaces.store,
+        "idle",
+        record=Session(session_id="", settings={"browser": "firefox"}),
+        history=visits("https://x/"),
     )
     with patch.object(browser.Grid, "sessions", return_value=[]):
         body = client.get(
@@ -504,7 +540,9 @@ def test_a_detached_workspace_has_no_files_rather_than_an_error(client, server):
 async def test_files_are_a_resource_and_a_template(server):
     uris = {str(r.uri) for r in await server.mcp.server.list_resources()}
     assert "workspace://files" in uris
-    templates = {t.uri_template for t in await server.mcp.server.list_resource_templates()}
+    templates = {
+        t.uri_template for t in await server.mcp.server.list_resource_templates()
+    }
     assert "workspace://files/{name}" in templates
 
 
@@ -526,10 +564,13 @@ async def test_the_mcp_surface_never_lists_other_workspaces(built_ui, server):
 
 
 async def test_apps_can_be_turned_off(built_ui):
-    off = SeleniumMCP({
-        "grid": {"url": "http://grid.invalid:4444"}, "auth": {"token": TOKEN},
-        "mcp": {"apps": False},
-    })
+    off = SeleniumMCP(
+        {
+            "grid": {"url": "http://grid.invalid:4444"},
+            "auth": {"token": TOKEN},
+            "mcp": {"apps": False},
+        }
+    )
     uris = {str(r.uri) for r in await off.mcp.server.list_resources()}
     assert apps.RESOURCE_URI not in uris
     # The listing survives as a resource: it never depended on apps.
@@ -580,32 +621,46 @@ def test_the_event_stream_signature_is_bound_to_its_own_path(client):
     assert client.get(f"/files/abc/shot.png?{query}").status_code == 403
 
 
-
 # --- what every connected page is sent (G2) --------------------------------
 
 
 def admin_row(client, server, live):
     with (
-        patch.object(browser.Grid, "sessions", return_value=[{"session_id": s} for s in live]),
+        patch.object(
+            browser.Grid, "sessions", return_value=[{"session_id": s} for s in live]
+        ),
         patch.object(browser.Grid, "files", return_value=[]),
     ):
-        body = client.get("/admin/workspaces", headers={"Authorization": f"Bearer {TOKEN}"}).json()
+        body = client.get(
+            "/admin/workspaces", headers={"Authorization": f"Bearer {TOKEN}"}
+        ).json()
     return body["workspaces"][0]
 
 
-def test_a_live_row_reports_the_window_its_browser_opened_at(client, server, monkeypatch):
+def test_a_live_row_reports_the_window_its_browser_opened_at(
+    client, server, monkeypatch
+):
     """workspace://current asks the live browser; the row must not say null
     for the same browser (spotless 4). It reports the size the open measured,
     without a WebDriver command per poll, which would count as activity and
     keep every listed browser from ever being reaped."""
     from kubed.selenium_flow.workspace.workspaces import Caller
 
-    opened = {"session_id": "s9", "url": "about:blank", "browser": "chrome",
-              "width": 945, "height": 1038}
-    monkeypatch.setattr(server.workspaces.actions, "open_session", lambda **_: dict(opened))
+    opened = {
+        "session_id": "s9",
+        "url": "about:blank",
+        "browser": "chrome",
+        "width": 945,
+        "height": 1038,
+    }
+    monkeypatch.setattr(
+        server.workspaces.actions, "open_session", lambda **_: dict(opened)
+    )
     monkeypatch.setattr(server.workspaces, "end_browser", lambda caller: None)
     server.workspaces.open_browser(Caller.from_request({"workspace": ["w"]}, {}))
-    assert record_of(server.workspaces.store, "w").window is None   # nothing was asked for
+    assert (
+        record_of(server.workspaces.store, "w").window is None
+    )  # nothing was asked for
     assert admin_row(client, server, ["s9"])["window"] == "945x1038"
     # Not live: what the workspace would open with, as workspace://current says.
     assert admin_row(client, server, [])["window"] is None
@@ -617,15 +672,27 @@ def test_a_resized_row_reports_the_new_window(client, server):
     assert admin_row(client, server, ["s9"])["window"] == "1200x800"
 
 
-@pytest.mark.parametrize(("raw", "kept"), [
-    ('"945x1038"', "945x1038"), ('"0x10"', None), ('"big"', None), ("945", None), ("null", None),
-])
+@pytest.mark.parametrize(
+    ("raw", "kept"),
+    [
+        ('"945x1038"', "945x1038"),
+        ('"0x10"', None),
+        ('"big"', None),
+        ("945", None),
+        ("null", None),
+    ],
+)
 def test_the_window_seen_survives_the_redis_store_and_nothing_else_does(raw, kept):
     assert Session.from_json(f'{{"window_seen": {raw}}}').window_seen == kept
-    assert Session.from_json(Session(window_seen="945x1038").to_json()).window_seen == "945x1038"
+    assert (
+        Session.from_json(Session(window_seen="945x1038").to_json()).window_seen
+        == "945x1038"
+    )
 
 
-def test_a_grid_that_cannot_be_listed_is_logged_without_its_credentials(client, server, caplog):
+def test_a_grid_that_cannot_be_listed_is_logged_without_its_credentials(
+    client, server, caplog
+):
     """R1-9: a `requests` error quotes the Grid URL whole, userinfo included."""
     import logging
 
@@ -644,7 +711,10 @@ def test_a_row_carries_what_the_session_sent_ran_and_how_it_ended(client, server
     """The Session tab's three parts (spec 2026-10-26-session-capabilities):
     what was asked, what the Grid gave, and every capability sent."""
     sent = [{"key": "kubed:pool", "value": "a", "sources": ["config"]}]
-    seated(server.workspaces.store, "w", session_id="",
+    seated(
+        server.workspaces.store,
+        "w",
+        session_id="",
         settings={"browser": "firefox", "version": "142"},
         sent=sent,
         ran={"version": "142.0", "node": "node-a", "live_view": True},
@@ -670,31 +740,65 @@ def _admin_payload(client, sessions):
         patch.object(browser.Grid, "sessions", **sessions),
         patch.object(browser.Grid, "files", return_value=[]),
     ):
-        return client.get("/admin/workspaces", headers={"Authorization": f"Bearer {TOKEN}"}).json()
+        return client.get(
+            "/admin/workspaces", headers={"Authorization": f"Bearer {TOKEN}"}
+        ).json()
 
 
 def test_a_failed_grid_listing_is_said_and_a_recording_stays_on(client, server):
-    seated(server.workspaces.store, "w", session_id="s9", settings={"record": True}, set_by={"record": "caller"})
-    row = _admin_payload(client, {"side_effect": requests.ConnectionError("down")})["workspaces"][0]
-    assert row["grid_listed"] is False and row["live"] is False and row["recording"] is True
+    seated(
+        server.workspaces.store,
+        "w",
+        session_id="s9",
+        settings={"record": True},
+        set_by={"record": "caller"},
+    )
+    row = _admin_payload(client, {"side_effect": requests.ConnectionError("down")})[
+        "workspaces"
+    ][0]
+    assert (
+        row["grid_listed"] is False
+        and row["live"] is False
+        and row["recording"] is True
+    )
 
 
 def test_a_listing_that_answered_says_so(client, server):
-    seated(server.workspaces.store, "w", session_id="s9", settings={"record": True}, set_by={"record": "caller"})
+    seated(
+        server.workspaces.store,
+        "w",
+        session_id="s9",
+        settings={"record": True},
+        set_by={"record": "caller"},
+    )
     row = _admin_payload(client, {"return_value": []})["workspaces"][0]
     assert row["grid_listed"] is True and row["recording"] is False
 
 
 def test_the_row_says_whether_the_browser_is_headless(client, server):
-    seated(server.workspaces.store, "a", session_id="", settings={"headless": True}, set_by={"headless": "caller"})
+    seated(
+        server.workspaces.store,
+        "a",
+        session_id="",
+        settings={"headless": True},
+        set_by={"headless": "caller"},
+    )
     seated(server.workspaces.store, "b", session_id="")
     rows = _admin_payload(client, {"return_value": []})["workspaces"]
-    assert [row["headless"] for row in sorted(rows, key=lambda r: r["key"])] == [True, False]
+    assert [row["headless"] for row in sorted(rows, key=lambda r: r["key"])] == [
+        True,
+        False,
+    ]
 
 
 def test_the_row_carries_insecure_and_each_settings_source(client, server):
-    seated(server.workspaces.store, "w", session_id="", settings={"browser": "firefox", "insecure": True},
-        set_by={"browser": "config", "insecure": "caller"})
+    seated(
+        server.workspaces.store,
+        "w",
+        session_id="",
+        settings={"browser": "firefox", "insecure": True},
+        set_by={"browser": "config", "insecure": "caller"},
+    )
     row = _admin_payload(client, {"return_value": []})["workspaces"][0]
     assert row["insecure"] is True
     assert row["set_by"] == {"browser": "config", "insecure": "caller"}

@@ -226,7 +226,5 @@ def one_site(
     record = workspaces.store.get(workspaces.reading(caller))
     found = site_data.site_view(record.site_data if record else {}, site, base)
     if found is None:
-        raise ValueError(
-            f"no saved data for {site!r}: {site_data.SITE_LISTINGS}"
-        )
+        raise ValueError(f"no saved data for {site!r}: {site_data.SITE_LISTINGS}")
     return found

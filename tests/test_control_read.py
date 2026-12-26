@@ -205,7 +205,9 @@ async def test_control_reads_the_person_while_requested_then_held(
         asked = Asked(server, monkeypatch)
         requested = (await read(client, CONTROL))["control"]
         assert requested.pop("since") and requested == {
-            "holder": "person", "state": "requested", "who": ["alex"],
+            "holder": "person",
+            "state": "requested",
+            "who": ["alex"],
         }
         await asked.grant()
         control = (await read(client, CONTROL))["control"]
@@ -221,9 +223,7 @@ async def test_control_reads_who_holds_after_hold(server, named):
     assert control == {"holder": "person", "state": "held", "who": ["a person"]}
 
 
-async def test_control_turns_to_agent_at_the_hand_back_and_says_nothing(
-    server, named
-):
+async def test_control_turns_to_agent_at_the_hand_back_and_says_nothing(server, named):
     tunnel = await hold(server)
     hand_back(tunnel)
     async with asyncio.timeout(SOON), Client(server.mcp.server) as client:
@@ -262,18 +262,24 @@ async def tester(server, url="https://b.test/"):
     """The session `tester` of `w1` on ``url``, its browser `g2` live, a
     person holding it; the caller's own session is `w1/default`."""
     seated(
-        server.store, "w1", "tester", session_id="g2",
+        server.store,
+        "w1",
+        "tester",
+        session_id="g2",
         history=[*HISTORY, *visits(url, session="tester")],
     )
     server.browser.alive.add("g2")
-    return await asyncio.to_thread(held, server.tunnels, TESTER, "alex", "control", "g2")
+    return await asyncio.to_thread(
+        held, server.tunnels, TESTER, "alex", "control", "g2"
+    )
 
 
 async def test_a_named_session_answers_one_part(server, named):
     await tester(server)
     async with asyncio.timeout(SOON), Client(server.mcp.server) as client:
         assert await read(client, "session://tester/url") == {
-            "workspace": "w1", "url": "https://b.test/",
+            "workspace": "w1",
+            "url": "https://b.test/",
         }
         control = await read(client, "session://tester/control")
         own = await read(client, CONTROL)
@@ -495,7 +501,8 @@ OURS = {"_next_change", "_settled", "unshared", "until", "read"}
 def ours() -> list[asyncio.Task]:
     """The tasks still running a wait's coroutines: kubed-mcp's or ours."""
     return [
-        task for task in asyncio.all_tasks()
+        task
+        for task in asyncio.all_tasks()
         if getattr(task.get_coro(), "__name__", "") in OURS
     ]
 
@@ -668,8 +675,15 @@ async def test_get_browser_answers_when_the_server_begins_to_stop(server):
 
 @pytest.mark.parametrize(
     "query",
-    ["wait=5s", "wait=0&wait=60s", "wait=60s&wait=0", "wait=%33s", "wait=",
-     "wait=&wait=5s", "wait=5s&wait"],
+    [
+        "wait=5s",
+        "wait=0&wait=60s",
+        "wait=60s&wait=0",
+        "wait=%33s",
+        "wait=",
+        "wait=&wait=5s",
+        "wait=5s&wait",
+    ],
 )
 def test_the_wait_selection_is_kubed_mcps(query):
     """Final review N1: the first ``wait=``, as sent, never percent-decoded."""
@@ -714,7 +728,9 @@ async def test_no_tool_or_route_waits_for_control(server, named):
     assert not any(hasattr(row, "waits") for row in CAPABILITIES)
 
 
-async def test_a_flow_step_naming_await_control_is_an_unknown_tool(tmp_path, monkeypatch):
+async def test_a_flow_step_naming_await_control_is_an_unknown_tool(
+    tmp_path, monkeypatch
+):
     calling_as(monkeypatch, "w1")
     server = built(
         monkeypatch,
@@ -790,9 +806,7 @@ async def test_a_client_sent_carried_header_names_nothing(token_server):
     async with over_http(
         token_server, "http://test/mcp?workspace=w1", headers={**BEARER, **forged}
     ) as client:
-        result = await client.call_tool(
-            "read_resource", {"uri": "workspace://current"}
-        )
+        result = await client.call_tool("read_resource", {"uri": "workspace://current"})
     said = json.loads(result.content[0].text)
     assert said["workspace"] == "w1"
     # The token's own session, not the forged pin or the forged JWT's.
@@ -807,7 +821,11 @@ def test_no_text_a_model_reads_names_await_control():
     golden = root / "tests" / "golden"
     files = [root / "README.md"]
     files += [f for f in (root / "plugin").rglob("*") if f.is_file()]
-    files += [f for pattern in ("plugin-*", "tools-*", "openapi*") for f in golden.glob(pattern)]
+    files += [
+        f
+        for pattern in ("plugin-*", "tools-*", "openapi*")
+        for f in golden.glob(pattern)
+    ]
     named = [
         str(f.relative_to(root))
         for f in files
@@ -816,4 +834,6 @@ def test_no_text_a_model_reads_names_await_control():
     assert not named, named
     from kubed.selenium_flow.mcp import instructions
 
-    assert not re.search(r"await[_-]control", json.dumps(vars(instructions), default=str))
+    assert not re.search(
+        r"await[_-]control", json.dumps(vars(instructions), default=str)
+    )

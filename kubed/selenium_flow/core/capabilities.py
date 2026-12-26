@@ -807,8 +807,7 @@ CAPABILITIES: tuple[Capability, ...] = (
             in_frame={
                 "type": "boolean",
                 "description": (
-                    "Always false: a tab starts at its top page. Not present "
-                    "for list."
+                    "Always false: a tab starts at its top page. Not present for list."
                 ),
             },
         ),
