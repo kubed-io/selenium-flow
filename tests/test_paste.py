@@ -231,7 +231,9 @@ def reopened_between_reads(workspaces, monkeypatch):
     monkeypatch.setattr(
         workspaces.calls,
         "begin",
-        lambda *a, browser, **k: said.append(browser) or begin(*a, browser=browser, **k),
+        lambda *a, browser, **k: (
+            said.append(browser) or begin(*a, browser=browser, **k)
+        ),
     )
     return said
 
@@ -251,6 +253,7 @@ def test_a_hand_back_says_the_kind_of_the_browser_it_read(held, monkeypatch):
     said = reopened_between_reads(workspaces, monkeypatch)
     workspaces.handed_back("w1/default", handed())
     assert said == ["chrome"]
+
 
 def test_a_paste_waits_for_a_call_in_flight(held):
     workspaces, driver = held
@@ -285,7 +288,10 @@ def test_a_paste_leaves_the_notice_for_the_agent(held):
     workspaces.store.update("w1/default", lambda r: replace(r, reopened=held_notice))
     workspaces.paste("w1/default", "hello")
     assert record_of(workspaces.store, "w1").reopened == held_notice
-    assert workspaces.touch("w1/default", browser="abc") == {"cause": "reaped", "report": None}
+    assert workspaces.touch("w1/default", browser="abc") == {
+        "cause": "reaped",
+        "report": None,
+    }
 
 
 def test_a_paste_takes_the_sessions_turn_before_the_call_begins(held, monkeypatch):

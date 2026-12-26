@@ -94,7 +94,9 @@ def test_an_acting_call_is_refused_and_never_begun():
     ran = []
     with pytest.raises(faults.Controlled, match="has control of this browser"):
         workspaces.act(
-            CALLER, lambda s: ran.append(s) or {"url": "u"}, tool="navigate",
+            CALLER,
+            lambda s: ran.append(s) or {"url": "u"},
+            tool="navigate",
             surface="http",
         )
     assert ran == []
@@ -105,7 +107,9 @@ def test_an_acting_call_is_refused_and_never_begun():
 def test_a_read_answers_while_controlled():
     workspaces, monitor, gate = controlled()
     gate.shut.add(grid_id(workspaces))
-    result = workspaces.act(CALLER, lambda s: {"url": "u", "text": "hi"}, tool="extract")
+    result = workspaces.act(
+        CALLER, lambda s: {"url": "u", "text": "hi"}, tool="extract"
+    )
     assert result["text"] == "hi"
     [event] = monitor.published
     assert (event.tool, event.outcome) == ("extract", "ok")
@@ -211,7 +215,10 @@ def test_a_bound_write_is_refused_before_the_page_is_read():
     gate.shut.add(grid_id(workspaces))
     with pytest.raises(faults.Controlled):
         perform_write(
-            Anywhere(), workspaces.actions, workspaces, "ws/default",
+            Anywhere(),
+            workspaces.actions,
+            workspaces,
+            "ws/default",
             {"secret": {"name": "demo", "key": "password"}, "selector": {"css": "#p"}},
         )
     assert workspaces.actions.reached == []
@@ -234,11 +241,17 @@ def test_a_flow_stops_at_a_refused_step_even_with_on_error_continue(tmp_path):
     actions.interact = interact_then_shut
     store = flow_store.LocalFlowStore(tmp_path)
     click = {"action": "click", "selector": {"css": "button"}}
-    store.save("ws", "trip", {"steps": [
-        {"tool": "interact", "args": click},
-        {"tool": "interact", "args": click, "onError": "continue"},
-        {"tool": "interact", "args": click},
-    ]})
+    store.save(
+        "ws",
+        "trip",
+        {
+            "steps": [
+                {"tool": "interact", "args": click},
+                {"tool": "interact", "args": click, "onError": "continue"},
+                {"tool": "interact", "args": click},
+            ]
+        },
+    )
     report = flowapi.run_for(store, actions, workspaces, "ws", "trip")
 
     assert report["status"] == "failed"

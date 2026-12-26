@@ -27,13 +27,15 @@ MOVED_NOTE = "The session moved to tab "
 # why (`Workspaces.settle`, `Workspaces.failed`).
 REOPEN_NOTE = "The browser was replaced before this call: "
 REOPENED = {
-    "reaped": REOPEN_NOTE + (
+    "reaped": REOPEN_NOTE
+    + (
         "the old one sat idle too long and the Grid ended it, so a new one was "
         "opened at the same page with the same settings. Anything that lived "
         "only in the old page is gone: unsaved work, page state and the page's "
         "own connections. Check the page before you go on."
     ),
-    "lost": REOPEN_NOTE + (
+    "lost": REOPEN_NOTE
+    + (
         "the old one ended while this workspace was in use (its Grid node may "
         "have stopped or restarted), so a new one was opened at the same page "
         "with the same settings. Anything that lived only in the old page is "
@@ -286,8 +288,9 @@ class SocketClosed(ConnectionError):
     quote the URL, credentials and all, so it is never carried."""
 
     def __init__(self, code: int | None = None, reason: str = ""):
-        super().__init__(f"socket closed ({code}): {reason}" if reason else
-                         f"socket closed ({code})")
+        super().__init__(
+            f"socket closed ({code}): {reason}" if reason else f"socket closed ({code})"
+        )
         self.code = code
         self.reason = reason
 
@@ -354,9 +357,7 @@ def message(exc: BaseException) -> str:
     """
     text = _said(exc)
     notes = [
-        note
-        for note in getattr(exc, "__notes__", None) or ()
-        if isinstance(note, str)
+        note for note in getattr(exc, "__notes__", None) or () if isinstance(note, str)
     ]
     reopened = [note for note in notes if note.startswith(REOPEN_NOTE)]
     moved = [note for note in notes if note.startswith(MOVED_NOTE)]

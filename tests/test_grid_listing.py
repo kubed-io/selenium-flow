@@ -81,7 +81,10 @@ def test_the_bidi_url_is_derived_from_the_grids_own(url, socket):
     ("url", "socket"),
     [
         ("http://grid:4444", "ws://grid:4444/session/abc/se/vnc"),
-        ("https://u:p@hub.test:4444/grid/", "wss://u:p@hub.test:4444/grid/session/abc/se/vnc"),
+        (
+            "https://u:p@hub.test:4444/grid/",
+            "wss://u:p@hub.test:4444/grid/session/abc/se/vnc",
+        ),
     ],
 )
 def test_the_vnc_url_is_the_bidi_url_s_sibling(url, socket):

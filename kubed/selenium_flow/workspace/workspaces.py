@@ -274,9 +274,7 @@ NO_BROWSER = (
 )
 
 # The names a client's setting defaults arrive under.
-CLIENT_PARAMS = {
-    param for param, _, _ in settings_module.SETTINGS.values() if param
-}
+CLIENT_PARAMS = {param for param, _, _ in settings_module.SETTINGS.values() if param}
 CLIENT_HEADERS = {
     header for _, header, _ in settings_module.SETTINGS.values() if header
 }
@@ -346,8 +344,12 @@ class Caller:
         said = (_last(params, CLIENT_PARAMS), _last(headers, CLIENT_HEADERS))
         pin, pin_refusal = _pin(params, headers)
         return cls(
-            named, named_by, refusal, said,
-            pin=pin, pin_refusal=pin_refusal,
+            named,
+            named_by,
+            refusal,
+            said,
+            pin=pin,
+            pin_refusal=pin_refusal,
         )
 
     @classmethod
@@ -432,9 +434,7 @@ def _hinted(before: str, urls: tuple[str | None, ...]) -> str | None:
     return after if key is not None and key != page_key(before) else None
 
 
-def _two_names(
-    names: list[str], verb: str = "names", noun: str = "workspaces"
-) -> str:
+def _two_names(names: list[str], verb: str = "names", noun: str = "workspaces") -> str:
     """The refusal for a request that repeats its name with different values."""
     count = "two" if len(names) == 2 else str(len(names))
     return f"the request {verb} {count} {noun}: {', '.join(names)}"
@@ -505,8 +505,7 @@ def _exact(name: str) -> str:
     `InvalidName`: one it would trim addresses another workspace's folder."""
     if valid_name(name, "workspace name") != name:
         raise InvalidName(
-            f"{name!r} is not a workspace name as written: drop the surrounding "
-            "spaces"
+            f"{name!r} is not a workspace name as written: drop the surrounding spaces"
         )
     return name
 
@@ -662,8 +661,7 @@ class Workspaces:
         whole is read at (``session://<name>`` for a named session's)."""
         if part not in CONTEXT_KEYS:
             raise ValueError(
-                f"no part {part!r} in {at}; the parts are "
-                + ", ".join(CONTEXT_KEYS)
+                f"no part {part!r} in {at}; the parts are " + ", ".join(CONTEXT_KEYS)
             )
         whole = self.describe(caller, at=at if at.startswith("session://") else "")
         return {"workspace": whole["workspace"], part: whole.get(part)}
@@ -715,7 +713,8 @@ class Workspaces:
             except Exception as exc:  # noqa: BLE001 - status must never fail
                 log.warning(
                     "tags for workspace %s could not be read: %s",
-                    sessions.logged(workspace), type(exc).__name__,
+                    sessions.logged(workspace),
+                    type(exc).__name__,
                 )
         record = self.store.get(name)
         if record is None:
@@ -757,7 +756,10 @@ class Workspaces:
         if status["capture"]:
             counts = self.capture.counts(name) if self.capture is not None else None
             status["captured"] = counts or {
-                "console": 0, "network": 0, "errors": 0, "failed_requests": 0,
+                "console": 0,
+                "network": 0,
+                "errors": 0,
+                "failed_requests": 0,
             }
         if status["live"]:
             # One reconnect answers both.
@@ -817,14 +819,11 @@ class Workspaces:
             view = self.capture.request(name, **query)
             if view is None:
                 raise ValueError(
-                    f"no captured request {query.get('id')!r}: "
-                    f"{NETWORK_LISTINGS}"
+                    f"no captured request {query.get('id')!r}: {NETWORK_LISTINGS}"
                 )
             if at:
                 view = {**view, "uri": at}
-        capturing = bool(
-            record.attached and self._told("capturing", record.session_id)
-        )
+        capturing = bool(record.attached and self._told("capturing", record.session_id))
         # Scrubbed as a resource is; the answer for capture off is this
         # server's own words and is not.
         return self.scrubber.resource(name, {**view, "capturing": capturing})
@@ -1116,14 +1115,13 @@ class Workspaces:
         except OSError as exc:
             log.warning(
                 "workspace %s: its folder was not deleted: %s",
-                sessions.logged(name), type(exc).__name__,
+                sessions.logged(name),
+                type(exc).__name__,
             )
             return False
         if outcome != "buried":
             return False
-        log.info(
-            "workspace %s: gone, its folder was deleted", sessions.logged(name)
-        )
+        log.info("workspace %s: gone, its folder was deleted", sessions.logged(name))
         return True
 
     def migrate_all(self) -> int:
@@ -1136,8 +1134,10 @@ class Workspaces:
         try:
             found = records()
         except Exception as exc:  # noqa: BLE001 - the boot goes on
-            log.warning("the workspace records could not be listed to move: %s",
-                        type(exc).__name__)
+            log.warning(
+                "the workspace records could not be listed to move: %s",
+                type(exc).__name__,
+            )
             return 0
         moved = 0
         for workspace, record in found.items():
@@ -1148,7 +1148,8 @@ class Workspaces:
             except Exception as exc:  # noqa: BLE001 - its first read moves it
                 log.warning(
                     "the record of workspace %s could not be moved: %s",
-                    sessions.logged(workspace), type(exc).__name__,
+                    sessions.logged(workspace),
+                    type(exc).__name__,
                 )
                 continue
             moved += 1
@@ -1266,7 +1267,8 @@ class Workspaces:
         cause = self._cause(record, time.time())
         log.info(
             "the browser is gone from the grid (%s), reopening for workspace %s",
-            cause, sessions.logged(name),
+            cause,
+            sessions.logged(name),
         )
         self._ended(name, record.session_id, "lost")
         saved = self._restorable(record)
@@ -1283,9 +1285,7 @@ class Workspaces:
         # The whole stored set is replayed, and each value keeps its source: a
         # config value stays the config's, so the next explicit open reads the
         # config afresh, and a refused version is blamed on whoever set it.
-        sources = {
-            k: record.set_by.get(k, settings_module.CALLER) for k in replay
-        }
+        sources = {k: record.set_by.get(k, settings_module.CALLER) for k in replay}
         page = self._page(name)
         opened = self._opened(
             name,
@@ -1331,7 +1331,8 @@ class Workspaces:
                 # action over the filing would help nobody.
                 log.warning(
                     "recording for %s cannot be filed: %s",
-                    sessions.logged(name), faults.message(exc),
+                    sessions.logged(name),
+                    faults.message(exc),
                 )
         return kept, _kind(replay)
 
@@ -1382,7 +1383,8 @@ class Workspaces:
                 # open's failure: the browser is made, and the open goes on.
                 log.warning(
                     "a recording for %s cannot be noted: %s",
-                    sessions.logged(name), type(exc).__name__,
+                    sessions.logged(name),
+                    type(exc).__name__,
                 )
 
         return {"video_name": name, "on_created": created}
@@ -1431,7 +1433,8 @@ class Workspaces:
                     raise
                 log.info(
                     "capture did not attach for %s: %s",
-                    sessions.logged(name), type(exc).__name__,
+                    sessions.logged(name),
+                    type(exc).__name__,
                 )
                 log.debug("%s", faults.Traceback(exc))
                 raise faults.BidiUnavailable(ATTACH_FAILED) from exc
@@ -1585,7 +1588,8 @@ class Workspaces:
             # By type: a driver's text quotes the page's URL.
             log.info(
                 "the tabs after a call for %s could not be checked: %s",
-                sessions.logged(name), type(exc).__name__,
+                sessions.logged(name),
+                type(exc).__name__,
             )
             return {}
         if "tab" in change:
@@ -1752,7 +1756,11 @@ class Workspaces:
             # A URL the scrub changed carried a value: never recorded.
             withheld = {"url": None} if hidden else {}
             self.settle(
-                name, result, browser=resolved, reshapes=reshapes, own=own,
+                name,
+                result,
+                browser=resolved,
+                reshapes=reshapes,
+                own=own,
                 **withheld,
             )
             if page is not None and isinstance(result, dict):
@@ -1860,7 +1868,8 @@ class Workspaces:
             # By type: a Grid failure's text quotes the Grid's URL.
             log.info(
                 "the page after a hand-back could not be read for %s: %s",
-                sessions.logged(name), type(exc).__name__,
+                sessions.logged(name),
+                type(exc).__name__,
             )
             summary["page_error"] = faults.message(exc)
             return summary
@@ -1880,7 +1889,8 @@ class Workspaces:
             # to lose a hand-back this answer has already said.
             log.warning(
                 "a hand-back for %s did not settle: %s",
-                sessions.logged(name), type(exc).__name__,
+                sessions.logged(name),
+                type(exc).__name__,
             )
         for key in ("reopened", "site_data"):
             if settled.get(key):
@@ -1992,7 +2002,8 @@ class Workspaces:
         report = result.get("site_data")
         if isinstance(report, dict) and "uri" in report:
             result["site_data"] = {
-                **report, "uri": sessions.repointed(report["uri"], name, own)
+                **report,
+                "uri": sessions.repointed(report["uri"], name, own),
             }
 
     def failed(self, name: str, exc: BaseException, *, browser: str) -> None:
@@ -2061,14 +2072,17 @@ class Workspaces:
                 # with restore_site_data=false: what this one captured is not
                 # its to keep.
                 return None, {
-                    "cookies": 0, "sites": [],
+                    "cookies": 0,
+                    "sites": [],
                     "skipped": [{"reason": REPLACED_BEFORE_SAVE}],
                 }
             if r.settings.get("insecure"):
                 # It accepted any certificate, so what it holds may have been
                 # set by anyone in the middle, and a later browser restores it.
                 return None, {
-                    "cookies": 0, "sites": [], "skipped": [{"reason": INSECURE_SKIP}],
+                    "cookies": 0,
+                    "sites": [],
+                    "skipped": [{"reason": INSECURE_SKIP}],
                 }
             data, receipt = site_data_module.snapshot(
                 r.site_data, captured, history, time.time()
@@ -2122,9 +2136,7 @@ class Workspaces:
             surface=surface,
             browser=_wanted_kind(wanted.get("browser")),
         ) as timing:
-            name = self._chosen(caller, session) or sessions.own_name(
-                caller.principal
-            )
+            name = self._chosen(caller, session) or sessions.own_name(caller.principal)
             # Checked before its record is made, so a refused open makes and
             # lists nothing (WS-78, WS-84). `_open_browser` checks the settings
             # again, against the record as it is then.
@@ -2153,7 +2165,12 @@ class Workspaces:
                 told = self._scrubbing(
                     key,
                     lambda: self._open_browser(
-                        caller, key, url, fresh, restore_site_data, timing=timing,
+                        caller,
+                        key,
+                        url,
+                        fresh,
+                        restore_site_data,
+                        timing=timing,
                         **wanted,
                     ),
                 )
@@ -2230,11 +2247,14 @@ class Workspaces:
         # head with a live browser is never moved (WS-86).
         idle = self._idle_head(key)
         kept = self.remember(
-            name, opened["session_id"], self._landing(name, opened.get("url", "")),
+            name,
+            opened["session_id"],
+            self._landing(name, opened.get("url", "")),
             settings,
             idle_head=idle,
             set_by=resolved.set_by,
-            replacing=ended, forget_site_data=forgotten is not None,
+            replacing=ended,
+            forget_site_data=forgotten is not None,
             opened_by=caller.principal.opener() if caller.principal else None,
             grid_timeout=timeout,
             window_seen=_measured(opened),
@@ -2272,7 +2292,8 @@ class Workspaces:
                 # with the path.
                 log.warning(
                     "recording for %s cannot be filed: %s",
-                    sessions.logged(name), faults.message(exc),
+                    sessions.logged(name),
+                    faults.message(exc),
                 )
                 noted = f"this recording cannot be filed: {type(exc).__name__}"
         if forgotten is not None:
@@ -2358,9 +2379,7 @@ class Workspaces:
         )
         # A URL the scrub changed carried a value: never recorded (`act`).
         withheld = {"url": None} if hidden else {}
-        self.settle(
-            key, navigated, browser=browser, deliver=False, own=own, **withheld
-        )
+        self.settle(key, navigated, browser=browser, deliver=False, own=own, **withheld)
         if page is not None:
             navigated["page"] = page
         held = self.scrubber.resource(key, self._held(key))
@@ -2399,9 +2418,7 @@ class Workspaces:
         if settings.get("record") and settings.get("headless"):
             coerce = settings_module.SETTINGS["headless"][2]
             passed = coerce(wanted.get("headless")) is not None
-            raise ValueError(
-                HEADLESS_RECORD if passed else HEADLESS_RECORD_REMEMBERED
-            )
+            raise ValueError(HEADLESS_RECORD if passed else HEADLESS_RECORD_REMEMBERED)
         if settings.get("capture") and not self._can_capture():
             raise ValueError(CAPTURE_OFF)
         # An owned key or a vendor block a merge cannot add to: a 400 before
@@ -2439,9 +2456,7 @@ class Workspaces:
             named["others"] = self.scrubber.resource(key, others)
         return named
 
-    def listed_sessions(
-        self, workspace: str, own: str, subject: str
-    ) -> list[dict]:
+    def listed_sessions(self, workspace: str, own: str, subject: str) -> list[dict]:
         """Every session of ``workspace``, in list order, as ``{name, main,
         live, last_used, url, uri, yours}`` (WS-89): ``main`` says which heads
         the list, ``last_used`` is in epoch seconds or None before its first
@@ -2656,6 +2671,7 @@ class Workspaces:
         a bind that wins moves this session to the head in front of it, in
         the same write that lists it, while it is still the head (WS-86).
         """
+
         # The page goes on the workspace's history, once bound (WS-54).
         def bound(r: Session | None) -> tuple[Session | None, str | None]:
             current = r.session_id if r is not None else ""
@@ -2821,9 +2837,7 @@ class Workspaces:
 
         def at(r: Workspace) -> tuple[Workspace, tuple[str | None, dict | None]]:
             page = _hinted(r.page(name) if since is None else since, urls)
-            fresh = r.visited(
-                *urls, ttl=ttl, session=name, sub_ttl=sub_ttl, use=use
-            )
+            fresh = r.visited(*urls, ttl=ttl, session=name, sub_ttl=sub_ttl, use=use)
             moved = None
             if tell:
                 fresh, moved = fresh.told(name)
@@ -2844,7 +2858,8 @@ class Workspaces:
         except Exception as exc:  # noqa: BLE001 - the open has happened
             log.warning(
                 "the moved head of %s was not restamped: %s",
-                sessions.logged(key), type(exc).__name__,
+                sessions.logged(key),
+                type(exc).__name__,
             )
 
     def _idle_head(self, key: str) -> str | None:
@@ -2878,7 +2893,8 @@ class Workspaces:
         except Exception as exc:  # noqa: BLE001 - the open has happened
             log.warning(
                 "the move notice for %s was not told: %s",
-                sessions.logged(key), type(exc).__name__,
+                sessions.logged(key),
+                type(exc).__name__,
             )
             return
         if moved:
@@ -2920,9 +2936,9 @@ class Workspaces:
         record = self.store.get(workspace)
         if record is None:
             return []
-        return record.pruned(
-            time.time(), self.store.ttl, self.store.sub_ttl
-        ).entries(name)
+        return record.pruned(time.time(), self.store.ttl, self.store.sub_ttl).entries(
+            name
+        )
 
     def _hint(
         self, answer: dict, name: str, url: str | None, scrubbed: bool = False
@@ -2946,7 +2962,8 @@ class Workspaces:
         except Exception as exc:  # noqa: BLE001 - a hint never fails a call
             log.warning(
                 "flows for workspace %s could not be hinted: %s",
-                sessions.logged(name), type(exc).__name__,
+                sessions.logged(name),
+                type(exc).__name__,
             )
             return
         if here:
@@ -2963,9 +2980,9 @@ class Workspaces:
         if size:
             self.store.update(
                 name,
-                lambda r: None
-                if browser and r.session_id != browser
-                else r.reshaped(size),
+                lambda r: (
+                    None if browser and r.session_id != browser else r.reshaped(size)
+                ),
             )
 
     def context(self, name: str) -> dict:
@@ -3097,7 +3114,8 @@ class Workspaces:
             except Exception as exc:  # noqa: BLE001 - the browser has ended either way
                 log.warning(
                     "the workspace of %s did not slide: %s",
-                    sessions.logged(name), type(exc).__name__,
+                    sessions.logged(name),
+                    type(exc).__name__,
                 )
         log.info("ended the browser for workspace %s", sessions.logged(name))
         return target

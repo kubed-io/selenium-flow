@@ -31,6 +31,7 @@ def route_for(path: str, action: str) -> str:
     """Where one action is served, which the spec must describe it at."""
     return f"/browser/{path}" + ("/{action}" if action == ACTION_IN_PATH else "")
 
+
 pytestmark = pytest.mark.unit
 
 
@@ -310,7 +311,9 @@ async def test_the_http_surface_has_a_workspace_to_be_fresh_from_now(spec, serve
     the same one now."""
     published = spec["components"]["schemas"]["OpenSessionRequest"]["properties"]
     assert "fresh" in published
-    assert "fresh" in (await server.mcp.get_tool("open_session")).parameters["properties"]
+    assert (
+        "fresh" in (await server.mcp.get_tool("open_session")).parameters["properties"]
+    )
 
 
 async def test_a_saved_flows_warnings_are_in_the_published_contract(spec):
@@ -338,7 +341,9 @@ async def test_the_upload_form_offers_every_source_the_action_takes(spec, server
     assert sources <= set(form)
     # Ruling 3: a file on the server's own disk is no source on either surface.
     assert "path" not in upload.parameters["properties"]
-    assert "path" not in spec["components"]["schemas"]["UploadFileRequest"]["properties"]
+    assert (
+        "path" not in spec["components"]["schemas"]["UploadFileRequest"]["properties"]
+    )
 
 
 async def test_uploading_a_kept_file_needs_no_library_field_on_either_surface(
@@ -390,7 +395,9 @@ def test_every_response_that_can_carry_site_data_declares_the_notice():
 
 
 async def test_the_session_status_declares_its_site_data_summary(spec):
-    declared = spec["components"]["schemas"]["WorkspaceStatus"]["properties"]["site_data"]
+    declared = spec["components"]["schemas"]["WorkspaceStatus"]["properties"][
+        "site_data"
+    ]
     assert declared["properties"]["sites"]["type"] == "integer"
     assert declared["properties"]["uri"]["type"] == "string"
     assert "only" in declared["description"]
@@ -399,8 +406,12 @@ async def test_the_session_status_declares_its_site_data_summary(spec):
 async def test_a_body_that_is_gone_is_not_told_to_open_a_browser(spec):
     """For a body, a new browser cannot bring it back, and an open without
     capture forgets what was captured: its 404 says so, not "retry"."""
-    shared = spec["paths"]["/browser/extract"]["post"]["responses"]["404"]["description"]
-    body = spec["paths"]["/browser/network-body"]["post"]["responses"]["404"]["description"]
+    shared = spec["paths"]["/browser/extract"]["post"]["responses"]["404"][
+        "description"
+    ]
+    body = spec["paths"]["/browser/network-body"]["post"]["responses"]["404"][
+        "description"
+    ]
     assert body != shared and "retry" in shared.lower()
     assert "body" in body and "Open a new one" not in body
     # The 404 the capability gives once the workspace has no session (spotless 1).
@@ -409,7 +420,9 @@ async def test_a_body_that_is_gone_is_not_told_to_open_a_browser(spec):
 
 async def test_captured_dropped_says_it_counts_since_the_buffer_began(spec):
     """R1-6: its neighbours count since the last navigation; it does not."""
-    captured = spec["components"]["schemas"]["WorkspaceStatus"]["properties"]["captured"]
+    captured = spec["components"]["schemas"]["WorkspaceStatus"]["properties"][
+        "captured"
+    ]
     said = captured["properties"]["dropped"]["description"]
     assert "not since the last navigation" in said
 
@@ -460,12 +473,15 @@ async def test_the_published_save_body_takes_every_document_key(spec):
 
 def test_every_page_report_publishes_flows_here():  # ruling 7
     missing = [
-        row.name for row in CAPABILITIES
+        row.name
+        for row in CAPABILITIES
         if "url" in row.response.get("properties", {})
         and "flows_here" not in row.response["properties"]
     ]
     assert missing == []
-    assert RESPONSES["current_workspace"]["properties"]["flows_here"]["items"] == FLOW_HINT
+    assert (
+        RESPONSES["current_workspace"]["properties"]["flows_here"]["items"] == FLOW_HINT
+    )
     assert FLOW_SCHEMAS["FlowRun"]["properties"]["flows_here"] is FLOWS_HINT
     assert FLOWS_HINT["maxItems"] == 10
 

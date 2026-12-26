@@ -114,7 +114,9 @@ def test_an_unnamed_or_pinned_call_points_at_workspace(two):
         (pinned("tester"), None),
         (pinned("tester"), "tester"),
     ):
-        result = workspaces.act(caller, erring(capture), session=session, tool="interact")
+        result = workspaces.act(
+            caller, erring(capture), session=session, tool="interact"
+        )
         assert result["page"]["see"] == "workspace://console/error", (caller, session)
 
 
@@ -155,8 +157,15 @@ def test_a_pinned_calls_error_note_is_as_it_was(two):
 
 
 def body(sid):
-    return {"id": "1.1", "uri": "workspace://network/1.1", "mime": "text/plain",
-            "size": 2, "binary": False, "text": "ok", "truncated": False}
+    return {
+        "id": "1.1",
+        "uri": "workspace://network/1.1",
+        "mime": "text/plain",
+        "size": 2,
+        "binary": False,
+        "text": "ok",
+        "truncated": False,
+    }
 
 
 def test_a_bodys_uri_names_the_session_it_was_fetched_in(two):
@@ -184,7 +193,9 @@ def test_a_bound_writes_hint_points_at_the_session_it_typed_in(two):
 
     workspaces.actions.write = typed
     kwargs = {"secret": {"name": "demo", "key": "password"}, "selector": {"css": "#p"}}
-    shown = perform_write(Anywhere(), workspaces.actions, workspaces, SUB, dict(kwargs), own=OWN)
+    shown = perform_write(
+        Anywhere(), workspaces.actions, workspaces, SUB, dict(kwargs), own=OWN
+    )
     assert shown["page"]["see"] == "session://tester/console/error"
     shown = perform_write(Anywhere(), workspaces.actions, workspaces, SUB, dict(kwargs))
     assert shown["page"]["see"] == "workspace://console/error"
@@ -192,7 +203,9 @@ def test_a_bound_writes_hint_points_at_the_session_it_typed_in(two):
 
 def test_own_is_the_session_reading_would_reach(two):
     workspaces, _ = two
-    assert workspaces.own(unnamed(), None, SUB) == SUB, "an unnamed call acts in its own"
+    assert workspaces.own(unnamed(), None, SUB) == SUB, (
+        "an unnamed call acts in its own"
+    )
     assert workspaces.own(unnamed(), "tester", SUB) == OWN
     assert workspaces.own(pinned("tester"), "tester", SUB) == SUB
 
@@ -254,9 +267,18 @@ def flow(tmp_path):
         sid = record_of(workspaces.store, *sessions.split(key)).session_id
         capture.attached(key, sid, "chrome", "top-1", again=False)
     store = flow_store.LocalFlowStore(tmp_path)
-    store.save(WS, "trip", {"steps": [
-        {"tool": "interact", "args": {"action": "click", "selector": {"css": "button"}}}
-    ]})
+    store.save(
+        WS,
+        "trip",
+        {
+            "steps": [
+                {
+                    "tool": "interact",
+                    "args": {"action": "click", "selector": {"css": "button"}},
+                }
+            ]
+        },
+    )
 
     def run(**kw):
         return flowapi.run_for(store, actions, workspaces, WS, "trip", **kw)
@@ -276,9 +298,7 @@ def test_a_failed_steps_error_never_names_the_session(flow, caplog):
     with caplog.at_level("INFO"):
         report = flow(key=SUB, own=OWN)
     [step] = report["steps"]
-    assert step["error"].endswith(
-        f"read session://{{name}}/console/error, {NAMELESS}."
-    )
+    assert step["error"].endswith(f"read session://{{name}}/console/error, {NAMELESS}.")
     assert "tester" not in step["error"]
     assert not [r for r in caplog.records if "tester" in r.getMessage()]
 
@@ -314,7 +334,9 @@ def test_a_restore_names_the_session_it_restored(named_caller):
     assert told["site_data"]["uri"] == "workspace://site-data"
     # A silent reopen hands its report to the next call.
     m.actions.grid.alive.clear()
-    result = m.act(Caller(NAMED), lambda s: {"url": "https://a.test/"}, session="tester")
+    result = m.act(
+        Caller(NAMED), lambda s: {"url": "https://a.test/"}, session="tester"
+    )
     assert result["site_data"]["uri"] == "session://tester/site-data"
     result = m.act(Caller(NAMED), lambda s: {"url": "https://a.test/"})
     assert result["site_data"]["uri"] == "workspace://site-data"
@@ -329,7 +351,8 @@ def test_every_listed_session_carries_its_uri(named_caller):
     ]
     listed = m.describe(Caller(NAMED))["sessions"]
     assert [(s["name"], s["uri"]) for s in listed] == [
-        ("default", "session://default"), ("tester", "session://tester"),
+        ("default", "session://default"),
+        ("tester", "session://tester"),
     ]
 
 
@@ -358,9 +381,18 @@ def server(data_server, monkeypatch):
     capturing, `tester` with saved site data and a request of its own."""
     data_server.workspaces.actions.grid = AliveGrid()
     store = data_server.workspaces.store
-    seated(store, NAMED, session_id="g-default", settings={"capture": True},
+    seated(
+        store,
+        NAMED,
+        session_id="g-default",
+        settings={"capture": True},
     )
-    seated(store, NAMED, "tester", session_id="g-tester", settings={"capture": True},
+    seated(
+        store,
+        NAMED,
+        "tester",
+        session_id="g-tester",
+        settings={"capture": True},
     )
     store.update(TESTER, lambda r: r.with_site_data(JAR))
     capture = data_server.capture
@@ -388,7 +420,8 @@ async def test_a_named_sessions_context_points_at_its_site_data(server):
     tester = await read(server, "session://tester")
     assert tester["site_data"]["uri"] == "session://tester/site-data"
     assert [s["uri"] for s in tester["sessions"]] == [
-        "session://default", "session://tester",
+        "session://default",
+        "session://tester",
     ]
 
 
@@ -450,7 +483,9 @@ async def test_a_named_sessions_downloads_name_it(server):
     own = await drawn(server, "session://downloads")
     assert own["uri"] == "session://downloads"
     assert own["files"][0]["uri"] == "session://downloads/g-default.pdf"
-    assert own["files"][0]["keep_with"] == 'keep_file("session://downloads/g-default.pdf")'
+    assert (
+        own["files"][0]["keep_with"] == 'keep_file("session://downloads/g-default.pdf")'
+    )
 
 
 async def test_a_named_sessions_download_reads_from_its_browser(server):
@@ -488,7 +523,10 @@ def test_upload_file_reads_the_download_the_uri_names(server):
         with _acting_in(acting_in):
             assert read(uri) == ("report.pdf", b"PDF of g-tester"), acting_in
     with _acting_in(TESTER):
-        assert read("session://downloads/report.pdf") == ("report.pdf", b"PDF of g-tester")
+        assert read("session://downloads/report.pdf") == (
+            "report.pdf",
+            b"PDF of g-tester",
+        )
 
 
 async def test_an_address_naming_no_file_never_names_the_session(server):
@@ -502,8 +540,11 @@ async def test_an_address_naming_no_file_never_names_the_session(server):
 def test_a_rest_keep_says_whose_download_it_kept(server):
     # The token's unnamed keep acts in its own session, on the default's browser.
     seated(
-        server.workspaces.store, NAMED, TOKEN_SESSION,
-        session_id="g-default", settings={"capture": True},
+        server.workspaces.store,
+        NAMED,
+        TOKEN_SESSION,
+        session_id="g-default",
+        settings={"capture": True},
     )
     client = TestClient(server.mcp.server.http_app(), headers=AUTH)
     path = f"/files/downloads/report.pdf/kept?workspace={NAMED}"
@@ -518,15 +559,21 @@ def test_a_rest_keep_says_whose_download_it_kept(server):
 
 async def test_a_hand_back_names_the_session_it_restored(server, monkeypatch):
     report = {"restored": [], "skipped": [], "uri": "workspace://site-data"}
-    server.workspaces.store.update(TESTER, lambda r: replace(
-        r, reopened={"browser": "g-tester", "cause": "reaped", "report": report}
-    ))
+    server.workspaces.store.update(
+        TESTER,
+        lambda r: replace(
+            r, reopened={"browser": "g-tester", "cause": "reaped", "report": report}
+        ),
+    )
     monkeypatch.setattr(
-        server.actions, "outline",
+        server.actions,
+        "outline",
         lambda sid, **kw: {"url": "https://b.example.test/", "title": "B"},
         raising=False,
     )
-    tunnel = await asyncio.to_thread(held, server.tunnels, TESTER, "alex", "control", "g-tester")
+    tunnel = await asyncio.to_thread(
+        held, server.tunnels, TESTER, "alex", "control", "g-tester"
+    )
     tunnel.mode = "watch"
     tunnel.on_mode()  # handed back: the next result naming `tester` says it
     server.workspaces.actions.grid.read_file = lambda sid, name: b"%PDF" + b"x" * 100
@@ -542,7 +589,9 @@ async def test_a_hand_back_names_the_session_it_restored(server, monkeypatch):
 
 async def test_mcp_tools_point_at_the_session_they_named(server, monkeypatch):
     actions = server.actions
-    monkeypatch.setattr(actions, "network_body", lambda sid, id: body(sid), raising=False)
+    monkeypatch.setattr(
+        actions, "network_body", lambda sid, id: body(sid), raising=False
+    )
     async with Client(server.mcp.server) as c:
         named = await c.call_tool("network_body", {"id": "1.1", "session": "tester"})
         assert named.structured_content["uri"] == "session://tester/network/1.1"
@@ -564,7 +613,6 @@ def test_the_admin_says_where_a_sub_sessions_request_is(server):
     assert one.json()["uri"] == f"session://tester/network/{rid}"
     own = client.get(f"/admin/workspaces/{NAMED}/network/{rid}?session=default").json()
     assert own["uri"] == f"workspace://network/{rid}"
-
 
 
 async def test_read_resource_says_where_a_named_sessions_download_is_linked(server):
@@ -619,7 +667,9 @@ def wired(tmp_path, monkeypatch):
     monkeypatch.delenv("SECRETS_DIRS", raising=False)
     monkeypatch.delenv("DATA_DIR", raising=False)
     make_secret(
-        tmp_path / "secrets", "demo", password="hunter2",
+        tmp_path / "secrets",
+        "demo",
+        password="hunter2",
         **{ALLOWED_URLS: "https://b.example.test"},
     )
     built = {}
@@ -639,31 +689,59 @@ def wired(tmp_path, monkeypatch):
         return landed
 
     def write(
-        self, session_id, text, selector=None, url=None, clear=True,
-        submit=False, wait_timeout=30, read_back=True,
+        self,
+        session_id,
+        text,
+        selector=None,
+        url=None,
+        clear=True,
+        submit=False,
+        wait_timeout=30,
+        read_back=True,
     ):
         return {**threw(session_id), "value": None}
 
     monkeypatch.setattr(Actions, "navigate", navigate)
     monkeypatch.setattr(Actions, "write", write)
-    monkeypatch.setattr(Actions, "page", lambda self, sid: {"url": B_SITE, "title": "B"})
-    server = built["server"] = untabbed(SeleniumMCP({
-        "grid": {"url": "http://grid.invalid:4444"},
-        "auth": {"token": TOKEN},
-        "data": {"dir": str(tmp_path / "data")},
-        "secrets": {"dirs": str(tmp_path / "secrets")},
-    }))
+    monkeypatch.setattr(
+        Actions, "page", lambda self, sid: {"url": B_SITE, "title": "B"}
+    )
+    server = built["server"] = untabbed(
+        SeleniumMCP(
+            {
+                "grid": {"url": "http://grid.invalid:4444"},
+                "auth": {"token": TOKEN},
+                "data": {"dir": str(tmp_path / "data")},
+                "secrets": {"dirs": str(tmp_path / "secrets")},
+            }
+        )
+    )
     server.workspaces.actions.grid = AliveGrid()
     store = server.workspaces.store
-    seated(store, NAMED, session_id="g-default", settings={"capture": True},
+    seated(
+        store,
+        NAMED,
+        session_id="g-default",
+        settings={"capture": True},
     )
-    seated(store, NAMED, "tester", session_id="g-tester", settings={"capture": True},
+    seated(
+        store,
+        NAMED,
+        "tester",
+        session_id="g-tester",
+        settings={"capture": True},
     )
     for sid, key in SIDS.items():
         server.capture.attached(key, sid, "chrome", "top-1", again=False)
-    server.flows.save(NAMED, "trip", {"steps": [
-        {"tool": "navigate", "args": {"url": B_SITE}},
-    ]})
+    server.flows.save(
+        NAMED,
+        "trip",
+        {
+            "steps": [
+                {"tool": "navigate", "args": {"url": B_SITE}},
+            ]
+        },
+    )
     calling_as(monkeypatch, NAMED)
     return server
 
@@ -680,20 +758,27 @@ async def test_mcp_run_flow_and_write_point_at_the_session_they_named(wired):
             assert own.structured_content["page"]["see"] == OWN_SEE, tool
 
 
-def test_rest_runs_writes_and_actions_point_at_the_session_they_named(wired, monkeypatch):
+def test_rest_runs_writes_and_actions_point_at_the_session_they_named(
+    wired, monkeypatch
+):
     # The token's unnamed calls act in its own session, which captures like the
     # default's: on the default's browser while that is the same session, on a
     # browser of its own once it is not.
     own_key = sessions.key_of(NAMED, TOKEN_SESSION)
     own_sid = "g-default" if own_key == NAMED_KEY else "g-token"
     seated(
-        wired.workspaces.store, NAMED, TOKEN_SESSION,
-        session_id=own_sid, settings={"capture": True},
+        wired.workspaces.store,
+        NAMED,
+        TOKEN_SESSION,
+        session_id=own_sid,
+        settings={"capture": True},
     )
     if own_key != NAMED_KEY:
         monkeypatch.setitem(SIDS, own_sid, own_key)
         wired.capture.attached(own_key, own_sid, "chrome", "top-1", again=False)
-    client = TestClient(wired.mcp.server.http_app(), headers={**AUTH, "Sf-Workspace": NAMED})
+    client = TestClient(
+        wired.mcp.server.http_app(), headers={**AUTH, "Sf-Workspace": NAMED}
+    )
     for path, body in (
         ("/flows/trip/runs", {}),
         ("/browser/write", TYPED),
@@ -797,7 +882,9 @@ def named_anywhere(caplog):
 
 async def test_no_log_line_names_a_sub_session(server, caplog, monkeypatch):
     store = server.workspaces.store
-    key = seated(store, NAMED, SUBJECT, session_id="g-subject", settings={"capture": True})
+    key = seated(
+        store, NAMED, SUBJECT, session_id="g-subject", settings={"capture": True}
+    )
     server.capture.attached(key, "g-subject", "chrome", "top-1", again=False)
     caplog.set_level(logging.DEBUG)
     async with Client(server.mcp.server) as c:
@@ -837,7 +924,9 @@ async def test_no_log_line_names_a_sub_session(server, caplog, monkeypatch):
     monkeypatch.setattr(clients_module, "request_values", lambda: calling_as_pinned)
     async with Client(server.mcp.server) as c:
         with pytest.raises(ToolError, match="pinned to a session"):
-            await c.call_tool("extract", {"session": "other", "selector": {"css": "h1"}})
+            await c.call_tool(
+                "extract", {"session": "other", "selector": {"css": "h1"}}
+            )
     assert named_anywhere(caplog) == []
     lines = [r.getMessage() for r in caplog.records if r.name.startswith("fastmcp")]
     assert any("session://…" in line for line in lines), lines
@@ -850,14 +939,24 @@ def test_the_mask_names_no_session_but_keeps_the_callers_own():
         "Error reading resource 'session://…/downloads/x?y=1'"
     )
     assert nameless("session://a-b and session://c") == "session://… and session://…"
-    for own in ("session://downloads", "session://downloads/x.pdf", "'session://downloads'"):
+    for own in (
+        "session://downloads",
+        "session://downloads/x.pdf",
+        "'session://downloads'",
+    ):
         assert nameless(own) == own
     # A session that is called "downloads-2" is a name.
     assert nameless("see session://{name}/network") == "see session://{name}/network"
-    assert nameless("SESSION://a-b/x and Session://c") == "session://…/x and session://…"
+    assert (
+        nameless("SESSION://a-b/x and Session://c") == "session://…/x and session://…"
+    )
     assert nameless("session://downloads-2/network") == "session://…/network"
     # The reserved word only: followed by `/`, `?`, `#` or the end.
-    for own in ("session://downloads?x=1", "session://downloads#a", "session://console"):
+    for own in (
+        "session://downloads?x=1",
+        "session://downloads#a",
+        "session://console",
+    ):
         assert nameless(own) == own
     for name in ("downloads-2", "downloads.bot", "downloadsX", "downloads_7f3a"):
         assert nameless(f"read session://{name}/console") == "read session://…/console"
@@ -924,9 +1023,15 @@ async def test_a_failed_runs_note_never_names_a_downloads_like_session(
     report, a REST refusal and every log line."""
     _with_session(wired, monkeypatch, DL, "g-dl")
     _with_session(wired, monkeypatch, "Downloads", "g-cap")
-    wired.flows.save(NAMED, "broken", {"steps": [
-        {"tool": "navigate", "args": {"url": FAIL}},
-    ]})
+    wired.flows.save(
+        NAMED,
+        "broken",
+        {
+            "steps": [
+                {"tool": "navigate", "args": {"url": FAIL}},
+            ]
+        },
+    )
     caplog.set_level(logging.DEBUG)
     note = f"read session://{{name}}/console/error, {NAMELESS}."
     async with Client(wired.mcp.server) as c:
@@ -935,7 +1040,9 @@ async def test_a_failed_runs_note_never_names_a_downloads_like_session(
             [step] = run.structured_content["steps"]
             assert step["error"].endswith(note), step["error"]
             assert name not in step["error"]
-    client = TestClient(wired.mcp.server.http_app(), headers={**AUTH, "Sf-Workspace": NAMED})
+    client = TestClient(
+        wired.mcp.server.http_app(), headers={**AUTH, "Sf-Workspace": NAMED}
+    )
     for name in (DL, "Downloads"):
         refused = client.post("/browser/navigate", json={"url": FAIL, "session": name})
         assert refused.status_code >= 400, refused.text
@@ -952,7 +1059,13 @@ async def test_a_refused_address_names_no_session_on_any_surface(
     REST, as a flow step and over MCP; and the log never names it."""
     _with_session(wired, monkeypatch, DL, "g-dl")
     # The REST calls below are the token's, unnamed: its own session answers.
-    seated(wired.workspaces.store, NAMED, TOKEN_SESSION, session_id="g-default", settings={"capture": True})
+    seated(
+        wired.workspaces.store,
+        NAMED,
+        TOKEN_SESSION,
+        session_id="g-default",
+        settings={"capture": True},
+    )
     caplog.set_level(logging.DEBUG)
     upload = {"selector": {"css": "input"}}
     addresses = [
@@ -960,15 +1073,23 @@ async def test_a_refused_address_names_no_session_on_any_surface(
         f"session://{DL}/console",
         "session://Downloads/downloads",
     ]
-    client = TestClient(wired.mcp.server.http_app(), headers={**AUTH, "Sf-Workspace": NAMED})
+    client = TestClient(
+        wired.mcp.server.http_app(), headers={**AUTH, "Sf-Workspace": NAMED}
+    )
     for uri in addresses:
         refused = client.post("/browser/upload", json={**upload, "file": uri})
         assert refused.status_code == 400, refused.text
         assert "session://…" in refused.json()["error"], refused.text
         assert DL not in refused.text and "Downloads/" not in refused.text
-    wired.flows.save(NAMED, "listing", {"steps": [
-        {"tool": "upload_file", "args": {**upload, "file": addresses[0]}},
-    ]})
+    wired.flows.save(
+        NAMED,
+        "listing",
+        {
+            "steps": [
+                {"tool": "upload_file", "args": {**upload, "file": addresses[0]}},
+            ]
+        },
+    )
     ran = client.post("/flows/listing/runs", json={})
     assert ran.json()["status"] == "failed", ran.text
     async with Client(wired.mcp.server) as c:
@@ -986,9 +1107,15 @@ async def test_an_error_texts_placeholders_reach_the_caller_as_written(server):
             await c.call_tool("keep_file", {"uri": "workspace://nowhere/x"})
         assert "session://<session>/downloads/<name>" in str(shapes.value)
         with pytest.raises(ToolError) as step:
-            await c.call_tool("save_flow", {"name": "n", "steps": [
-                {"tool": "network_body", "args": {"id": "1.1"}},
-            ]})
+            await c.call_tool(
+                "save_flow",
+                {
+                    "name": "n",
+                    "steps": [
+                        {"tool": "network_body", "args": {"id": "1.1"}},
+                    ],
+                },
+            )
         assert "session://<name>/network" in str(step.value)
 
 
@@ -997,10 +1124,17 @@ async def test_a_named_sessions_capture_off_says_how_for_that_session(server):
     store = server.workspaces.store
     store.update(TESTER, lambda r: replace(r, settings={"capture": False}))
     store.update(NAMED_KEY, lambda r: replace(r, settings={"capture": False}))
-    for uri in ("session://tester/console", "session://tester/network",
-                "session://tester/network/failed", "session://default/console"):
+    for uri in (
+        "session://tester/console",
+        "session://tester/network",
+        "session://tester/network/failed",
+        "session://default/console",
+    ):
         off = await read(server, uri)
-        assert off == {"capture": False, "how": "open_session(session=…, capture=true)"}, uri
+        assert off == {
+            "capture": False,
+            "how": "open_session(session=…, capture=true)",
+        }, uri
     own = await read(server, "workspace://console")
     assert own == {"capture": False, "how": "open_session(capture=true)"}
 
@@ -1038,12 +1172,16 @@ async def test_a_named_sessions_download_is_scrubbed_with_its_own_secrets(
         assert OLD not in listing.text, "the listing"
         shown = await c.call_tool("show", {"uri": "session://tester/downloads"})
         assert OLD not in json.dumps(shown.structured_content), "the listing shown"
-        kept = await c.call_tool("keep_file", {"uri": f"session://tester/downloads/{OLD}.txt"})
+        kept = await c.call_tool(
+            "keep_file", {"uri": f"session://tester/downloads/{OLD}.txt"}
+        )
         assert OLD not in json.dumps(kept.structured_content), "keep_file"
         # The default never typed it: its own reads are as they were.
         [mine] = await c.read_resource(f"session://downloads/{OLD}.txt")
         assert OLD in base64.b64decode(mine.blob).decode()
-    client = TestClient(wired.mcp.server.http_app(), headers={**AUTH, "Sf-Workspace": NAMED})
+    client = TestClient(
+        wired.mcp.server.http_app(), headers={**AUTH, "Sf-Workspace": NAMED}
+    )
     kept = client.put(f"/files/downloads/{OLD}.txt/kept", json={"session": "tester"})
     assert kept.status_code == 200, kept.text
     assert OLD not in kept.text, "REST keep"

@@ -917,9 +917,7 @@ class Monitor:
         try:
             sink.detached(w.workspace, w.session_id)
         except Exception as exc:  # noqa: BLE001 - a hold ends whatever the sink does
-            log.warning(
-                "monitor: the %s sink failed (%s)", reason, type(exc).__name__
-            )
+            log.warning("monitor: the %s sink failed (%s)", reason, type(exc).__name__)
 
     def _close_later(self, conn: Connection) -> asyncio.Task:
         """Close ``conn`` in a task `stop` waits for. On the loop, which is

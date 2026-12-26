@@ -467,8 +467,18 @@ def handed(episode: Episode) -> dict:
 # What a hand-back's notice carries of `Workspaces.handed_back`'s summary,
 # beside who, when and the sentence.
 SUMMARY_KEYS = (
-    "visited", "dropped", "page", "outline", "page_error", "tab", "opened",
-    "closed", "reopened", "site_data", "main", "main_moved",
+    "visited",
+    "dropped",
+    "page",
+    "outline",
+    "page_error",
+    "tab",
+    "opened",
+    "closed",
+    "reopened",
+    "site_data",
+    "main",
+    "main_moved",
 )
 
 

@@ -38,9 +38,13 @@ def test_move_in_takes_a_file_from_outside_and_never_overwrites(store, tmp_path)
     inbox = tmp_path / "recordings"
     inbox.mkdir()
     (inbox / f"bot_{GID}.mp4").write_bytes(b"one")
-    first = store.move_in("bot", inbox / f"bot_{GID}.mp4", "rec-20261008-1403.mp4", RECORDINGS_DIR)
+    first = store.move_in(
+        "bot", inbox / f"bot_{GID}.mp4", "rec-20261008-1403.mp4", RECORDINGS_DIR
+    )
     (inbox / "x.mp4").write_bytes(b"two")
-    second = store.move_in("bot", inbox / "x.mp4", "rec-20261008-1403.mp4", RECORDINGS_DIR)
+    second = store.move_in(
+        "bot", inbox / "x.mp4", "rec-20261008-1403.mp4", RECORDINGS_DIR
+    )
     assert first["name"] == "rec-20261008-1403.mp4"
     assert second["name"] == "rec-20261008-1403 (1).mp4"
     assert not (inbox / f"bot_{GID}.mp4").exists() and not (inbox / "x.mp4").exists()
@@ -50,7 +54,9 @@ def test_move_in_takes_a_file_from_outside_and_never_overwrites(store, tmp_path)
 def test_move_in_copies_when_a_link_is_impossible(store, tmp_path, monkeypatch):
     src = tmp_path / "v.mp4"
     src.write_bytes(b"data")
-    monkeypatch.setattr(os, "link", lambda *_a, **_k: (_ for _ in ()).throw(OSError(18, "EXDEV")))
+    monkeypatch.setattr(
+        os, "link", lambda *_a, **_k: (_ for _ in ()).throw(OSError(18, "EXDEV"))
+    )
     landed = store.move_in("bot", src, "rec.mp4", RECORDINGS_DIR)
     assert store.read_file("bot", landed["name"], RECORDINGS_DIR) == b"data"
     assert not src.exists()
@@ -65,7 +71,9 @@ def test_moving_a_recording_into_files_skips_the_reserved_names(store, tmp_path)
 
 def test_notes_are_written_listed_and_deleted_and_never_listed_as_files(store):
     store.write_note("bot", GID, {"opened": 1, "ended": None, "browser": "chrome"})
-    assert store.notes() == [("bot", GID, {"opened": 1, "ended": None, "browser": "chrome"})]
+    assert store.notes() == [
+        ("bot", GID, {"opened": 1, "ended": None, "browser": "chrome"})
+    ]
     assert store.files("bot", RECORDINGS_DIR) == []
     assert store.delete_note("bot", GID) is True
     assert store.notes() == []
@@ -98,8 +106,14 @@ def test_candidates_are_the_browser_naming_rule():
 def test_a_copy_that_fails_midway_leaves_no_partial_file(store, tmp_path, monkeypatch):
     src = tmp_path / "v.mp4"
     src.write_bytes(b"data")
-    monkeypatch.setattr(os, "link", lambda *_a, **_k: (_ for _ in ()).throw(OSError(18, "EXDEV")))
-    monkeypatch.setattr(shutil, "copyfileobj", lambda *_a, **_k: (_ for _ in ()).throw(OSError(28, "ENOSPC")))
+    monkeypatch.setattr(
+        os, "link", lambda *_a, **_k: (_ for _ in ()).throw(OSError(18, "EXDEV"))
+    )
+    monkeypatch.setattr(
+        shutil,
+        "copyfileobj",
+        lambda *_a, **_k: (_ for _ in ()).throw(OSError(28, "ENOSPC")),
+    )
     with pytest.raises(OSError):
         store.move_in("bot", src, "rec.mp4", RECORDINGS_DIR)
     folder = store.root / "bot" / RECORDINGS_DIR
@@ -110,7 +124,9 @@ def test_a_copy_that_fails_midway_leaves_no_partial_file(store, tmp_path, monkey
 def test_a_link_failure_that_is_not_about_links_raises(store, tmp_path, monkeypatch):
     src = tmp_path / "v.mp4"
     src.write_bytes(b"data")
-    monkeypatch.setattr(os, "link", lambda *_a, **_k: (_ for _ in ()).throw(OSError(errno.EIO, "EIO")))
+    monkeypatch.setattr(
+        os, "link", lambda *_a, **_k: (_ for _ in ()).throw(OSError(errno.EIO, "EIO"))
+    )
     with pytest.raises(OSError):
         store.move_in("bot", src, "rec.mp4", RECORDINGS_DIR)
     assert src.read_bytes() == b"data"
@@ -144,7 +160,9 @@ def test_the_copy_path_keeps_the_sources_mtime(store, tmp_path, monkeypatch):
     assert int(path.stat().st_mtime) == 1_000_000_000
 
 
-def test_a_racing_keep_that_loses_the_source_leaves_no_copy(store, tmp_path, monkeypatch):
+def test_a_racing_keep_that_loses_the_source_leaves_no_copy(
+    store, tmp_path, monkeypatch
+):
     inbox = tmp_path / "recordings"
     inbox.mkdir()
     src = inbox / "a.mp4"
@@ -192,7 +210,9 @@ def test_a_note_that_cannot_be_read_is_a_fault_not_a_broken_note(store, monkeypa
         store.notes()
 
 
-def test_a_workspace_that_cannot_be_read_is_reported_and_the_rest_are_listed(store, monkeypatch):
+def test_a_workspace_that_cannot_be_read_is_reported_and_the_rest_are_listed(
+    store, monkeypatch
+):
     """A stat that fails on one workspace folder is that workspace's fault, never
     an empty workspace (Python 3.14's `is_dir` reads any OSError as False)."""
     other = "0123456789abcdef0123456789abcdef"
@@ -205,6 +225,7 @@ def test_a_workspace_that_cannot_be_read_is_reported_and_the_rest_are_listed(sto
             if os.fspath(path) == bad:
                 raise OSError(errno.EIO, "Input/output error", bad)
             return real(path, *a, **kw)
+
         return stat
 
     # Both: Python 3.14's `Path.lstat` is `os.lstat`, 3.13's is `os.stat`.
@@ -219,28 +240,40 @@ def test_a_workspace_that_cannot_be_read_is_reported_and_the_rest_are_listed(sto
         store.notes()
 
 
-def test_a_tolerant_move_leaves_an_original_that_cannot_be_removed(store, tmp_path, monkeypatch):
+def test_a_tolerant_move_leaves_an_original_that_cannot_be_removed(
+    store, tmp_path, monkeypatch
+):
     """The collector's filing: the copy stands, the inbox original stays."""
     src = tmp_path / "inbox.mp4"
     src.write_bytes(b"v")
     real = Path.unlink
     monkeypatch.setattr(
-        Path, "unlink",
-        lambda self, *a, **k: (_ for _ in ()).throw(PermissionError(13, "denied"))
-        if self == src else real(self, *a, **k),
+        Path,
+        "unlink",
+        lambda self, *a, **k: (
+            (_ for _ in ()).throw(PermissionError(13, "denied"))
+            if self == src
+            else real(self, *a, **k)
+        ),
     )
     store.move_in("bot", src, "a.mp4", RECORDINGS_DIR)
     assert src.exists() and len(store.files("bot", RECORDINGS_DIR)) == 1
 
 
-def test_a_strict_move_unclaims_the_copy_when_the_original_cannot_be_removed(store, tmp_path, monkeypatch):
+def test_a_strict_move_unclaims_the_copy_when_the_original_cannot_be_removed(
+    store, tmp_path, monkeypatch
+):
     src = tmp_path / "inbox.mp4"
     src.write_bytes(b"v")
     real = Path.unlink
     monkeypatch.setattr(
-        Path, "unlink",
-        lambda self, *a, **k: (_ for _ in ()).throw(PermissionError(13, "denied"))
-        if self == src else real(self, *a, **k),
+        Path,
+        "unlink",
+        lambda self, *a, **k: (
+            (_ for _ in ()).throw(PermissionError(13, "denied"))
+            if self == src
+            else real(self, *a, **k)
+        ),
     )
     with pytest.raises(PermissionError):
         store.move_in("bot", src, "a.mp4", FILES_DIR, strict=True)
@@ -288,8 +321,10 @@ def test_move_in_files_the_inode_it_checked_not_a_link_swapped_in(
             store.move_in("bot", src, "rec.mp4", RECORDINGS_DIR)
         assert store.files("bot", RECORDINGS_DIR) == []
     assert outside.read_bytes() == b"AUTH_TOKEN"
-    assert all(b"AUTH_TOKEN" not in store.read_file("bot", f["name"], RECORDINGS_DIR)
-               for f in store.files("bot", RECORDINGS_DIR))
+    assert all(
+        b"AUTH_TOKEN" not in store.read_file("bot", f["name"], RECORDINGS_DIR)
+        for f in store.files("bot", RECORDINGS_DIR)
+    )
 
 
 @pytest.mark.parametrize("copy_path", [True, False])

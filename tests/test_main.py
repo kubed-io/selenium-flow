@@ -87,7 +87,14 @@ def test_a_boot_leaves_the_fastmcp_logger_as_it_found_it(request):
     order: a booting test, then the check."""
     done = subprocess.run(
         [
-            sys.executable, "-m", "pytest", "-p", "no:randomly", "-p", "no:cacheprovider", "-q",
+            sys.executable,
+            "-m",
+            "pytest",
+            "-p",
+            "no:randomly",
+            "-p",
+            "no:cacheprovider",
+            "-q",
             "tests/test_main.py::test_oidc_without_roles_warns",
             "tests/test_auth.py::test_our_refusals_are_logged_with_the_subject[not-yet-valid]",
         ],
@@ -99,7 +106,9 @@ def test_a_boot_leaves_the_fastmcp_logger_as_it_found_it(request):
     assert done.returncode == 0, (done.returncode, done.stdout[-2000:])
 
 
-def test_a_config_key_the_server_does_not_know_stops_the_boot(tmp_path, capsys, listened):
+def test_a_config_key_the_server_does_not_know_stops_the_boot(
+    tmp_path, capsys, listened
+):
     """Restarted until fixed beats started on something misread: the key is in
     the exit message, the exit is not a clean one, and nothing listened."""
     code = main_module.cli(config(tmp_path, "grid:\n  url: http://g:4444\nbanana: 1\n"))
@@ -110,23 +119,40 @@ def test_a_config_key_the_server_does_not_know_stops_the_boot(tmp_path, capsys, 
     assert listened == []
 
 
-def test_the_cli_sets_logging_up_before_the_build_holds_the_wire_loggers(tmp_path, listened, monkeypatch):
+def test_the_cli_sets_logging_up_before_the_build_holds_the_wire_loggers(
+    tmp_path, listened, monkeypatch
+):
     """By order: the `Cli`'s setup, then the server's holds, then the rest of the build."""
     seen = []
     setup = LOGS._setup  # cli_logs' wrapper
-    monkeypatch.setattr(LOGS, "_setup", lambda *a, **k: seen.append(("cli",)) or setup(*a, **k))
+    monkeypatch.setattr(
+        LOGS, "_setup", lambda *a, **k: seen.append(("cli",)) or setup(*a, **k)
+    )
     hold = LOGS.hold
-    monkeypatch.setattr(LOGS, "hold", lambda name, *a, **k: seen.append(("hold", name)) or hold(name, *a, **k))
+    monkeypatch.setattr(
+        LOGS,
+        "hold",
+        lambda name, *a, **k: seen.append(("hold", name)) or hold(name, *a, **k),
+    )
     real = server_module.secrets.from_settings
-    monkeypatch.setattr(server_module.secrets, "from_settings",
-                        lambda *a, **k: seen.append(("secrets",)) or real(*a, **k))
+    monkeypatch.setattr(
+        server_module.secrets,
+        "from_settings",
+        lambda *a, **k: seen.append(("secrets",)) or real(*a, **k),
+    )
     assert main_module.cli(config(tmp_path, "logging:\n  level: debug\n")) == 0
     mine = [e for e in seen if e[0] != "hold" or e[1] in WIRE_LOGGERS]
-    assert mine[:4] == [("cli",), *(("hold", name) for name in WIRE_LOGGERS), ("secrets",)]
+    assert mine[:4] == [
+        ("cli",),
+        *(("hold", name) for name in WIRE_LOGGERS),
+        ("secrets",),
+    ]
     assert not hasattr(main_module, "configure_logging")
 
 
-def test_log_level_warning_puts_the_wire_loggers_at_warning(tmp_path, listened, levels, monkeypatch):
+def test_log_level_warning_puts_the_wire_loggers_at_warning(
+    tmp_path, listened, levels, monkeypatch
+):
     """The hold is a floor, never a ceiling: a quiet root keeps them quiet."""
     for name in WIRE_LOGGERS:
         logging.getLogger(name).setLevel(logging.NOTSET)
@@ -139,11 +165,13 @@ def test_log_level_warning_puts_the_wire_loggers_at_warning(tmp_path, listened, 
 
 def test_a_server_built_in_code_holds_the_wire_loggers_when_it_runs(listened, levels):
     """No `Cli`: `run()` sets logging up, and the server's holds apply then."""
-    server = server_module.SeleniumMCP({
-        "transport": "http",
-        "grid": {"url": "http://grid.invalid:4444"},
-        "logging": {"level": "DEBUG"},
-    })
+    server = server_module.SeleniumMCP(
+        {
+            "transport": "http",
+            "grid": {"url": "http://grid.invalid:4444"},
+            "logging": {"level": "DEBUG"},
+        }
+    )
     logging.getLogger().setLevel(logging.DEBUG)
     for name in WIRE_LOGGERS:
         logging.getLogger(name).setLevel(logging.NOTSET)
@@ -159,17 +187,29 @@ def test_a_hold_from_an_earlier_test_does_not_reach_a_later_boot(request):
     function-scoped fixture."""
     done = subprocess.run(
         [
-            sys.executable, "-m", "pytest", "-p", "no:randomly", "-p", "no:cacheprovider", "-q",
+            sys.executable,
+            "-m",
+            "pytest",
+            "-p",
+            "no:randomly",
+            "-p",
+            "no:cacheprovider",
+            "-q",
             "tests/test_routes.py::test_every_endpoint_is_mounted",
             "tests/test_config_wiring.py::test_the_boot_line_filter_is_installed_once_and_touches_nothing_else",
             "tests/test_main.py::test_log_levels_sets_fastmcp_and_a_wire_logger_to_the_level_it_names",
         ],
-        cwd=request.config.rootpath, capture_output=True, text=True, timeout=120,
+        cwd=request.config.rootpath,
+        capture_output=True,
+        text=True,
+        timeout=120,
     )
     assert done.returncode == 0, (done.returncode, done.stdout[-2000:])
 
 
-def test_a_load_error_exits_naming_it_and_never_the_value(tmp_path, capsys, listened, monkeypatch):
+def test_a_load_error_exits_naming_it_and_never_the_value(
+    tmp_path, capsys, listened, monkeypatch
+):
     monkeypatch.setenv("PORT", "hunter2")
     monkeypatch.setenv("REDIS_PASSWORD", "hunter2")
     assert main_module.cli(config(tmp_path)) == 2
@@ -225,11 +265,20 @@ def test_the_transport_is_read_at_the_top_of_the_file(tmp_path, listened):
     assert listened == [("0.0.0.0", 8000)]
 
 
-@pytest.mark.parametrize("text, shown", [("grid:\n  url: http://g:4444\n", "path"), (None, "none")])
+@pytest.mark.parametrize(
+    "text, shown", [("grid:\n  url: http://g:4444\n", "path"), (None, "none")]
+)
 def test_the_boot_line_names_the_file_or_none(tmp_path, listened, caplog, text, shown):
     caplog.set_level(logging.INFO, logger="kubed.selenium_flow.main")
-    assert main_module.cli(config(tmp_path, text) if text is not None else ["--transport", "http"]) == 0
-    [line] = [r.getMessage() for r in caplog.records if r.getMessage().startswith("config=")]
+    assert (
+        main_module.cli(
+            config(tmp_path, text) if text is not None else ["--transport", "http"]
+        )
+        == 0
+    )
+    [line] = [
+        r.getMessage() for r in caplog.records if r.getMessage().startswith("config=")
+    ]
     expected = str(tmp_path / "config.yaml") if shown == "path" else "none"
     assert line.startswith(f"config={expected} ")
 
@@ -252,11 +301,14 @@ def booted_on_a_bare_root(argv):
 
 def test_log_format_sets_the_root_handler_s_format(tmp_path, listened, levels):
     [handler] = booted_on_a_bare_root(
-        config(tmp_path, "logging:\n  format: '%(name)s|%(message)s'\n"))
+        config(tmp_path, "logging:\n  format: '%(name)s|%(message)s'\n")
+    )
     assert handler.formatter._fmt == "%(name)s|%(message)s"
 
 
-def test_log_format_from_the_environment_sets_it_too(tmp_path, listened, levels, monkeypatch):
+def test_log_format_from_the_environment_sets_it_too(
+    tmp_path, listened, levels, monkeypatch
+):
     monkeypatch.setenv("LOG_FORMAT", "%(levelname)s %(message)s")
     [handler] = booted_on_a_bare_root(config(tmp_path))
     assert handler.formatter._fmt == "%(levelname)s %(message)s"
@@ -264,7 +316,9 @@ def test_log_format_from_the_environment_sets_it_too(tmp_path, listened, levels,
 
 def test_the_default_log_line_is_level_logger_message(tmp_path, listened, levels):
     [handler] = booted_on_a_bare_root(config(tmp_path))
-    record = logging.LogRecord("kubed.example", logging.WARNING, __file__, 1, "hello", None, None)
+    record = logging.LogRecord(
+        "kubed.example", logging.WARNING, __file__, 1, "hello", None, None
+    )
     assert handler.format(record) == "WARNING:kubed.example:hello"
 
 
@@ -386,9 +440,7 @@ def test_a_long_tool_error_is_one_line_in_the_log(tmp_path, listened, fastmcp_lo
     assert message in lines[0]
 
 
-def test_a_server_booted_without_a_token_says_auth_is_off(
-    tmp_path, listened, caplog
-):
+def test_a_server_booted_without_a_token_says_auth_is_off(tmp_path, listened, caplog):
     with caplog.at_level(logging.INFO, logger="kubed.selenium_flow.main"):
         assert main_module.cli(config(tmp_path)) == 0
     assert "auth=off" in caplog.text
@@ -433,7 +485,10 @@ def test_oidc_without_roles_warns(tmp_path, listened, caplog):
 
 
 def test_the_server_listens_where_the_config_says(tmp_path, listened):
-    assert main_module.cli(config(tmp_path, "server:\n  host: 127.0.0.1\n  port: 8123\n")) == 0
+    assert (
+        main_module.cli(config(tmp_path, "server:\n  host: 127.0.0.1\n  port: 8123\n"))
+        == 0
+    )
     assert listened == [("127.0.0.1", 8123)]
 
 
@@ -441,7 +496,12 @@ def test_a_tokenless_server_on_a_reachable_address_warns_loudly(
     tmp_path, listened, caplog
 ):
     with caplog.at_level(logging.INFO, logger="kubed.selenium_flow.main"):
-        assert main_module.cli(config(tmp_path, "server:\n  host: 10.1.2.3\n  port: 8123\n")) == 0
+        assert (
+            main_module.cli(
+                config(tmp_path, "server:\n  host: 10.1.2.3\n  port: 8123\n")
+            )
+            == 0
+        )
     warned = [r for r in caplog.records if r.levelno == logging.WARNING]
     assert [r.getMessage() for r in warned] == [
         "AUTH_TOKEN is not set: anyone who can reach 10.1.2.3:8123 can drive every browser"
@@ -455,14 +515,19 @@ def test_an_open_server_is_warned_of_on_every_http_transport(
 ):
     """`sse` and `streamable-http` are HTTP too: only stdio has no address."""
     with caplog.at_level(logging.INFO, logger="kubed.selenium_flow.main"):
-        assert main_module.cli(
-            config(tmp_path, f"transport: {transport}\nserver:\n  host: 10.1.2.3\n")
-        ) == 0
+        assert (
+            main_module.cli(
+                config(tmp_path, f"transport: {transport}\nserver:\n  host: 10.1.2.3\n")
+            )
+            == 0
+        )
     assert "AUTH_TOKEN is not set" in caplog.text
 
 
 @pytest.mark.parametrize("host", ["127.example.com", "127.0.0.2.nip.io"])
-def test_a_host_that_only_starts_with_127_is_not_loopback(tmp_path, listened, caplog, host):
+def test_a_host_that_only_starts_with_127_is_not_loopback(
+    tmp_path, listened, caplog, host
+):
     with caplog.at_level(logging.INFO, logger="kubed.selenium_flow.main"):
         assert main_module.cli(config(tmp_path, f"server:\n  host: {host}\n")) == 0
     assert [r for r in caplog.records if r.levelno == logging.WARNING]
@@ -536,7 +601,9 @@ def test_uvicorn_s_websocket_line_names_the_route_not_the_link(
 
 def test_no_other_uvicorn_error_record_is_altered(tmp_path, listened):
     assert main_module.cli(config(tmp_path)) == 0
-    assert error_line("Started server process [%d]", (7,)) == "Started server process [7]"
+    assert (
+        error_line("Started server process [%d]", (7,)) == "Started server process [7]"
+    )
     assert error_line("a %s b %s c %s", ("x", "/y?z=1", "w")) == "a x b /y?z=1 c w"
 
 
@@ -544,7 +611,11 @@ def test_the_one_filter_serves_both_loggers_however_often_it_boots(tmp_path, lis
     assert main_module.cli(config(tmp_path)) == 0
     assert main_module.cli(config(tmp_path)) == 0
     mine = [
-        [f for f in logging.getLogger(name).filters if isinstance(f, access_log.RouteTemplates)]
+        [
+            f
+            for f in logging.getLogger(name).filters
+            if isinstance(f, access_log.RouteTemplates)
+        ]
         for name in ("uvicorn.access", "uvicorn.error")
     ]
     assert [len(m) for m in mine] == [1, 1] and mine[0][0] is mine[1][0]
@@ -560,17 +631,26 @@ def test_quiet_returns_the_filter_it_installs(tmp_path):
     assert access_log.quiet(app, LOGS) is first
 
 
-def test_the_filters_are_attached_through_kubed_mcp_s_logs(tmp_path, listened, monkeypatch):
+def test_the_filters_are_attached_through_kubed_mcp_s_logs(
+    tmp_path, listened, monkeypatch
+):
     attached = []
     real = LOGS.filter
-    monkeypatch.setattr(LOGS, "filter", lambda name, f: attached.append((name, f)) or real(name, f))
+    monkeypatch.setattr(
+        LOGS, "filter", lambda name, f: attached.append((name, f)) or real(name, f)
+    )
     assert main_module.cli(config(tmp_path)) == 0
     assert ("kubed.mcp.config", server_module.BOOT_LINE_FILTER) in attached
     found = [f for name, f in attached if isinstance(f, access_log.RouteTemplates)]
-    assert {name for name, f in attached if f in found} == {"uvicorn.access", "uvicorn.error"}
+    assert {name for name, f in attached if f in found} == {
+        "uvicorn.access",
+        "uvicorn.error",
+    }
 
 
-def test_the_boot_line_filter_is_on_its_logger_once_however_often_it_boots(tmp_path, listened):
+def test_the_boot_line_filter_is_on_its_logger_once_however_often_it_boots(
+    tmp_path, listened
+):
     assert main_module.cli(config(tmp_path)) == 0
     assert main_module.cli(config(tmp_path)) == 0
     logger = logging.getLogger("kubed.mcp.config")
@@ -592,7 +672,10 @@ def test_the_access_log_names_the_route_never_the_workspace(
 ):
     """Copilot, review 2: a workspace name is the address of a browser anyone
     with the token can drive, and dropping the query still left it in the path. The line names the route."""
-    assert main_module.cli(config(tmp_path, f"server:\n  route_prefix: {prefix or '/'}\n")) == 0
+    assert (
+        main_module.cli(config(tmp_path, f"server:\n  route_prefix: {prefix or '/'}\n"))
+        == 0
+    )
     line = access_line(f"{prefix}{path}")
     assert line == f'1.2.3.4:5 - "GET {prefix}{template} HTTP/1.1" 200'
     assert "s3cr3t" not in line
@@ -601,12 +684,22 @@ def test_the_access_log_names_the_route_never_the_workspace(
 @pytest.mark.parametrize("prefix", ["", "/flow"])
 def test_the_probes_are_left_out_of_the_access_log(tmp_path, listened, prefix):
     """kubed-mcp answers them at the root and drops their lines."""
-    assert main_module.cli(config(tmp_path, f"server:\n  route_prefix: {prefix or '/'}\n")) == 0
-    record = logging.LogRecord(
-        "uvicorn.access", logging.INFO, __file__, 1, '%s - "%s %s HTTP/%s" %d',
-        ("1.2.3.4:5", "GET", "/health", "1.1", 200), None,
+    assert (
+        main_module.cli(config(tmp_path, f"server:\n  route_prefix: {prefix or '/'}\n"))
+        == 0
     )
-    assert not all(f.filter(record) for f in logging.getLogger("uvicorn.access").filters)
+    record = logging.LogRecord(
+        "uvicorn.access",
+        logging.INFO,
+        __file__,
+        1,
+        '%s - "%s %s HTTP/%s" %d',
+        ("1.2.3.4:5", "GET", "/health", "1.1", 200),
+        None,
+    )
+    assert not all(
+        f.filter(record) for f in logging.getLogger("uvicorn.access").filters
+    )
 
 
 def test_a_path_no_route_serves_keeps_only_its_first_segment(tmp_path, listened):
@@ -616,7 +709,9 @@ def test_a_path_no_route_serves_keeps_only_its_first_segment(tmp_path, listened)
     assert access_line("/") == '1.2.3.4:5 - "GET / HTTP/1.1" 200'
 
 
-def test_a_config_error_while_building_the_server_stops_the_boot(tmp_path, capsys, listened):
+def test_a_config_error_while_building_the_server_stops_the_boot(
+    tmp_path, capsys, listened
+):
     (tmp_path / "old" / "flows").mkdir(parents=True)
     assert main_module.cli(["--data-dir", str(tmp_path)]) == 2
     err = capsys.readouterr().err
@@ -624,7 +719,9 @@ def test_a_config_error_while_building_the_server_stops_the_boot(tmp_path, capsy
     assert "move" in err and "workspaces/" in err
 
 
-def test_a_missing_plugin_folder_stops_the_boot_naming_it(tmp_path, capsys, listened, monkeypatch):
+def test_a_missing_plugin_folder_stops_the_boot_naming_it(
+    tmp_path, capsys, listened, monkeypatch
+):
     from kubed.selenium_flow.mcp import skill
 
     missing = tmp_path / "no-plugin"
@@ -637,7 +734,9 @@ def test_a_missing_plugin_folder_stops_the_boot_naming_it(tmp_path, capsys, list
     assert listened == []
 
 
-def test_an_unreadable_data_dir_exits_naming_it_not_a_traceback(tmp_path, capsys, listened, levels, monkeypatch):
+def test_an_unreadable_data_dir_exits_naming_it_not_a_traceback(
+    tmp_path, capsys, listened, levels, monkeypatch
+):
     import errno
     import os
 
@@ -660,7 +759,9 @@ def test_an_unreadable_data_dir_exits_naming_it_not_a_traceback(tmp_path, capsys
 
 
 @pytest.mark.parametrize("flag", ["--help", "-h"])
-def test_help_prints_every_setting_and_builds_nothing(flag, capsys, listened, monkeypatch):
+def test_help_prints_every_setting_and_builds_nothing(
+    flag, capsys, listened, monkeypatch
+):
     monkeypatch.setattr(main_module, "create_app", lambda **kw: pytest.fail("built"))
     assert main_module.cli(["--port", "1", flag]) == 0
     out = capsys.readouterr().out
@@ -670,8 +771,12 @@ def test_help_prints_every_setting_and_builds_nothing(flag, capsys, listened, mo
     assert listened == []
 
 
-@pytest.mark.parametrize(("environ", "expected"), [({}, 15), ({"GRACEFUL_TIMEOUT": "3"}, 3)])
-def test_the_stop_timeout_reaches_uvicorn(tmp_path, listened, monkeypatch, environ, expected):
+@pytest.mark.parametrize(
+    ("environ", "expected"), [({}, 15), ({"GRACEFUL_TIMEOUT": "3"}, 3)]
+)
+def test_the_stop_timeout_reaches_uvicorn(
+    tmp_path, listened, monkeypatch, environ, expected
+):
     seen = []
 
     async def serve(self, sockets=None):
@@ -696,10 +801,14 @@ def test_schema_prints_the_config_schema_and_takes_no_argument(capsys, listened)
     assert main_module.cli(["schema", "--port", "1"]) == 2
 
 
-def test_check_prints_the_boot_line_and_builds_nothing(tmp_path, capsys, listened, monkeypatch):
+def test_check_prints_the_boot_line_and_builds_nothing(
+    tmp_path, capsys, listened, monkeypatch
+):
     monkeypatch.setattr(main_module, "create_app", lambda **kw: pytest.fail("built"))
     assert main_module.cli(["check", *config(tmp_path)]) == 0
-    assert any(line.startswith("config: ") for line in capsys.readouterr().out.splitlines())
+    assert any(
+        line.startswith("config: ") for line in capsys.readouterr().out.splitlines()
+    )
     assert listened == []
 
 
@@ -714,11 +823,16 @@ def test_check_prints_no_credential_the_startup_log_scrubs(tmp_path, capsys, lis
         assert secret not in out, secret
 
 
-@pytest.mark.parametrize(("argv_text", "environ", "named"), [
-    ("oidc:\n  client_id: x\n", None, "oidc.client_id and oidc.admin_roles"),
-    ("", {"REDIS_URL": "redis://r.example.com"}, "(env REDIS_URL)"),
-])
-def test_check_refuses_what_the_build_refuses(tmp_path, capsys, listened, argv_text, environ, named):
+@pytest.mark.parametrize(
+    ("argv_text", "environ", "named"),
+    [
+        ("oidc:\n  client_id: x\n", None, "oidc.client_id and oidc.admin_roles"),
+        ("", {"REDIS_URL": "redis://r.example.com"}, "(env REDIS_URL)"),
+    ],
+)
+def test_check_refuses_what_the_build_refuses(
+    tmp_path, capsys, listened, argv_text, environ, named
+):
     assert main_module.cli(["check", *config(tmp_path, argv_text)], environ) == 2
     err = capsys.readouterr().err
     assert err.startswith("selenium-flow: ") and named in err
@@ -727,7 +841,9 @@ def test_check_refuses_what_the_build_refuses(tmp_path, capsys, listened, argv_t
 def test_check_moves_no_data_folder(tmp_path, listened):
     (tmp_path / "old" / "flows").mkdir(parents=True)
     assert main_module.cli(["check", "--data-dir", str(tmp_path)]) == 0
-    assert (tmp_path / "old" / "flows").is_dir() and not (tmp_path / "workspaces").exists()
+    assert (tmp_path / "old" / "flows").is_dir() and not (
+        tmp_path / "workspaces"
+    ).exists()
 
 
 def test_a_stray_word_is_an_unknown_command(capsys, listened):

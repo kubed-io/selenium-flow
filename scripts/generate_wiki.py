@@ -101,8 +101,11 @@ GROUPS = [
         "What a workspace's browsers have produced, and how to keep one past "
         "the browser that made it. See [Files](Files).",
         [
-            "list_files", "list_screenshots", "list_recordings",
-            "list_downloads", "keep_file",
+            "list_files",
+            "list_screenshots",
+            "list_recordings",
+            "list_downloads",
+            "keep_file",
         ],
     ),
     (
@@ -320,13 +323,10 @@ def example(
         # A read is a resource over MCP, or `read_resource` for a client that
         # cannot read resources.
         read = uri.replace("{name}", "my-flow")
-        mcp = f"read {read}\n\nread_resource(uri=\"{read}\")"
+        mcp = f'read {read}\n\nread_resource(uri="{read}")'
     else:
         mcp = f"{tool}({mcp_args})"
-    return (
-        f"**MCP**\n\n```\n{mcp}\n```\n\n"
-        f"**HTTP**\n\n```bash\n{body}\n```"
-    )
+    return f"**MCP**\n\n```\n{mcp}\n```\n\n**HTTP**\n\n```bash\n{body}\n```"
 
 
 def failures(op: dict) -> str:
@@ -462,10 +462,7 @@ def configuration() -> str:
         "the reason.\n\n"
     )
     return (
-        f"{CONFIG_BANNER}\n\n# Configuration\n\n"
-        + intro
-        + "\n\n".join(sections)
-        + tail
+        f"{CONFIG_BANNER}\n\n# Configuration\n\n" + intro + "\n\n".join(sections) + tail
     )
 
 

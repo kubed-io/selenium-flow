@@ -55,9 +55,7 @@ def flows(monkeypatch, tmp_path):
     double = Acting()
     for name in ("navigate", "extract"):
         monkeypatch.setattr(Actions, name, handed_to(double, name))
-    app = untabbed(
-        SeleniumMCP({**SETTINGS, "data": {"dir": str(tmp_path)}})
-    )
+    app = untabbed(SeleniumMCP({**SETTINGS, "data": {"dir": str(tmp_path)}}))
     app.actions.grid = double.grid
     calling_as(monkeypatch, NAMED)
     store = app.workspaces.store
@@ -139,7 +137,9 @@ async def test_the_run_is_scrubbed_and_checked_as_its_session(flows):
         await client.call_tool("run_flow", {"name": "trip", "session": "tester"})
     store = app.workspaces.store
     workspaces = app.workspaces
-    assert workspaces.context(f"{NAMED}/tester")["url"] == "https://example.test/extract"
+    assert (
+        workspaces.context(f"{NAMED}/tester")["url"] == "https://example.test/extract"
+    )
     assert workspaces.context(NAMED_KEY).get("url", "") == ""
     assert {v["session"] for v in shared_of(store, NAMED).history} == {"tester"}
 
@@ -216,7 +216,9 @@ def test_control_of_one_session_leaves_another_acting():
     assert tunnels.controls.controlling("shop/tester", "drk")
     assert not tunnels.controls.controlling("shop", "drk")
     with pytest.raises(faults.Controlled, match="has control of this browser"):
-        workspaces.act(as_(), lambda s: {"url": B_SITE}, session="tester", tool="navigate")
+        workspaces.act(
+            as_(), lambda s: {"url": B_SITE}, session="tester", tool="navigate"
+        )
     ran = []
     workspaces.act(as_(), lambda s: ran.append(s) or {"url": A_SITE}, tool="navigate")
     assert ran == [default]
@@ -252,7 +254,12 @@ def live_build():
     from .test_admin_live import build
 
     app = build()
-    seated(app.workspaces.store, "w1", "tester", session_id="g-tester", ran={"live_view": True},
+    seated(
+        app.workspaces.store,
+        "w1",
+        "tester",
+        session_id="g-tester",
+        ran={"live_view": True},
     )
     return app
 
@@ -328,17 +335,37 @@ def test_a_flow_types_and_scrubs_with_its_own_sessions_origin(tmp_path):
         workspaces.open_browser(as_(), url=A_SITE)
         workspaces.open_browser(as_(), url=B_SITE, session="tester")
         flows = flow_store.LocalFlowStore(tmp_path)
-        flows.save("shop", "login", {"steps": [
-            {"tool": "write", "args": {
-                "selector": {"css": "#p"}, "secret": {"name": "b", "key": "password"},
-            }},
-            {"tool": "extract", "args": {"selector": {"css": "h1"}}, "return": True},
-        ]})
+        flows.save(
+            "shop",
+            "login",
+            {
+                "steps": [
+                    {
+                        "tool": "write",
+                        "args": {
+                            "selector": {"css": "#p"},
+                            "secret": {"name": "b", "key": "password"},
+                        },
+                    },
+                    {
+                        "tool": "extract",
+                        "args": {"selector": {"css": "h1"}},
+                        "return": True,
+                    },
+                ]
+            },
+        )
 
         def run(key):
             return flowapi.run_for(
-                flows, workspaces.actions, workspaces, "shop", "login",
-                verbose=True, secrets_catalogue=catalogue, key=key,
+                flows,
+                workspaces.actions,
+                workspaces,
+                "shop",
+                "login",
+                verbose=True,
+                secrets_catalogue=catalogue,
+                key=key,
             )
 
         # The secret is leashed to the sub's origin: typed there, never from

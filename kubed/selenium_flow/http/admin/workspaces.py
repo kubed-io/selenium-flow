@@ -79,9 +79,7 @@ def capture_facts(workspaces, key: str, record, live: bool) -> dict:
         "capture": on,
         # Never fails the list: a monitor that raises reads as not capturing.
         "capturing": bool(
-            on
-            and live
-            and told(monitor, "capturing", record.session_id)
+            on and live and told(monitor, "capturing", record.session_id)
         ),
         "captured": (capture.counts(key) or _NOTHING_YET) if on and capture else None,
         "capture_ttl": capture.ttl if capture is not None else None,
@@ -108,7 +106,8 @@ def migrated(workspaces, key: str):
     except Exception as exc:  # noqa: BLE001 - the route still answers
         log.warning(
             "the record of workspace %s could not be moved: %s",
-            sessions.logged(key), type(exc).__name__,
+            sessions.logged(key),
+            type(exc).__name__,
         )
         return None
 
@@ -234,12 +233,12 @@ def grid_running(actions) -> tuple[dict, bool]:
 def named(call, workspace: str) -> list[str]:
     """What a workspace has, by name, or nothing if the store cannot say."""
     try:
-        return [str(item.get("name", item)) if isinstance(item, dict) else str(item)
-                for item in call(workspace)]
+        return [
+            str(item.get("name", item)) if isinstance(item, dict) else str(item)
+            for item in call(workspace)
+        ]
     except Exception:  # noqa: BLE001 - a count is not worth failing a listing
-        log.info(
-            "could not list %s for %s", call.__name__, sessions.logged(workspace)
-        )
+        log.info("could not list %s for %s", call.__name__, sessions.logged(workspace))
         return []
 
 
@@ -256,9 +255,7 @@ def revision(flow_store, workspace: str) -> str:
         # A constant here would stop the page repainting at all.
         return str(len(named(flow_store.names, workspace)))
     except Exception:  # noqa: BLE001 - never worth failing a listing
-        log.info(
-            "could not read the flow revision for %s", sessions.logged(workspace)
-        )
+        log.info("could not read the flow revision for %s", sessions.logged(workspace))
         return ""
 
 
@@ -310,7 +307,8 @@ async def header(workspaces_payload, key: str, session_id: str) -> dict:
         # faults.message: a requests error quotes the Grid URL, userinfo and all.
         log.info(
             "workspace header for %s unavailable: %s",
-            sessions.logged(key), faults.message(exc),
+            sessions.logged(key),
+            faults.message(exc),
         )
         return detail
 
@@ -515,7 +513,14 @@ class _Stream(EventSourceResponse):
 
 
 def mount(
-    mcp, actions, workspaces, flow_store, token, prefix, guarded, door,
+    mcp,
+    actions,
+    workspaces,
+    flow_store,
+    token,
+    prefix,
+    guarded,
+    door,
     live_enabled: bool = False,
 ):
     """Mount the workspace list, its event stream and the end-a-session route.
@@ -742,14 +747,16 @@ def mount(
                 # The type only: a store's error text can carry its address.
                 log.warning(
                     "workspace %s: its folder was not deleted: %s",
-                    sessions.logged(name), type(exc).__name__,
+                    sessions.logged(name),
+                    type(exc).__name__,
                 )
         return buried
 
     broadcast = Broadcast(workspaces_payload, partial=lambda: last_partial[0])
 
     @mcp.custom_route(
-        f"{prefix}/admin/workspaces", methods=["GET"], name="admin_workspaces")
+        f"{prefix}/admin/workspaces", methods=["GET"], name="admin_workspaces"
+    )
     @guarded
     async def admin_workspaces(request: Request) -> JSONResponse:
         # A page load sweeps first (WS-57, WS-98). A buried name was never a
@@ -770,8 +777,7 @@ def mount(
             }
         )
 
-    @mcp.custom_route(
-        f"{prefix}/admin/events", methods=["GET"], name="admin_events")
+    @mcp.custom_route(f"{prefix}/admin/events", methods=["GET"], name="admin_events")
     async def admin_events(request: Request) -> Response:
         """The workspace list, pushed when it changes. There is nothing to
         subscribe to, so one loop polls for every connected page."""

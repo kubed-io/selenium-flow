@@ -298,7 +298,11 @@ def resolve_step(
     # keystroke.
     try:
         return binding.bind_into(
-            {**kwargs, SECRET_ARG: reference}, catalogue, page, tool, binding.AT_RUN,
+            {**kwargs, SECRET_ARG: reference},
+            catalogue,
+            page,
+            tool,
+            binding.AT_RUN,
             workspace=workspace,
         )
     except secrets.Refused as exc:
@@ -658,7 +662,10 @@ def _unchecked(run: Run, outcome: StepOutcome, exc: Exception) -> bool:
     """
     log.warning(
         "flow %s step %s (%s) could not be checked for secrets: %s",
-        run.name, outcome.n, outcome.label, type(exc).__name__,
+        run.name,
+        outcome.n,
+        outcome.label,
+        type(exc).__name__,
     )
     outcome.summary = None
     return run.stops(outcome, faults.SCRUB_FAILED)

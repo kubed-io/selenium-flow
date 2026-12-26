@@ -375,6 +375,7 @@ def patch_os(monkeypatch, name, replacement):
     and ``scandir`` from it.
     """
     import os
+
     monkeypatch.setattr(os, name, replacement)
 
 
@@ -529,7 +530,9 @@ class FakeRedis:
 SITE = "https://shop.example.com/cart"
 SUB_SITE = "https://a.example.com/"
 SITE_DATA = {
-    "cookies": [{"name": "sid", "value": "v", "domain": "shop.example.com", "path": "/"}],
+    "cookies": [
+        {"name": "sid", "value": "v", "domain": "shop.example.com", "path": "/"}
+    ],
     "origins": {},
     "saved_at": 1.0,
 }
@@ -555,8 +558,10 @@ def old(fake, workspace="shop", owner="sub-a"):
         "history": [
             {"origin": "https://shop.example.com", "url": SITE, "at": now},
             {
-                "origin": "https://a.example.com", "url": SUB_SITE,
-                "at": now - 1, "session": "tester",
+                "origin": "https://a.example.com",
+                "url": SUB_SITE,
+                "at": now - 1,
+                "session": "tester",
             },
         ],
         "subs": ["tester", "sub-b"],
@@ -681,7 +686,10 @@ class FakeChannel:
         self.refuse, self.down = set(refuse), set(down)
         self.refuse_cookie, self.drop, self.order = set(refuse_cookie), set(drop), order
         self.value, self.workers, self.stuck, self.fail = (
-            value, set(workers), stuck, fail,
+            value,
+            set(workers),
+            stuck,
+            fail,
         )
         self.navigated, self.at, self.tabs = [], {}, 0
         self.bodies = {}  # request id -> network.getData's answer
@@ -792,7 +800,9 @@ class FakeChannel:
         if self.fail:
             return {"type": "exception", "exceptionDetails": {"text": self.fail}}
         origin = (
-            "https://before.test" if self.stuck else self.at[params["target"]["context"]]
+            "https://before.test"
+            if self.stuck
+            else self.at[params["target"]["context"]]
         )
         page = {"spare": origin not in self.workers, "origin": origin}
         # No JS runs here (tests/test_js_behaviour.py runs the real script):
@@ -965,8 +975,13 @@ class ScriptedDriver:
     )
 
     def __init__(
-        self, url="https://example.test/", title="Example", scripts=None,
-        dialog=None, window=(1280, 800), session_id="abc",
+        self,
+        url="https://example.test/",
+        title="Example",
+        scripts=None,
+        dialog=None,
+        window=(1280, 800),
+        session_id="abc",
     ):
         d = self.__dict__
         d["log"] = []
@@ -1464,7 +1479,12 @@ class Vault:
         self.secret = value
 
     def entry(self, name):
-        return {"name": name, "keys": ["password"], "allowed_urls": [], "restricted": True}
+        return {
+            "name": name,
+            "keys": ["password"],
+            "allowed_urls": [],
+            "restricted": True,
+        }
 
     def allows(self, name, url):
         return True
@@ -1535,8 +1555,12 @@ class MappedSource:
                 {"source": "workspace", "location": f"{workspace}/workspace.yaml"}
             ],
             "key_sources": {
-                key: {"from": "file", "path": self.paths.get(
-                    (workspace, name, key), f"/mapped/{workspace}/{name}/{key}")}
+                key: {
+                    "from": "file",
+                    "path": self.paths.get(
+                        (workspace, name, key), f"/mapped/{workspace}/{name}/{key}"
+                    ),
+                }
                 for key in sorted(keys)
             },
         }

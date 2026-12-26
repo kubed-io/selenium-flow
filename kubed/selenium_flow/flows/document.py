@@ -49,7 +49,13 @@ TIMEOUT = "timeout"
 # What a caller may say in a flow document, beside its name. The HTTP save and
 # the published schema read these; a test holds the MCP save tool to them.
 DOCUMENT_KEYS = (
-    "description", flowtags.TAGS, "sites", "paths", "parameters", TIMEOUT, "steps",
+    "description",
+    flowtags.TAGS,
+    "sites",
+    "paths",
+    "parameters",
+    TIMEOUT,
+    "steps",
 )
 
 # Shown in save_flow's schema and description, flow://schema and the HTTP
@@ -82,6 +88,7 @@ def declared_timeout(document: dict) -> int | None:
             f"timeout must be a whole number of seconds, at least 1; got {value!r}"
         )
     return value
+
 
 # The one step `onError: continue` may never be paired with, read by saving and
 # running.
@@ -125,8 +132,14 @@ NEEDED_SOMEHOW = {"write": ("text",)}
 # wherever focus is and screenshot takes the viewport. frame is decided per call
 # (`_needs_an_element`).
 ADDRESSES_AN_ELEMENT = {
-    "interact", "write", "extract", "upload_file", "press_key", "screenshot",
-    "frame", "drag",
+    "interact",
+    "write",
+    "extract",
+    "upload_file",
+    "press_key",
+    "screenshot",
+    "frame",
+    "drag",
 }
 OPTIONAL_ELEMENT = {"press_key", "screenshot"}
 
@@ -179,9 +192,7 @@ class InvalidFlow(ValueError):
 
     def __init__(self, problems: list[str]):
         self.problems = problems
-        super().__init__(
-            "this flow cannot be saved:\n- " + "\n- ".join(problems)
-        )
+        super().__init__("this flow cannot be saved:\n- " + "\n- ".join(problems))
 
 
 def _types(schema: dict) -> set[str]:
@@ -278,18 +289,58 @@ def _check_references(
 # meta-data, format and content. Any `$` or `x-` key counts as one too. Only a
 # key outside these, holding a bare type name, is taken for a misplaced
 # parameter: `"title": "string"` is a valid schema.
-SCHEMA_KEYWORDS = frozenset({
-    "prefixItems", "items", "contains", "additionalProperties", "properties",
-    "patternProperties", "dependentSchemas", "propertyNames", "if", "then",
-    "else", "allOf", "anyOf", "oneOf", "not",
-    "unevaluatedItems", "unevaluatedProperties",
-    "type", "const", "enum", "multipleOf", "maximum", "exclusiveMaximum",
-    "minimum", "exclusiveMinimum", "maxLength", "minLength", "pattern",
-    "maxItems", "minItems", "uniqueItems", "maxContains", "minContains",
-    "maxProperties", "minProperties", "required", "dependentRequired",
-    "title", "description", "default", "deprecated", "readOnly", "writeOnly",
-    "examples", "format", "contentEncoding", "contentMediaType", "contentSchema",
-})
+SCHEMA_KEYWORDS = frozenset(
+    {
+        "prefixItems",
+        "items",
+        "contains",
+        "additionalProperties",
+        "properties",
+        "patternProperties",
+        "dependentSchemas",
+        "propertyNames",
+        "if",
+        "then",
+        "else",
+        "allOf",
+        "anyOf",
+        "oneOf",
+        "not",
+        "unevaluatedItems",
+        "unevaluatedProperties",
+        "type",
+        "const",
+        "enum",
+        "multipleOf",
+        "maximum",
+        "exclusiveMaximum",
+        "minimum",
+        "exclusiveMinimum",
+        "maxLength",
+        "minLength",
+        "pattern",
+        "maxItems",
+        "minItems",
+        "uniqueItems",
+        "maxContains",
+        "minContains",
+        "maxProperties",
+        "minProperties",
+        "required",
+        "dependentRequired",
+        "title",
+        "description",
+        "default",
+        "deprecated",
+        "readOnly",
+        "writeOnly",
+        "examples",
+        "format",
+        "contentEncoding",
+        "contentMediaType",
+        "contentSchema",
+    }
+)
 # The bare type names a misplaced parameter is written with. Not `"null"`: no
 # parameter is only ever null.
 TYPE_NAMES = frozenset({"string", "number", "integer", "boolean", "object", "array"})
@@ -586,9 +637,9 @@ def _check_step(
         return [*problems, f"{where}: {tool} is not a step. {NOT_STEPS[tool]}"]
     if tool not in schemas:
         return [
-        *problems,
+            *problems,
             f"{where}: there is no tool called {tool!r}. "
-            f"Available: {', '.join(sorted(schemas))}"
+            f"Available: {', '.join(sorted(schemas))}",
         ]
 
     on_error = step.get("onError", "abort")

@@ -111,6 +111,7 @@ def network_request_at(id: str) -> str:
         f"session://{{name}}/network/{id} for a named one"
     )
 
+
 # What every capture resource of a workspace that does not capture answers.
 OFF = {"capture": False, "how": "open_session(capture=true)"}
 # The same, read by a session's name: the name is left out, since a resource's

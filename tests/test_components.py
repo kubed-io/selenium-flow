@@ -92,7 +92,9 @@ def test_the_store_prefix_is_kubed_mcps_with_the_workspace_namespace():
 
 
 def loaded_with(components, argv=("--grid-url", "http://grid.invalid:4444")):
-    return load_config(sections=SECTIONS, components=components, argv=list(argv), environ={})
+    return load_config(
+        sections=SECTIONS, components=components, argv=list(argv), environ={}
+    )
 
 
 def test_a_server_built_from_loaded_takes_its_config_and_binds_its_components():
@@ -106,8 +108,11 @@ def test_a_server_built_from_loaded_takes_its_config_and_binds_its_components():
 
 @pytest.mark.parametrize("how", ["loaded", "config"])
 def test_the_quickmcp_carries_the_server_it_serves(how):
-    server = (SeleniumMCP(loaded=loaded_with(()), components=()) if how == "loaded"
-              else SeleniumMCP({"grid": {"url": "http://grid.invalid:4444"}}))
+    server = (
+        SeleniumMCP(loaded=loaded_with(()), components=())
+        if how == "loaded"
+        else SeleniumMCP({"grid": {"url": "http://grid.invalid:4444"}})
+    )
     assert isinstance(server.mcp, SeleniumQuickMCP) and server.mcp.selenium is server
 
 
@@ -118,15 +123,23 @@ def test_loaded_beside_config_argv_or_environ_is_a_type_error(other):
 
 
 async def test_an_unbound_component_says_so():
-    with pytest.raises(RuntimeError, match=r"^grid is bound to its server before serving$"):
+    with pytest.raises(
+        RuntimeError, match=r"^grid is bound to its server before serving$"
+    ):
         GridComponent().health(None)
-    with pytest.raises(RuntimeError, match=r"^grid is bound to its server before serving$"):
+    with pytest.raises(
+        RuntimeError, match=r"^grid is bound to its server before serving$"
+    ):
         await GridComponent().ready(None)
-    with pytest.raises(RuntimeError, match=r"^workspaces is bound to its server before serving$"):
+    with pytest.raises(
+        RuntimeError, match=r"^workspaces is bound to its server before serving$"
+    ):
         await WorkspaceStoreComponent().start(None)
 
 
-def test_a_server_built_from_loaded_refuses_a_retired_variable_in_the_process(monkeypatch):
+def test_a_server_built_from_loaded_refuses_a_retired_variable_in_the_process(
+    monkeypatch,
+):
     monkeypatch.setenv("REDIS_URL", "redis://r.example.com")
     with pytest.raises(ConfigError, match=r"\(env REDIS_URL\)"):
         SeleniumMCP(loaded=loaded_with(()), components=())

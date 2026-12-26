@@ -89,7 +89,9 @@ def test_a_name_in_the_query_string_is_the_workspace():
             id="the-gateways-name-beats-a-callers-x-workspace",
         ),
         pytest.param(
-            {"x-workspace": "desk"}, ("desk", "header"), id="x-workspace-alone-names-the-workspace"
+            {"x-workspace": "desk"},
+            ("desk", "header"),
+            id="x-workspace-alone-names-the-workspace",
         ),
     ],
 )
@@ -98,41 +100,67 @@ def test_a_header_names_the_workspace(headers, named):
     assert (caller.name, caller.named_by) == named
 
 
-NEW = {"sf-workspace": "desk", "sf-browser": "firefox", "sf-version": "130",
-       "sf-window-width": "1400", "sf-window-height": "900",
-       "sf-page-load-timeout": "40", "sf-script-timeout": "20"}
+NEW = {
+    "sf-workspace": "desk",
+    "sf-browser": "firefox",
+    "sf-version": "130",
+    "sf-window-width": "1400",
+    "sf-window-height": "900",
+    "sf-page-load-timeout": "40",
+    "sf-script-timeout": "20",
+}
 
 
 def test_each_new_header_is_read():
     caller = caller_of(headers=NEW)
     assert (caller.name, caller.named_by) == ("desk", "header")
-    assert caller.defaults == {"browser": "firefox", "version": "130", "width": 1400,
-                               "height": 900, "page_load_timeout": 40, "script_timeout": 20}
+    assert caller.defaults == {
+        "browser": "firefox",
+        "version": "130",
+        "width": 1400,
+        "height": 900,
+        "page_load_timeout": 40,
+        "script_timeout": 20,
+    }
 
 
 def test_x_workspace_is_not_an_old_header():  # ruling 1
     assert WORKSPACE_ALIAS == "x-workspace"
     assert "X-Workspace" not in OLD_HEADERS
-    assert list(OLD_HEADERS) == ["X-Browser", "X-Version", "X-Window-Width", "X-Window-Height",
-                                 "X-Page-Load-Timeout", "X-Script-Timeout"]
+    assert list(OLD_HEADERS) == [
+        "X-Browser",
+        "X-Version",
+        "X-Window-Width",
+        "X-Window-Height",
+        "X-Page-Load-Timeout",
+        "X-Script-Timeout",
+    ]
 
 
 @pytest.mark.parametrize("old, new", list(OLD_HEADERS.items()))
-def test_each_old_header_is_refused_naming_its_new_one_even_beside_it(old, new):  # rulings 2, 9
+def test_each_old_header_is_refused_naming_its_new_one_even_beside_it(
+    old, new
+):  # rulings 2, 9
     caller = caller_of(headers={"sf-workspace": "desk", old.lower(): "1"})
     with pytest.raises(ValueError) as exc:
         caller.name  # noqa: B018
-    assert str(exc.value) == RENAMED.format(old=old, new=new) == (
-        f"`{old}` is now `{new}`: rename the header")
+    assert (
+        str(exc.value)
+        == RENAMED.format(old=old, new=new)
+        == (f"`{old}` is now `{new}`: rename the header")
+    )
 
 
 def test_several_old_headers_are_one_refusal_in_the_tables_order():
-    caller = caller_of(headers={"x-script-timeout": "5", "x-workspace": "desk", "x-browser": "chrome"})
+    caller = caller_of(
+        headers={"x-script-timeout": "5", "x-workspace": "desk", "x-browser": "chrome"}
+    )
     with pytest.raises(ValueError) as exc:
         caller.library  # noqa: B018
     assert str(exc.value) == (
         "`X-Browser` is now `Sf-Browser`: rename the header; "
-        "`X-Script-Timeout` is now `Sf-Script-Timeout`: rename the header")
+        "`X-Script-Timeout` is now `Sf-Script-Timeout`: rename the header"
+    )
 
 
 def test_a_blank_old_header_is_no_header():
@@ -167,7 +195,9 @@ def test_a_header_given_twice_is_refused(headers, refusal):
 
 
 def test_sf_workspace_wins_over_an_x_workspace_given_twice():  # ruling 2
-    caller = Caller.from_request({}, {"sf-workspace": ["drk"], "x-workspace": ["desk", "other"]})
+    caller = Caller.from_request(
+        {}, {"sf-workspace": ["drk"], "x-workspace": ["desk", "other"]}
+    )
     assert caller.name == "drk"
 
 
@@ -190,7 +220,9 @@ def test_an_old_version_header_is_refused_and_never_read():  # Review Focus 2, r
     assert "version" not in caller.defaults
 
 
-@pytest.mark.parametrize("params, headers", [({}, {"x-session-key": "desk"}), ({"session": "desk"}, {})])
+@pytest.mark.parametrize(
+    "params, headers", [({}, {"x-session-key": "desk"}), ({"session": "desk"}, {})]
+)
 def test_a_session_name_is_no_name(params, headers):  # ruling 10, revised
     caller = caller_of(params, headers)
     with pytest.raises(ValueError) as exc:
@@ -199,10 +231,17 @@ def test_a_session_name_is_no_name(params, headers):  # ruling 10, revised
     assert caller.library == GLOBAL_WORKSPACE
 
 
-@pytest.mark.parametrize("params, headers", [({"workspace": "desk"}, {"x-session-key": "other"}),
-                                             ({"workspace": "desk", "session": "other"}, {}),
-                                             ({"session": "other"}, {"sf-workspace": "desk"})])
-def test_a_session_name_beside_a_new_one_is_ignored(params, headers):  # ruling 10, revised
+@pytest.mark.parametrize(
+    "params, headers",
+    [
+        ({"workspace": "desk"}, {"x-session-key": "other"}),
+        ({"workspace": "desk", "session": "other"}, {}),
+        ({"session": "other"}, {"sf-workspace": "desk"}),
+    ],
+)
+def test_a_session_name_beside_a_new_one_is_ignored(
+    params, headers
+):  # ruling 10, revised
     assert caller_of(params, headers).name == "desk"
 
 
@@ -213,13 +252,21 @@ def test_a_session_name_beside_an_old_header_leaves_only_its_refusal():  # rulin
     assert str(exc.value) == "`X-Browser` is now `Sf-Browser`: rename the header"
 
 
-@pytest.mark.parametrize("path, headers", [("/browser?session=desk", {}), ("/browser", {"X-Session-Key": "desk"})])
-def test_a_session_name_is_unnamed_over_http(server, path, headers):  # ruling 10, revised
+@pytest.mark.parametrize(
+    "path, headers",
+    [("/browser?session=desk", {}), ("/browser", {"X-Session-Key": "desk"})],
+)
+def test_a_session_name_is_unnamed_over_http(
+    server, path, headers
+):  # ruling 10, revised
     from starlette.testclient import TestClient
 
     from .conftest import TOKEN
 
-    client = TestClient(server.mcp.server.http_app(), headers={"Authorization": f"Bearer {TOKEN}", **headers})
+    client = TestClient(
+        server.mcp.server.http_app(),
+        headers={"Authorization": f"Bearer {TOKEN}", **headers},
+    )
     response = client.get(path)
     assert response.status_code == 400
     assert response.json() == {"error": UNNAMED}
@@ -261,7 +308,9 @@ def test_stdio_is_one_client_so_a_constant_is_correct(monkeypatch):
         # `global` is read-only to everyone, so a caller that could name itself that
         # would own every workspace's shared flows.
         pytest.param(
-            "reserved", {"workspace": "global"}, id="the-shared-library-cannot-be-claimed-as-a-name"
+            "reserved",
+            {"workspace": "global"},
+            id="the-shared-library-cannot-be-claimed-as-a-name",
         ),
     ],
 )
@@ -346,7 +395,10 @@ def test_a_reaped_workspace_is_reopened_where_it_left_off():
     actions = RecordingActions()
     workspaces = manager(actions)
     seated(
-        workspaces.store, NAMED, record=Session(session_id="dead"), history=visits("https://example.com/page")
+        workspaces.store,
+        NAMED,
+        record=Session(session_id="dead"),
+        history=visits("https://example.com/page"),
     )
     assert workspaces.resolve(NAMED_KEY) == "generated-1"
     assert actions.opened_urls == ["https://example.com/page"]
@@ -356,7 +408,11 @@ def test_a_refresh_reopens_with_the_same_settings():
     """Otherwise a refresh silently swaps the browser's shape mid-task."""
     actions = RecordingActions()
     workspaces = manager(actions)
-    seated(workspaces.store, NAMED, session_id="dead", settings={"width": 1400, "height": 900},
+    seated(
+        workspaces.store,
+        NAMED,
+        session_id="dead",
+        settings={"width": 1400, "height": 900},
     )
     workspaces.resolve(NAMED_KEY)
     assert actions.opened_settings == [{"width": 1400, "height": 900}]
@@ -372,7 +428,11 @@ def test_a_refresh_reopens_on_the_same_browser():
     """
     actions = RecordingActions()
     workspaces = manager(actions)
-    seated(workspaces.store, NAMED, session_id="dead", settings={"browser": "firefox"},
+    seated(
+        workspaces.store,
+        NAMED,
+        session_id="dead",
+        settings={"browser": "firefox"},
     )
     workspaces.resolve(NAMED_KEY)
     assert actions.opened_settings == [{"browser": "firefox"}]
@@ -416,7 +476,9 @@ def test_touch_records_the_page_for_a_later_refresh(workspaces):
     seated(workspaces.store, NAMED)
     workspaces.remember(NAMED_KEY, "abc")
     workspaces.touch(NAMED_KEY, "https://example.com/deep")
-    assert shared_of(workspaces.store, NAMED).page("default") == "https://example.com/deep"
+    assert (
+        shared_of(workspaces.store, NAMED).page("default") == "https://example.com/deep"
+    )
 
 
 def test_touch_on_an_unknown_key_is_harmless():
@@ -522,7 +584,10 @@ def test_describe_reports_a_held_workspace_and_whether_it_is_still_there(
 ):
     """Whether the browser is still there is the question this resource is for."""
     seated(
-        workspaces.store, NAMED, record=Session(session_id="abc"), history=visits("https://example.com")
+        workspaces.store,
+        NAMED,
+        record=Session(session_id="abc"),
+        history=visits("https://example.com"),
     )
     status = workspaces.describe(clients_module.caller())
     assert status["url"] == "https://example.com"
@@ -598,7 +663,10 @@ def test_the_context_lists_the_tabs_while_the_browser_is_live(named_caller, work
     workspaces.actions.listing = TABS
     caller = clients_module.caller()
     assert workspaces.describe(caller)["tabs"] == TABS
-    assert workspaces.describe_part(caller, "tabs") == {"workspace": named_caller, "tabs": TABS}
+    assert workspaces.describe_part(caller, "tabs") == {
+        "workspace": named_caller,
+        "tabs": TABS,
+    }
 
 
 def test_with_no_live_browser_the_tabs_are_an_empty_list(named_caller, workspaces):
@@ -616,7 +684,9 @@ def test_a_failed_tabs_read_leaves_an_empty_list_and_never_fails_the_read(
     workspaces.remember(NAMED_KEY, "abc", "", {"width": 1024, "height": 768})
     workspaces.actions.listing = RuntimeError("grid down")
     workspaces.actions.grid.reconnect = lambda sid: type(
-        "D", (), {
+        "D",
+        (),
+        {
             "get_window_size": lambda self: {"width": 800, "height": 600},
             "execute_script": lambda self, *a: False,
         },
@@ -640,9 +710,12 @@ def test_redis_store_round_trips_a_record_and_expires_it():
     seated(store, "k", session_id="abc", history=visits("https://example.com"))
     record = record_of(store, "k")
     assert (record.session_id, shared_of(store, "k").page("default")) == (
-        "abc", "https://example.com",
+        "abc",
+        "https://example.com",
     )
-    assert "p:k" in fake.data and "p:k/default" in fake.data, "the prefix must be applied"
+    assert "p:k" in fake.data and "p:k/default" in fake.data, (
+        "the prefix must be applied"
+    )
     assert fake.expiries["p:k"] == 99, "entries must expire, not outlive the browser"
     assert fake.expiries["p:k/default"] == 99
     store.delete("k/default")
@@ -732,7 +805,11 @@ def test_update_applies_the_change_to_the_stored_record(store):
     store.set(K, Session(session_id="abc", called_at=3.0))
     got = store.update(K, lambda r: r.with_site_data({"cookies": []}))
     assert got == store.get(K)
-    assert (got.session_id, got.called_at, got.site_data) == ("abc", 3.0, {"cookies": []})
+    assert (got.session_id, got.called_at, got.site_data) == (
+        "abc",
+        3.0,
+        {"cookies": []},
+    )
     store.set("k", Workspace(sessions=["s"]).visited("https://a.test", session="s"))
     shared = store.update("k", lambda r: r.listing("t"))
     assert shared == store.get("k")
@@ -905,6 +982,7 @@ def _retried_once(store, stale, landed):
         store.set(K, landed) if landed else store.delete(K)
 
     if store.kind == "redis":
+
         def elsewhere():
             store.client.interfere = None
             land()
@@ -933,7 +1011,9 @@ def test_a_retried_change_answers_with_its_last_run_only(store):
 
     def fn(r):
         runs.append(r.session_id)
-        return r.with_site_data({"a": 1}), ("saw old" if r.session_id == "old" else None)
+        return r.with_site_data({"a": 1}), (
+            "saw old" if r.session_id == "old" else None
+        )
 
     got, note = store.change(K, fn)
     assert runs == ["old", "new"], "the change was retried"
@@ -965,7 +1045,9 @@ def test_two_first_opens_on_a_new_name_leave_exactly_one_browser():
     fake.interfere = first_open_lands
     actions.grid.alive.add("late-browser")
     kept = workspaces.remember(NAMED_KEY, "late-browser")
-    assert kept == record_of(store, NAMED).session_id == "generated-1", "the first bind wins"
+    assert kept == record_of(store, NAMED).session_id == "generated-1", (
+        "the first bind wins"
+    )
     assert actions.closed == ["late-browser"], "the late browser is the one quit"
 
 
@@ -992,7 +1074,9 @@ def test_a_losing_open_describes_the_browser_the_workspace_kept():
     actions.during_first = lambda: workspaces.open_browser(
         Caller(NAMED), url="https://won.test/", browser="firefox"
     )
-    told = workspaces.open_browser(Caller(NAMED), url="https://lost.test/", browser="chrome")
+    told = workspaces.open_browser(
+        Caller(NAMED), url="https://lost.test/", browser="chrome"
+    )
     kept = record_of(workspaces.store, NAMED)
     assert actions.grid.alive == {kept.session_id}
     assert told["browser"] == "firefox"
@@ -1007,9 +1091,16 @@ def test_a_losing_clean_open_erases_nothing_from_the_winner():
     workspaces = manager(actions)
     data = {
         "cookies": [{"name": "sid", "value": "1", "domain": "app.test"}],
-        "origins": {}, "session": {}, "saved_at": 1000.0,
+        "origins": {},
+        "session": {},
+        "saved_at": 1000.0,
     }
-    seated(workspaces.store, NAMED, record=Session(site_data=data), history=visits("https://app.test/"))
+    seated(
+        workspaces.store,
+        NAMED,
+        record=Session(site_data=data),
+        history=visits("https://app.test/"),
+    )
     actions.during_first = lambda: workspaces.open_browser(Caller(NAMED))
     told = workspaces.open_browser(Caller(NAMED), restore_site_data=False)
     assert "site_data" not in told, "the loser forgot nothing"
@@ -1042,7 +1133,9 @@ def test_touch_slides_the_expiry_of_a_workspace_in_use():
     now[0] += 50
     workspaces.touch(NAMED_KEY, "https://example.com")
     now[0] += 50
-    assert record_of(workspaces.store, NAMED) is not None, "an in-use workspace must not lapse"
+    assert record_of(workspaces.store, NAMED) is not None, (
+        "an in-use workspace must not lapse"
+    )
 
 
 # ---- configuration ---------------------------------------------------------
@@ -1103,7 +1196,9 @@ class FakeResponse:
     ],
 )
 @pytest.mark.parametrize("method", ["is_alive", "ping"])
-def test_only_an_invalid_session_id_counts_as_gone(monkeypatch, response, alive, why, method):
+def test_only_an_invalid_session_id_counts_as_gone(
+    monkeypatch, response, alive, why, method
+):
     """A wrong "dead" strands a browser; a wrong "alive" just errors next call.
 
     This shipped broken: an open dialog made the URL probe fail, resolve()
@@ -1121,11 +1216,19 @@ def test_only_an_invalid_session_id_counts_as_gone(monkeypatch, response, alive,
 
 def test_a_ping_is_sent_once_and_briefly(monkeypatch):  # ruling 21
     from kubed.selenium_flow.core import browser as browser_module
+
     sent = []
-    monkeypatch.setattr(browser_module.requests.Session, "get",
-                        lambda self, url, **kw: sent.append((url, kw.get("timeout"))) or FakeResponse(200))
+    monkeypatch.setattr(
+        browser_module.requests.Session,
+        "get",
+        lambda self, url, **kw: (
+            sent.append((url, kw.get("timeout"))) or FakeResponse(200)
+        ),
+    )
     assert browser_module.Grid("http://grid.invalid:4444").ping("abc") is True
-    assert sent == [("http://grid.invalid:4444/session/abc/url", browser_module.SHOWN_TIMEOUT)]
+    assert sent == [
+        ("http://grid.invalid:4444/session/abc/url", browser_module.SHOWN_TIMEOUT)
+    ]
 
 
 def test_a_ping_the_grid_never_answered_is_raised_not_read_as_alive(monkeypatch):
@@ -1195,10 +1298,13 @@ def test_an_unreachable_grid_does_not_strand_the_workspace(monkeypatch):
 
 def test_context_is_what_a_reopen_should_inherit(monkeypatch):
     workspaces = manager()
-    seated(workspaces.store, NAMED,
+    seated(
+        workspaces.store,
+        NAMED,
         record=Session(
             session_id="", settings={"browser": "firefox"}, set_by={"browser": "caller"}
-        ), history=visits("https://x/"),
+        ),
+        history=visits("https://x/"),
     )
     monkeypatch.setattr(
         clients_module, "request_values", lambda: http({"workspace": "desktop"})
@@ -1239,7 +1345,12 @@ def test_opening_a_replacement_ends_the_browser_it_replaces():
 def test_ending_a_workspace_with_no_browser_ends_nothing():
     actions = RecordingActions()
     workspaces = manager(actions)
-    seated(workspaces.store, NAMED, record=Session(session_id=""), history=visits("https://x/"))
+    seated(
+        workspaces.store,
+        NAMED,
+        record=Session(session_id=""),
+        history=visits("https://x/"),
+    )
     assert workspaces.end_browser(Caller(NAMED)) is None
     assert actions.closed == []
 
@@ -1276,7 +1387,10 @@ async def test_open_session_comes_back_to_the_page_it_was_on(server, monkeypatch
     calling_as(monkeypatch, NAMED)
     monkeypatch.setattr(server.actions, "open_session", fake_open)
     seated(
-        server.workspaces.store, NAMED, record=Session(session_id=""), history=visits("https://app.test/orders")
+        server.workspaces.store,
+        NAMED,
+        record=Session(session_id=""),
+        history=visits("https://app.test/orders"),
     )
     async with Client(server.mcp.server) as client:
         await client.call_tool("open_session", {})
@@ -1301,12 +1415,15 @@ async def test_fresh_drops_the_remembered_page_and_keeps_the_browser(
 
     calling_as(monkeypatch, NAMED)
     monkeypatch.setattr(server.actions, "open_session", fake_open)
-    seated(server.workspaces.store, NAMED,
+    seated(
+        server.workspaces.store,
+        NAMED,
         record=Session(
             session_id="",
             settings={"browser": "firefox", "width": 1400, "height": 900},
             set_by={"browser": "caller", "width": "caller", "height": "caller"},
-        ), history=visits("https://app.test/orders"),
+        ),
+        history=visits("https://app.test/orders"),
     )
     async with Client(server.mcp.server) as client:
         await client.call_tool("open_session", {"fresh": True})
@@ -1333,7 +1450,10 @@ async def test_a_url_given_alongside_fresh_still_wins(server, monkeypatch):
         ),
     )
     seated(
-        server.workspaces.store, NAMED, record=Session(session_id=""), history=visits("https://app.test/orders")
+        server.workspaces.store,
+        NAMED,
+        record=Session(session_id=""),
+        history=visits("https://app.test/orders"),
     )
     async with Client(server.mcp.server) as client:
         await client.call_tool(
@@ -1404,7 +1524,7 @@ def test_a_failed_quit_never_logs_the_grids_credentials(caplog):
     with caplog.at_level(logging.INFO):
         workspaces.end_browser(Caller(NAMED))
     assert "could not end the browser" in caplog.text
-    assert "hunter2" not in caplog.text and "abc" not in caplog.text   # nor its Grid id
+    assert "hunter2" not in caplog.text and "abc" not in caplog.text  # nor its Grid id
 
 
 # ---- how a request names itself, edge by edge (N8-N12) ----------------------
@@ -1533,8 +1653,16 @@ def test_a_repeated_name_is_a_400_over_http(server):
 @pytest.mark.parametrize(
     "path, headers, error",
     [
-        ("/browser", {"X-Workspace": "desk", "X-Browser": "chrome"}, "`X-Browser` is now `Sf-Browser`: rename the header"),
-        ("/browser", {"Sf-Workspace": "desk", "X-Browser": "chrome"}, "`X-Browser` is now `Sf-Browser`: rename the header"),
+        (
+            "/browser",
+            {"X-Workspace": "desk", "X-Browser": "chrome"},
+            "`X-Browser` is now `Sf-Browser`: rename the header",
+        ),
+        (
+            "/browser",
+            {"Sf-Workspace": "desk", "X-Browser": "chrome"},
+            "`X-Browser` is now `Sf-Browser`: rename the header",
+        ),
     ],
 )
 def test_an_old_name_is_a_400_over_http(server, path, headers, error):
@@ -1552,10 +1680,14 @@ def test_an_old_name_is_a_400_over_http(server, path, headers, error):
 
 
 @pytest.mark.parametrize("header", ["SF-WORKSPACE", "X-Workspace", "X-WORKSPACE"])
-def test_a_new_header_in_any_case_names_the_workspace_over_http(open_server, monkeypatch, header):
+def test_a_new_header_in_any_case_names_the_workspace_over_http(
+    open_server, monkeypatch, header
+):
     from starlette.testclient import TestClient
 
-    monkeypatch.setattr(open_server.workspaces, "resolved", lambda name: ("browser-1", "chrome"))
+    monkeypatch.setattr(
+        open_server.workspaces, "resolved", lambda name: ("browser-1", "chrome")
+    )
     response = TestClient(open_server.mcp.server.http_app()).get(
         "/browser", headers={header: "desk"}
     )
@@ -1715,7 +1847,8 @@ def test_two_concurrent_calls_on_one_workspace_run_one_after_the_other():
     record = record_of(workspaces.store, NAMED)
     assert record.session_id == "abc", "the browser the record holds is unchanged"
     assert shared_of(workspaces.store, NAMED).page("default") in {
-        "https://a.test/", "https://b.test/",
+        "https://a.test/",
+        "https://b.test/",
     }
 
 
@@ -1725,6 +1858,7 @@ def test_describe_has_no_principal_on_an_open_server():
 
 
 # ---- the new names name the workspace ---------------------------------------
+
 
 def test_the_new_names_name_the_workspace():
     assert caller_of({"workspace": "desk"}).name == "desk"
@@ -1787,9 +1921,9 @@ def test_opening_ending_and_reaping_log_no_grid_id(named_caller, caplog):
     workspaces = manager(actions)
     caller = Caller.from_request({"workspace": [NAMED]}, {})
     workspaces.open_browser(caller)
-    workspaces.resolve(NAMED_KEY)                                  # recalled
-    actions.grid.alive.clear()                                 # the Grid reaped it
-    workspaces.resolve(NAMED_KEY)                                  # reopened
+    workspaces.resolve(NAMED_KEY)  # recalled
+    actions.grid.alive.clear()  # the Grid reaped it
+    workspaces.resolve(NAMED_KEY)  # reopened
     workspaces.end_browser(caller)
     workspaces.open_browser(caller)
 
@@ -1797,12 +1931,18 @@ def test_opening_ending_and_reaping_log_no_grid_id(named_caller, caplog):
         raise ConnectionError(f"http://grid:4444/session/{session_id} is gone")
 
     actions.end_browser = refuses
-    workspaces.end_browser(caller)                             # could not end it
-    workspaces.remember(NAMED_KEY, "generated-9", "", {})          # another open binds first
-    workspaces.remember(NAMED_KEY, "generated-10", "", {}, replacing="")   # and loses
+    workspaces.end_browser(caller)  # could not end it
+    workspaces.remember(NAMED_KEY, "generated-9", "", {})  # another open binds first
+    workspaces.remember(NAMED_KEY, "generated-10", "", {}, replacing="")  # and loses
     said = [record.getMessage() for record in caplog.records]
-    for path in ("recalled", "gone from the grid", "ended the browser",
-                 "could not end the browser", "raced", "could not end the losing"):
+    for path in (
+        "recalled",
+        "gone from the grid",
+        "ended the browser",
+        "could not end the browser",
+        "raced",
+        "could not end the losing",
+    ):
         assert any(path in line and NAMED in line for line in said), (path, said)
     assert not [line for line in said if "generated-" in line], said
 
@@ -1837,7 +1977,9 @@ def test_a_refused_capability_costs_the_held_browser_nothing(capabilities, said)
 def test_version_and_capabilities_are_remembered_and_carried():
     actions = RecordingActions()
     workspaces = manager(actions)
-    workspaces.open_browser(Caller(NAMED), version="152", capabilities={"kubed:pool": "a"})
+    workspaces.open_browser(
+        Caller(NAMED), version="152", capabilities={"kubed:pool": "a"}
+    )
     workspaces.open_browser(Caller(NAMED), fresh=True)
     carried = actions.opened_settings[-1]
     assert carried["version"] == "152"
@@ -1865,7 +2007,10 @@ def test_an_explicit_false_beats_a_remembered_true_and_is_remembered():
 def test_a_reap_replays_headless():
     actions = RecordingActions()
     workspaces = manager(actions)
-    seated(workspaces.store, NAMED, session_id="dead",
+    seated(
+        workspaces.store,
+        NAMED,
+        session_id="dead",
         settings={"browser": "chrome", "headless": True},
         set_by={"browser": "caller", "headless": "caller"},
     )
@@ -1890,7 +2035,10 @@ def test_a_remembered_raw_headless_flag_is_refused_on_an_explicit_open():
     actions = RecordingActions()
     workspaces = manager(actions)
     actions.grid.alive.add("held")
-    seated(workspaces.store, NAMED, session_id="held",
+    seated(
+        workspaces.store,
+        NAMED,
+        session_id="held",
         settings={"browser": "chrome", "capabilities": RAW_HEADLESS},
         set_by={"browser": "caller", "capabilities": "caller"},
     )
@@ -1903,7 +2051,10 @@ def test_a_remembered_raw_headless_flag_is_refused_on_an_explicit_open():
 def test_a_reap_refuses_a_remembered_raw_headless_flag():
     actions = RecordingActions()
     workspaces = manager(actions)
-    seated(workspaces.store, NAMED, session_id="dead",
+    seated(
+        workspaces.store,
+        NAMED,
+        session_id="dead",
         settings={"browser": "firefox", "capabilities": RAW_HEADLESS},
         set_by={"browser": "caller", "capabilities": "caller"},
     )
@@ -1915,7 +2066,9 @@ def test_a_reap_refuses_a_remembered_raw_headless_flag():
 def test_an_empty_object_and_latest_clear_what_was_remembered():
     actions = RecordingActions()
     workspaces = manager(actions)
-    workspaces.open_browser(Caller(NAMED), version="152", capabilities={"kubed:pool": "a"})
+    workspaces.open_browser(
+        Caller(NAMED), version="152", capabilities={"kubed:pool": "a"}
+    )
     workspaces.open_browser(Caller(NAMED), version="latest", capabilities={})
     settings = record_of(workspaces.store, NAMED).settings
     assert settings["version"] == "latest" and settings["capabilities"] == {}
@@ -1946,12 +2099,20 @@ def test_a_switch_with_a_version_keeps_the_one_asked_for():
 def test_a_reap_replays_version_and_capabilities():
     actions = RecordingActions()
     workspaces = manager(actions)
-    settings = {"browser": "chrome", "version": "152", "capabilities": {"kubed:pool": "a"}}
+    settings = {
+        "browser": "chrome",
+        "version": "152",
+        "capabilities": {"kubed:pool": "a"},
+    }
     seated(workspaces.store, NAMED, session_id="dead", settings=settings)
     workspaces.resolve(NAMED_KEY)
     assert actions.opened_settings == [settings]
     record = record_of(workspaces.store, NAMED)
-    assert record.sent and record.ran == {"version": "100.0", "node": "node-1", "live_view": True}
+    assert record.sent and record.ran == {
+        "version": "100.0",
+        "node": "node-1",
+        "live_view": True,
+    }
 
 
 def test_a_reopen_refuses_a_remembered_key_that_became_owned():  # ruling 26
@@ -1959,7 +2120,11 @@ def test_a_reopen_refuses_a_remembered_key_that_became_owned():  # ruling 26
     say how to clear it, and no browser of another shape is opened."""
     actions = RecordingActions()
     workspaces = manager(actions)
-    seated(workspaces.store, NAMED, session_id="dead", settings={"capabilities": {"browserName": "x"}},
+    seated(
+        workspaces.store,
+        NAMED,
+        session_id="dead",
+        settings={"capabilities": {"browserName": "x"}},
     )
     with pytest.raises(ValueError, match=re.escape("open_session(capabilities={})")):
         workspaces.resolve(NAMED_KEY)
@@ -1969,7 +2134,9 @@ def test_a_reopen_refuses_a_remembered_key_that_became_owned():  # ruling 26
 def test_the_record_keeps_sent_and_ran_and_who_ended_it():
     workspaces, _actions = opened_workspace()
     record = record_of(workspaces.store, NAMED)
-    assert record.sent == [{"key": "browserName", "value": "chrome", "sources": ["option"]}]
+    assert record.sent == [
+        {"key": "browserName", "value": "chrome", "sources": ["option"]}
+    ]
     assert record.ran["node"] == "node-1" and record.ended is None
     workspaces.end_browser(Caller(NAMED, "admin"), admin=True)
     ended = record_of(workspaces.store, NAMED)
@@ -1997,8 +2164,15 @@ def test_describe_reports_the_version_that_ran(named_caller):
     [
         {},
         {"sent": "x", "ran": [], "ended": {"by": "nobody"}},
-        {"sent": [{"key": 1}], "ran": {"version": 5}, "ended": {"at": "x", "by": "admin"}},
-        {"sent": [{"key": "a", "sources": ["somewhere"]}], "ended": {"at": True, "by": "caller"}},
+        {
+            "sent": [{"key": 1}],
+            "ran": {"version": 5},
+            "ended": {"at": "x", "by": "admin"},
+        },
+        {
+            "sent": [{"key": "a", "sources": ["somewhere"]}],
+            "ended": {"at": True, "by": "caller"},
+        },
     ],
 )
 def test_old_and_malformed_records_read_as_none(raw):  # Review Focus 5
@@ -2020,7 +2194,9 @@ def test_a_good_record_reads_back_whole():
 OLD = {
     "session_id": "grid-a",
     "settings": {"browser": "firefox", "width": 1400},
-    "history": [{"origin": "https://a.test", "url": "https://a.test/x", "at": time.time()}],
+    "history": [
+        {"origin": "https://a.test", "url": "https://a.test/x", "at": time.time()}
+    ],
     "site_data": {"cookies": [], "origins": {}},
     "sent": [{"key": "browserName", "value": "firefox", "sources": ["option"]}],
     "ran": {"version": "142.0", "node": "n", "live_view": True},
@@ -2061,7 +2237,8 @@ def test_a_new_record_reads_back_whole():
 
 def test_a_resize_marks_the_window_as_the_callers():  # ruling 13
     record = Session(
-        settings={"width": 800, "height": 600}, set_by={"width": "config", "height": "config"}
+        settings={"width": 800, "height": 600},
+        set_by={"width": "config", "height": "config"},
     )
     assert record.reshaped({"width": 1024, "height": 768}).set_by == {
         "width": "caller",
@@ -2197,7 +2374,10 @@ def test_a_remembered_owned_key_on_an_explicit_open_says_how_to_clear_it():
     """Ruling 3: the remembered object is the caller's to clear, so the
     refusal says how, and the held browser is not ended for it."""
     ws = manager()
-    seated(ws.store, NAMED, session_id="held",
+    seated(
+        ws.store,
+        NAMED,
+        session_id="held",
         settings={"capabilities": {"browserName": "x"}},
         set_by={"capabilities": "caller"},
     )
@@ -2226,7 +2406,9 @@ def test_the_version_origin_reaches_the_open():
     assert ws.actions.opened_version_from[-1] == "remembered"
     assert "version_from" not in ws.actions.opened_settings[-1]
 
-    configured = Workspaces(RecordingActions(), MemoryStore(), defaults={"version": "150"})
+    configured = Workspaces(
+        RecordingActions(), MemoryStore(), defaults={"version": "150"}
+    )
     configured.open_browser(Caller(NAMED))
     assert configured.actions.opened_version_from[-1] == "config"
     configured.actions.grid.alive.discard("generated-1")
@@ -2244,7 +2426,10 @@ def test_an_upgraded_record_asks_for_open_session_and_keeps_its_site_data():
     """Review Focus 1: a record written before sources were kept lets go of
     its browser, which the Grid reaps, and keeps where it has been and what it
     saved, so the caller's next `open_session` signs back in."""
-    saved = {"cookies": [{"name": "sid", "value": "1", "domain": "a.test"}], "origins": {}}
+    saved = {
+        "cookies": [{"name": "sid", "value": "1", "domain": "a.test"}],
+        "origins": {},
+    }
     old = {**OLD, "site_data": saved}
     fake = FakeRedis()
     # The session's fields, from before sources were kept, in its own record;
@@ -2267,8 +2452,11 @@ def test_an_upgraded_record_asks_for_open_session_and_keeps_its_site_data():
 # ---- the flows for a page (spec 2026-11-12-flow-sites-paths) ----------------
 
 LOGIN_HINT = {
-    "name": "login", "uri": "flow://flows/login", "description": "d",
-    "parameters": ["email"], "required": ["email"],
+    "name": "login",
+    "uri": "flow://flows/login",
+    "description": "d",
+    "parameters": ["email"],
+    "required": ["email"],
 }
 
 
@@ -2301,12 +2489,21 @@ def test_a_route_change_is_a_new_page():  # ruling 2
     assert result["flows_here"] == [LOGIN_HINT]
 
 
-@pytest.mark.parametrize("first, then", [
-    ("http://localhost:8080/login?next=/admin", "http://localhost:8080/login?next=/billing#x"),
-    ("http://localhost:8080/login#a", "http://localhost:8080/login#b"),
-    ("http://localhost:8080/#/auth/login?x=1", "http://localhost:8080/#/auth/login?x=2"),
-    ("http://localhost:8080/login", "http://localhost:8080/login#access_token=T"),
-])
+@pytest.mark.parametrize(
+    "first, then",
+    [
+        (
+            "http://localhost:8080/login?next=/admin",
+            "http://localhost:8080/login?next=/billing#x",
+        ),
+        ("http://localhost:8080/login#a", "http://localhost:8080/login#b"),
+        (
+            "http://localhost:8080/#/auth/login?x=1",
+            "http://localhost:8080/#/auth/login?x=2",
+        ),
+        ("http://localhost:8080/login", "http://localhost:8080/login#access_token=T"),
+    ],
+)
 def test_a_query_an_anchor_or_a_route_query_is_not_a_new_page(first, then):
     asked = []
     m = hinting(asked)
@@ -2325,7 +2522,9 @@ def test_a_query_an_anchor_or_a_route_query_is_not_a_new_page(first, then):
             id="a-new-page-with-nothing-for-it-carries-no-field",
         ),
         pytest.param(
-            {"url": "http://localhost:8080/login"}, "old", id="another-browsers-page-never-hints"
+            {"url": "http://localhost:8080/login"},
+            "old",
+            id="another-browsers-page-never-hints",
         ),
     ],
 )

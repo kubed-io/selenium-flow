@@ -74,7 +74,9 @@ def test_true_passes_and_says_where_it_was_true(actions, driving):
 def test_false_fails_with_the_authors_message(actions, driving):
     driving(False)
     with pytest.raises(assertion.AssertionFailed) as failed:
-        actions.assert_("abc", "return false", message="Already signed in.", wait_timeout=0)
+        actions.assert_(
+            "abc", "return false", message="Already signed in.", wait_timeout=0
+        )
     assert "Already signed in." in str(failed.value)
 
 
@@ -109,9 +111,7 @@ def test_it_waits_for_the_page_to_catch_up(actions, driving):
     assert driver.calls == 3
 
 
-@pytest.mark.parametrize(
-    "answer", [None, 0, 1, "true", "", [], {}, ["x"]]
-)
+@pytest.mark.parametrize("answer", [None, 0, 1, "true", "", [], {}, ["x"]])
 def test_anything_but_a_boolean_is_refused(actions, driving, answer):
     """Truthiness is how an assertion passes by accident: an element, a string,
     an empty list. The expression has to answer the question it was asked."""
@@ -161,7 +161,10 @@ LOGIN_GUARD = {
                 "wait_timeout": 5,
             },
         },
-        {"tool": "write", "args": {"selector": {"css": "#login-username"}, "text": "someone"}},
+        {
+            "tool": "write",
+            "args": {"selector": {"css": "#login-username"}, "text": "someone"},
+        },
     ],
 }
 
@@ -293,7 +296,9 @@ def test_every_refusal_says_what_kind_of_answer_it_got(
     actions, driving, answer, described
 ):
     driving(answer)
-    with pytest.raises(ValueError, match=described.replace("(", r"\(").replace(")", r"\)")):
+    with pytest.raises(
+        ValueError, match=described.replace("(", r"\(").replace(")", r"\)")
+    ):
         actions.assert_("abc", "return whatever", wait_timeout=0)
 
 
@@ -413,7 +418,9 @@ def test_without_a_hold_nothing_about_the_old_behaviour_changes(actions, driving
     assert driver.calls == 1
 
 
-def test_an_impossible_hold_is_refused_before_the_browser_is_touched(actions, monkeypatch):
+def test_an_impossible_hold_is_refused_before_the_browser_is_touched(
+    actions, monkeypatch
+):
     """`_at` reconnects and may NAVIGATE, so validating after it means a request
     that can never succeed moves the caller's browser and then answers 400. A
     rejected argument must cost nothing (Copilot, #31)."""
@@ -422,8 +429,13 @@ def test_an_impossible_hold_is_refused_before_the_browser_is_touched(actions, mo
         actions, "_at", lambda *a, **k: touched.append(1) or _Driver(True)
     )
     with pytest.raises(ValueError, match="seconds"):
-        actions.assert_("abc", "return true", wait_timeout=5, stable_for=500,
-                        url="https://elsewhere.test/")
+        actions.assert_(
+            "abc",
+            "return true",
+            wait_timeout=5,
+            stable_for=500,
+            url="https://elsewhere.test/",
+        )
     assert touched == [], "the browser must not have been reconnected or moved"
 
 
@@ -434,7 +446,10 @@ def test_an_impossible_hold_is_refused_before_the_browser_is_touched(actions, mo
         # is 500 seconds, and an assertion that can never pass. Refused before the
         # page is asked, with the unit in the message.
         pytest.param(
-            "seconds", 30, 500, id="a-hold-longer-than-the-wait-is-refused-naming-the-unit"
+            "seconds",
+            30,
+            500,
+            id="a-hold-longer-than-the-wait-is-refused-naming-the-unit",
         ),
         # Verifying a hold needs a poll AFTER the answer first came back true, and
         # the deadline stops that poll at `wait_timeout` — so `stable_for` equal to
@@ -448,7 +463,9 @@ def test_a_hold_that_does_not_fit_in_the_wait_is_refused(
 ):
     driving(True)
     with pytest.raises(ValueError, match=refusal):
-        actions.assert_("abc", "return true", wait_timeout=wait_timeout, stable_for=stable_for)
+        actions.assert_(
+            "abc", "return true", wait_timeout=wait_timeout, stable_for=stable_for
+        )
 
 
 def test_a_failure_tells_never_true_apart_from_would_not_hold(actions, driving, clock):
@@ -461,7 +478,9 @@ def test_a_failure_tells_never_true_apart_from_would_not_hold(actions, driving, 
     assert "assertion failed after" in str(never.value)
 
 
-def test_an_answer_that_arrives_after_the_deadline_is_not_an_answer(actions, monkeypatch):
+def test_an_answer_that_arrives_after_the_deadline_is_not_an_answer(
+    actions, monkeypatch
+):
     """The script itself can run past `wait_timeout` — a blocking expression, a
     page that stops responding. The sleep-wake case was already guarded; this is
     the symmetric one, and without it a slow page passes an assertion it had
@@ -531,6 +550,9 @@ def test_a_stability_window_that_cannot_be_read_is_refused(actions, driving, bad
 
 def test_a_hold_with_room_left_still_passes(actions, driving, clock):
     driving(True)
-    assert actions.assert_(
-        "abc", "return true", wait_timeout=5, stable_for=4.9
-    )["asserted"] is True
+    assert (
+        actions.assert_("abc", "return true", wait_timeout=5, stable_for=4.9)[
+            "asserted"
+        ]
+        is True
+    )

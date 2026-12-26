@@ -68,7 +68,9 @@ class Keepers:
             except Exception as exc:  # noqa: BLE001 - any failure keeps
                 log.warning(
                     "workspace %s: its %s keeper failed: %s",
-                    name, keeper.kind, type(exc).__name__,
+                    name,
+                    keeper.kind,
+                    type(exc).__name__,
                 )
                 keep = Keep(keeper.kind, 0, None)
             if keep is not None:
@@ -107,7 +109,8 @@ def _listing(list_it: Callable[[], list]) -> list:
     except InvalidName as exc:
         cause = exc.__cause__
         if isinstance(cause, OSError) and cause.errno not in (
-            errno.ELOOP, errno.ENOTDIR,
+            errno.ELOOP,
+            errno.ENOTDIR,
         ):
             raise cause from None
         raise

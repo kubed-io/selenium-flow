@@ -82,6 +82,7 @@ def test_no_token_configured_means_the_server_is_open():
 
 # ---- the MCP door -------------------------------------------------------------
 
+
 async def test_the_server_token_verifier_accepts_only_the_exact_token():
     verifier = auth.ServerTokenVerifier(TOKEN)
     token = await verifier.verify_token(TOKEN)
@@ -156,8 +157,9 @@ async def test_our_refusals_are_logged_with_the_subject(issuer, caplog, claims, 
     fastmcp_log = logging.getLogger("fastmcp")
     fastmcp_log.addHandler(caplog.handler)
     try:
-        with caplog.at_level(logging.INFO, logger=auth.__name__), caplog.at_level(
-            logging.INFO, logger="fastmcp"
+        with (
+            caplog.at_level(logging.INFO, logger=auth.__name__),
+            caplog.at_level(logging.INFO, logger="fastmcp"),
         ):
             assert await verifier.verify_token(token) is None
     finally:
@@ -228,7 +230,10 @@ async def test_a_cancelled_first_caller_does_not_cost_the_rest_the_fetch(issuer)
         first = asyncio.ensure_future(verifier.verify_token(issuer.mint()))
         while issuer.fetches == 0:
             await asyncio.sleep(0.01)
-        rest = [asyncio.ensure_future(verifier.verify_token(issuer.mint())) for _ in range(4)]
+        rest = [
+            asyncio.ensure_future(verifier.verify_token(issuer.mint()))
+            for _ in range(4)
+        ]
         await asyncio.sleep(0.05)
         first.cancel()
         await asyncio.sleep(0.05)
@@ -268,7 +273,10 @@ async def test_a_caller_cancelled_as_its_fetch_lands_does_not_cost_the_rest(issu
         first = asyncio.ensure_future(verifier.verify_token(issuer.mint()))
         while issuer.fetches == 0:
             await asyncio.sleep(0.01)
-        rest = [asyncio.ensure_future(verifier.verify_token(issuer.mint())) for _ in range(4)]
+        rest = [
+            asyncio.ensure_future(verifier.verify_token(issuer.mint()))
+            for _ in range(4)
+        ]
         await asyncio.sleep(0.05)
         # Runs as the fetch completes, before `first` is woken with its result.
         verifier._last_fetch.add_done_callback(lambda _: first.cancel())
@@ -303,9 +311,14 @@ async def test_a_failed_fetch_holds_the_floor_too(issuer):
 
 def test_the_provider_per_configuration(issuer):
     assert auth.provider(configured()) is None
-    assert isinstance(auth.provider(configured(auth={"token": TOKEN})), auth.ServerTokenVerifier)
+    assert isinstance(
+        auth.provider(configured(auth={"token": TOKEN})), auth.ServerTokenVerifier
+    )
     both = auth.provider(issuer.settings(TOKEN))
-    assert [type(v) for v in both.verifiers] == [auth.ServerTokenVerifier, auth.OidcVerifier]
+    assert [type(v) for v in both.verifiers] == [
+        auth.ServerTokenVerifier,
+        auth.OidcVerifier,
+    ]
     # No OAuth routes: the gateway and the issuer own discovery.
     assert both.get_routes("/mcp") == []
 

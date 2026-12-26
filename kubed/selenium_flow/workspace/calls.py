@@ -116,9 +116,7 @@ def hint(caused: dict, acted: str = "", own: str = "") -> dict | None:
     }
 
 
-def total(
-    hints: Iterable[dict | None], acted: str = "", own: str = ""
-) -> dict | None:
+def total(hints: Iterable[dict | None], acted: str = "", own: str = "") -> dict | None:
     """A flow run's hint: its steps' summed, or None when none had one."""
     given = [h for h in hints if h is not None]
     return hint(

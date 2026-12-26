@@ -159,7 +159,8 @@ class Notices(Middleware):
             # By type, as `handed_back`'s own lines: the text may quote a value.
             log.warning(
                 "the hand-back for %s could not be read; the next result says it: %s",
-                sessions.logged(key), type(exc).__name__,
+                sessions.logged(key),
+                type(exc).__name__,
             )
             self.controls.put_back(key, episode)
             return None

@@ -39,7 +39,20 @@ def test_a_log_line_never_names_a_session():
     assert sessions.logged("shop") == "shop"
 
 
-@pytest.mark.parametrize("name", ["current", "downloads", "console", "network", "files", "site-data", "a/b", "", ".x"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "current",
+        "downloads",
+        "console",
+        "network",
+        "files",
+        "site-data",
+        "a/b",
+        "",
+        ".x",
+    ],
+)
 def test_reserved_names_are_refused(name):
     with pytest.raises(ValueError):
         sessions.valid_session_name(name)
@@ -111,7 +124,9 @@ def test_the_head_lives_as_the_workspace_does(backend):
 def test_a_kept_workspaces_head_never_expires_and_the_others_do(backend):
     b = backend
     asked = []
-    b.store.keepers = Keepers([lambda workspace: asked.append(workspace) or Keep("config", 1)])
+    b.store.keepers = Keepers(
+        [lambda workspace: asked.append(workspace) or Keep("config", 1)]
+    )
     _listed(b, "a", "b")
     assert set(asked) == {"shop"}, "keepers are asked with the workspace's name"
     if b.fake is not None:
@@ -216,7 +231,9 @@ def test_a_pinged_head_keeps_its_workspace_record(backend, monkeypatch):
     for now in range(40, 400, 40):
         if b.fake is not None:
             # Redis counts down on its own: what is left of each, nearly gone.
-            b.fake.expiries[PREFIX + "shop"] = b.fake.expiries[PREFIX + "shop/default"] = 1
+            b.fake.expiries[PREFIX + "shop"] = b.fake.expiries[
+                PREFIX + "shop/default"
+            ] = 1
         b.at(now)
         workspaces.pinged("shop/default", browser)
     if b.fake is not None:
@@ -280,18 +297,24 @@ def test_each_key_reads_as_its_own_type(backend):
     assert store.get("shop/a") == Session(holder="sub-a", session_id="g-a")
 
 
-OLD_JSON = json.dumps({
-    "session_id": "b-1",
-    "opened_at": 5.0,
-    "settings": {"browser": "firefox"},
-    "set_by": {"browser": "caller"},
-    "owner": "sub-a",
-    "subs": ["tester"],
-    "history": [
-        {"origin": "https://example.com", "url": "https://example.com/a",
-         "at": 4.0, "session": "default"},
-    ],
-})
+OLD_JSON = json.dumps(
+    {
+        "session_id": "b-1",
+        "opened_at": 5.0,
+        "settings": {"browser": "firefox"},
+        "set_by": {"browser": "caller"},
+        "owner": "sub-a",
+        "subs": ["tester"],
+        "history": [
+            {
+                "origin": "https://example.com",
+                "url": "https://example.com/a",
+                "at": 4.0,
+                "session": "default",
+            },
+        ],
+    }
+)
 
 
 def test_a_workspace_record_without_sessions_is_the_old_shape():
@@ -310,7 +333,9 @@ def test_a_workspace_record_without_sessions_is_the_old_shape():
 
 
 def test_an_old_sub_sessions_label_is_read_and_never_written():
-    old = Session.from_json(json.dumps({"session_id": "", "label": "tester", "holder": "sub-b"}))
+    old = Session.from_json(
+        json.dumps({"session_id": "", "label": "tester", "holder": "sub-b"})
+    )
     assert (old.label_was, old.holder) == ("tester", "sub-b")
     assert "label_was" not in json.loads(old.to_json())
     assert "label" not in json.loads(old.to_json())
@@ -325,10 +350,15 @@ def _redis_read(key, raw):
 def test_a_record_round_trips():
     session = Session(holder="sub-a", session_id="g-1", called_at=3.0)
     assert Session.from_json(session.to_json()) == session
-    shared = Workspace(sessions=["a", "b"]).visited("https://example.com/x", session="a")
+    shared = Workspace(sessions=["a", "b"]).visited(
+        "https://example.com/x", session="a"
+    )
     assert Workspace.from_json(shared.to_json()) == shared
     assert Workspace.from_json('{"sessions": []}').head is None
-    assert Workspace.from_json('{"sessions": ["a", 3, "b", "a"]}').sessions == ["a", "b"]
+    assert Workspace.from_json('{"sessions": ["a", 3, "b", "a"]}').sessions == [
+        "a",
+        "b",
+    ]
 
 
 def test_last_used_is_the_latest_of_open_call_and_ping():
@@ -459,7 +489,12 @@ def test_a_name_a_session_uri_once_started_with_cannot_name_a_session(name):
 
 def test_seated_is_read_back_by_record_of():
     store = MemoryStore(clock=Clock())
-    visit = {"origin": "https://example.com", "url": "https://example.com/a", "at": 1.0, "session": "default"}
+    visit = {
+        "origin": "https://example.com",
+        "url": "https://example.com/a",
+        "at": 1.0,
+        "session": "default",
+    }
     seated(store, "shop", "default", session_id="b-1", history=[visit])
     seated(store, "shop", "tester", session_id="b-2")
     assert record_of(store, "shop").session_id == "b-1"
@@ -502,9 +537,22 @@ def test_last_use_is_stamped_by_a_visit_and_an_old_record_reads_one():
     assert used.used_at == 50.0
     assert Workspace.from_json(used.to_json()).used_at == 50.0
     assert "used_at" not in json.loads(Workspace().to_json())
-    old = Workspace.from_json(json.dumps({"sessions": ["default"], "used_at": "x",
-        "history": [{"origin": "https://a.example.com", "url": "https://a.example.com/",
-                     "at": 40.0, "session": "default"}]}))
+    old = Workspace.from_json(
+        json.dumps(
+            {
+                "sessions": ["default"],
+                "used_at": "x",
+                "history": [
+                    {
+                        "origin": "https://a.example.com",
+                        "url": "https://a.example.com/",
+                        "at": 40.0,
+                        "session": "default",
+                    }
+                ],
+            }
+        )
+    )
     assert old.used(Session(opened_at=45.0)) == 45.0
     assert old.used(None) == 40.0
     assert Workspace().used(None) == 0.0

@@ -93,7 +93,9 @@ def test_a_pin_wins_and_a_different_argument_is_refused():
     assert caller.pinned == "tester"
     assert workspaces.session_of(caller) == "shop/tester"
     assert workspaces.session_of(caller, "tester") == "shop/tester"
-    with pytest.raises(ValueError, match="pinned to a session and the call names another"):
+    with pytest.raises(
+        ValueError, match="pinned to a session and the call names another"
+    ):
         workspaces.session_of(caller, "default")
 
 
@@ -159,7 +161,8 @@ def test_a_dead_sub_session_name_is_pruned_on_the_next_listing():  # WS-81, WS-8
     store.update("shop", lambda r: r.listing("gone"))
     seated(store, "shop", "tester")
     assert [s["name"] for s in listing(workspaces)] == [
-        "default", "tester",
+        "default",
+        "tester",
     ]
     assert shared_of(store, "shop").sessions == ["default", "tester"]
 
@@ -174,7 +177,9 @@ def test_a_listing_reads_every_sub_session_in_one_round_trip():
     fake.calls.clear()
     listed = listing(workspaces)
     assert [s["name"] for s in listed] == ["default", "a", "b", "c"]
-    assert fake.calls == ["get", "mget"], "the workspace's record, then its subs at once"
+    assert fake.calls == ["get", "mget"], (
+        "the workspace's record, then its subs at once"
+    )
 
 
 class HidingStore(MemoryStore):
@@ -186,7 +191,10 @@ class HidingStore(MemoryStore):
     def get_many(self, keys):
         found = super().get_many(keys)
         if self.hidden:
-            found = [None if k == self.hidden else r for k, r in zip(keys, found, strict=True)]
+            found = [
+                None if k == self.hidden else r
+                for k, r in zip(keys, found, strict=True)
+            ]
             self.hidden = ""
         return found
 
@@ -269,7 +277,9 @@ def two_open(actions=None):
 
 
 def ids(store):
-    return record_of(store, "shop").session_id, record_of(store, "shop", "tester").session_id
+    return record_of(store, "shop").session_id, record_of(
+        store, "shop", "tester"
+    ).session_id
 
 
 def test_a_sub_session_opens_its_own_browser_and_leaves_the_default_open():
@@ -345,7 +355,9 @@ def test_a_sub_session_opens_from_config_not_from_the_defaults_settings():
     assert actions.opened_settings[0]["browser"] == "firefox"
     assert actions.opened_settings[1].get("browser", "chrome") == "chrome"
     assert "width" not in actions.opened_settings[1]
-    assert record_of(store, "shop", "tester").settings.get("browser", "chrome") == "chrome"
+    assert (
+        record_of(store, "shop", "tester").settings.get("browser", "chrome") == "chrome"
+    )
     assert record_of(store, "shop").settings["browser"] == "firefox"
 
 
@@ -446,13 +458,15 @@ def test_another_sessions_page_is_listed_without_its_query():  # WS-89
     told = workspaces.open_browser(as_())
     assert urls(told["others"]) == {"tester": "https://b.example.test/cb"}
     assert urls(workspaces.describe(as_())["sessions"]) == {
-        "default": A_SITE + "?mine=1", "tester": "https://b.example.test/cb",
+        "default": A_SITE + "?mine=1",
+        "tester": "https://b.example.test/cb",
     }
     # Its own context has it whole: only a reopen needs it, and it is its own.
     own = workspaces.describe(pinned("tester"))
     assert own["url"] == secret_page
     assert urls(own["sessions"]) == {
-        "default": A_SITE, "tester": secret_page,
+        "default": A_SITE,
+        "tester": secret_page,
     }
     told = workspaces.open_browser(as_(), session="tester")
     assert urls(told["others"]) == {"default": A_SITE}
@@ -462,27 +476,45 @@ def test_open_session_answers_session_main_and_others():  # WS-48, WS-89
     workspaces, store = built(Session())
     first = workspaces.open_browser(as_(), url=A_SITE)
     assert (first["workspace"], first["session"], first["main"]) == (
-        "shop", "default", True
+        "shop",
+        "default",
+        True,
     )
     assert "others" not in first, "a workspace with one session is as it was"
     second = workspaces.open_browser(as_(), url=B_SITE, session="tester")
     assert (second["workspace"], second["session"], second["main"]) == (
-        "shop", "tester", False
+        "shop",
+        "tester",
+        False,
     )
 
     def used(name):
         return int(record_of(store, "shop", name).last_used)
 
     assert second["others"] == [
-        {"name": "default", "main": True, "live": True, "last_used": used("default"),
-         "url": A_SITE, "uri": "session://default", "yours": True},
+        {
+            "name": "default",
+            "main": True,
+            "live": True,
+            "last_used": used("default"),
+            "url": A_SITE,
+            "uri": "session://default",
+            "yours": True,
+        },
     ]
     workspaces.end_browser(as_(), session="tester")
     again = workspaces.open_browser(as_())
     assert again["session"] == "default"
     assert again["others"] == [
-        {"name": "tester", "main": False, "live": False, "last_used": used("tester"),
-         "url": B_SITE, "uri": "session://tester", "yours": True},
+        {
+            "name": "tester",
+            "main": False,
+            "live": False,
+            "last_used": used("tester"),
+            "url": B_SITE,
+            "uri": "session://tester",
+            "yours": True,
+        },
     ]
 
 
@@ -495,7 +527,8 @@ def test_listing_sessions_sends_no_browser_a_command():  # WS-39, WS-89
     grid.listed = 0
     listed = listing(workspaces)
     assert [(s["name"], s["live"]) for s in listed] == [
-        ("default", True), ("tester", True),
+        ("default", True),
+        ("tester", True),
     ]
     assert grid.checked == [], "a command to a browser is activity that keeps it"
     assert grid.listed == 1, "one Grid listing for every session"
@@ -557,7 +590,8 @@ async def test_every_acting_tool_takes_a_session_and_no_flow_step_does(server):
     ]
     assert lacking == []
     assert not [
-        name for name, schema in step_schemas(tools).items()
+        name
+        for name, schema in step_schemas(tools).items()
         if "session" in schema["properties"]
     ], "a step runs in its run's session"
 

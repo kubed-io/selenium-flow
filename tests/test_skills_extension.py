@@ -87,7 +87,9 @@ async def test_each_entry_names_every_file_the_server_serves(server):
         assert len(entries) == len(SKILLS)
         for entry in entries:
             root = entry["uri"].removesuffix("/SKILL.md")
-            manifest = json.loads((await client.read_resource(f"{root}/_manifest"))[0].text)
+            manifest = json.loads(
+                (await client.read_resource(f"{root}/_manifest"))[0].text
+            )
             served = {f"{root}/{f['path']}" for f in manifest["files"]}
             named = [resource["uri"] for resource in entry["resources"]]
             assert len(named) == len(set(named))
@@ -102,11 +104,15 @@ async def test_the_frontmatter_is_the_served_header(server):
         for entry in entries:
             text = (await client.read_resource(entry["uri"]))[0].text
             assert entry["frontmatter"] == header(text)
-            assert entry["uri"] == f"{NAMESPACE}/{entry['frontmatter']['name']}/SKILL.md"
+            assert (
+                entry["uri"] == f"{NAMESPACE}/{entry['frontmatter']['name']}/SKILL.md"
+            )
 
 
 async def test_a_fastmcp_client_gets_the_entry(server):
-    async with over_http(server, EXTENSION, extensions=[SkillsClientExtension()]) as client:
+    async with over_http(
+        server, EXTENSION, extensions=[SkillsClientExtension()]
+    ) as client:
         listed = await client.list_skills()
         got = await client.get_skill(SKILL_URI)
     assert sorted(entry.uri for entry in listed) == SKILL_URIS
@@ -114,7 +120,12 @@ async def test_a_fastmcp_client_gets_the_entry(server):
 
 
 @pytest.mark.parametrize(
-    "uri", ["skill://nope/SKILL.md", MANIFEST_URI, "skill://selenium-flow/building-flows/references/FLOWS.md"]
+    "uri",
+    [
+        "skill://nope/SKILL.md",
+        MANIFEST_URI,
+        "skill://selenium-flow/building-flows/references/FLOWS.md",
+    ],
 )
 async def test_get_of_any_other_uri_is_unknown(server, uri):
     async with Client(server.mcp.server) as client:
@@ -138,7 +149,9 @@ async def test_a_list_cursor_is_ignored(server):
 async def test_the_default_via_lists_the_skills_as_resources_only(server, mode):
     async with over_http(server, mode=mode) as client:
         listing = await request(client, "skills/list")
-        rows = {row["uri"] for row in (await request(client, "resources/list"))["resources"]}
+        rows = {
+            row["uri"] for row in (await request(client, "resources/list"))["resources"]
+        }
         got = await request(client, "skills/get", uri=SKILL_URI)
     assert listing["skills"] == []
     assert set(SKILL_URIS) <= rows

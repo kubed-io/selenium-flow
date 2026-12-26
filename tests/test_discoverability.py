@@ -193,7 +193,9 @@ async def test_a_choice_is_accepted_in_any_case_over_mcp(
     calling_as(monkeypatch, NAMED)
     monkeypatch.setattr(server.workspaces, "resolved", lambda name: ("abc", "chrome"))
     monkeypatch.setattr(
-        server.actions, tool, lambda s, action, **_: {"action": action, "url": "about:blank"}
+        server.actions,
+        tool,
+        lambda s, action, **_: {"action": action, "url": "about:blank"},
     )
     server.workspaces.remember(NAMED_KEY, "abc", "", {"browser": "chrome"})
 
@@ -208,7 +210,9 @@ async def test_a_choice_outside_the_set_is_still_refused_over_mcp(server):
 
     async with Client(server.mcp.server) as client:
         with pytest.raises(ToolError):
-            await client.call_tool("interact", {"action": "mouseover", "selector": {"css": "a"}})
+            await client.call_tool(
+                "interact", {"action": "mouseover", "selector": {"css": "a"}}
+            )
 
 
 @pytest.mark.parametrize("given", ["", "   "])
