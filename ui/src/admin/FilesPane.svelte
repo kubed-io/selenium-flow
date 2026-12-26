@@ -48,7 +48,7 @@
       </div>
     {/each}
   {:else if folder === 'downloads' && groups.length}
-    {@const g = groups[0]}
+    {const g = $derived(groups[0])}
     <FileGrid files={g.files} base={root} action="keep" empty={downloadsEmpty(g.live)}
               onopen={(i) => onopen('downloads', i, g.name)} onkeep={(f) => onkeep('downloads', f, g.name)} />
   {:else if folder === 'downloads'}

@@ -431,7 +431,7 @@
 {/snippet}
 
 {#snippet clearDownloadsBody(d: { label: string | null; names: { name: string; stays: boolean }[] })}
-  {@const names = d.names}
+  {const names = $derived(d.names)}
   <p>Deletes what {d.label ? `the ${d.label} session’s` : 'this'} browser downloaded. The Grid has no per-file delete, so this clears all of them.</p>
   {#if names.length}
     <ul class="names">

@@ -77,7 +77,7 @@
 {/snippet}
 
 {#snippet about(r: HistoryRow)}
-  {@const saved = r.saved ? savedText(r.saved) : ''}
+  {const saved = $derived(r.saved ? savedText(r.saved) : '')}
   <span class="small muted">{when(r)}</span>
   {#if many}<span class="pill">{sessionOf(r)}</span>{/if}
   {#if saved}

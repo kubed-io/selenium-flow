@@ -19,7 +19,7 @@
 
 {#each tokens as t, i (i)}
   {#if t.type === 'text' || t.type === 'escape'}
-    {@const x = t as Tokens.Text}
+    {const x = $derived(t as Tokens.Text)}
     {#if x.tokens?.length}<Self tokens={x.tokens} {base} {onshow} {onlink} />{:else}{x.text}{/if}
   {:else if t.type === 'strong'}
     <strong><Self tokens={(t as Tokens.Strong).tokens} {base} {onshow} {onlink} /></strong>
@@ -30,16 +30,16 @@
   {:else if t.type === 'br'}
     <br>
   {:else if t.type === 'codespan'}
-    {@const text = (t as Tokens.Codespan).text}
-    {@const uri = showable(text)}
+    {const text = $derived((t as Tokens.Codespan).text)}
+    {const uri = $derived(showable(text))}
     {#if uri && onshow}
       <button type="button" class="md-uri" onclick={() => onshow(uri)}><code>{text}</code></button>
     {:else}
       <code>{text}</code>
     {/if}
   {:else if t.type === 'link'}
-    {@const l = t as Tokens.Link}
-    {@const to = target(l.href, base)}
+    {const l = $derived(t as Tokens.Link)}
+    {const to = $derived(target(l.href, base))}
     {#if to && to.kind === 'show' && onshow}
       <button type="button" class="md-link" onclick={() => onshow(to.uri)}><Self tokens={l.tokens} {base} onshow={undefined} {onlink} /></button>
     {:else if to && to.kind === 'open'}
