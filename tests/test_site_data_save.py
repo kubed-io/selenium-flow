@@ -165,7 +165,10 @@ def test_the_cap_evicts_what_the_re_serialising_loop_did(monkeypatch):
     for _ in range(300):
         n = rng.randint(0, 12)
         origins = [f"https://s{i}.example{rng.choice(['.com', '.é'])}" for i in range(n)]
-        pick = lambda: "".join(rng.choice('ab"\\é\n') * rng.randint(0, 900) for _ in range(2))  # noqa: E731
+
+        def pick():
+            return "".join(rng.choice('ab"\\é\n') * rng.randint(0, 900) for _ in range(2))
+
         others = {o: {"k": pick()} for o in origins[1:]}
         here = origins[0] if origins else ""
         cap = captured(origin=here, local={"k": pick()} if here else {},

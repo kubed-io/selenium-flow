@@ -687,7 +687,8 @@ async def test_show_draws_a_named_downloads_folder_with_its_sessions_secrets(ses
 
 
 async def test_a_prefixed_session_read_is_scrubbed_with_that_sessions_secrets(
-    wired, tmp_path  # noqa: F811
+    wired,  # noqa: F811
+    tmp_path,
 ):
     """Review Focus 1: a value `tester` typed, rotated out of the catalogue
     since, is still `tester`'s to hide. Read behind the prefix, its captured
