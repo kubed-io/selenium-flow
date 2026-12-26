@@ -28,18 +28,25 @@ ID = ("ldap", "password")
 F = Forms.of(PW, ID)
 M = "[secret:ldap/password]"
 
+
 def golden(value: str) -> list[tuple[str, str]]:
     """One row per encoding of ``value`` (Dr K's table, 11-13 22:15).
 
     A function so `test_scrub_coverage` spells its own value the same ways.
     """
     return [
-        ("raw", value), ("html", html.escape(value)), ("query", quote(value, safe="")),
-        ("form", quote_plus(value)), ("json", json.dumps(value)[1:-1]),
+        ("raw", value),
+        ("html", html.escape(value)),
+        ("query", quote(value, safe="")),
+        ("form", quote_plus(value)),
+        ("json", json.dumps(value)[1:-1]),
         ("base64", base64.b64encode(value.encode()).decode()),
         ("base64 url-safe", base64.urlsafe_b64encode(value.encode()).decode()),
-        ("hex", value.encode().hex()), ("HEX", value.encode().hex().upper()),
-        ("upper", value.upper()), ("reversed", value[::-1]), ("repr", repr(value)[1:-1]),
+        ("hex", value.encode().hex()),
+        ("HEX", value.encode().hex().upper()),
+        ("upper", value.upper()),
+        ("reversed", value[::-1]),
+        ("repr", repr(value)[1:-1]),
     ]
 
 
@@ -58,8 +65,10 @@ def test_a_value_inside_a_longer_base64_string_is_found(prefix):
     assert M in scrub(f"Authorization: Basic {blob}", F)
 
 
-def test_two_secrets_with_one_value_are_both_named():                    # ruling 3
-    both = Forms.of("hunter22", ("a", "password")) | Forms.of("hunter22", ("b", "password"))
+def test_two_secrets_with_one_value_are_both_named():  # ruling 3
+    both = Forms.of("hunter22", ("a", "password")) | Forms.of(
+        "hunter22", ("b", "password")
+    )
     assert scrub("x hunter22 y", both) == "x [secret:a/password|b/password] y"
 
 
@@ -68,18 +77,18 @@ def test_overlapping_forms_become_one_marker():
     assert scrub("abcdefghi", forms) == "[secret:s/k|t/k]"
 
 
-def test_a_value_inside_its_own_marker_is_not_scrubbed_twice():          # ruling 20
+def test_a_value_inside_its_own_marker_is_not_scrubbed_twice():  # ruling 20
     forms = Forms.of("password", ("ldap", "password"))
     once = scrub("the password", forms)
     assert scrub(once, forms) == once == "the [secret:ldap/password]"
 
 
-def test_a_forged_marker_does_not_shelter_the_value():                    # Review Focus 4
+def test_a_forged_marker_does_not_shelter_the_value():  # Review Focus 4
     forms = Forms.of("hunter22", ("ldap", "password"))
     assert "hunter22" not in scrub("[secret:x/y]hunter22 [secret:hunter22/k]", forms)
 
 
-def test_a_short_value_is_masked_only_where_it_stands_alone():            # ruling 4
+def test_a_short_value_is_masked_only_where_it_stands_alone():  # ruling 4
     forms = Forms.of("abc", ("s", "k"))
     assert scrub("abc, labcd", forms) == "[secret:s/k], labcd"
 
@@ -130,7 +139,10 @@ def test_a_value_read_with_its_whitespace_runs_as_one_space_is_masked(value, rea
 
 
 def test_a_value_read_with_its_line_breaks_removed_is_still_masked():
-    assert scrub("x -----BEGIN KEY-----MIIEabc123-----END KEY----- y", Forms.of(PEM, ID)) == f"x {M} y"
+    assert (
+        scrub("x -----BEGIN KEY-----MIIEabc123-----END KEY----- y", Forms.of(PEM, ID))
+        == f"x {M} y"
+    )
 
 
 @pytest.mark.parametrize(
@@ -143,16 +155,25 @@ def test_a_value_read_with_its_line_breaks_removed_is_still_masked():
         ("pa\"ss'w\u00a0rd!", '<input value="pa&quot;ss\'w&nbsp;rd!">'),
         ("pa\"s<s'w\u00a0rd!", "<p>pa\"s&lt;s'w&nbsp;rd!</p>"),
     ],
-    ids=["attribute", "attribute <", "attribute < before 2025", "attribute & before 2025",
-         "attribute nbsp", "text nbsp"],
+    ids=[
+        "attribute",
+        "attribute <",
+        "attribute < before 2025",
+        "attribute & before 2025",
+        "attribute nbsp",
+        "text nbsp",
+    ],
 )
 def test_a_value_spelt_by_the_browsers_own_serialiser_is_masked(value, spelt):
     """`extract`'s `html` is `outerHTML`: in an attribute `"` is escaped and `'`
     never, `<` and `>` only since 2025 (jsdom still leaves them), NBSP is `&nbsp;`."""
-    assert scrub(spelt, Forms.of(value, ID)) == spelt[: spelt.index("pa")] + M + spelt[spelt.rindex("!") + 1 :]
+    assert (
+        scrub(spelt, Forms.of(value, ID))
+        == spelt[: spelt.index("pa")] + M + spelt[spelt.rindex("!") + 1 :]
+    )
 
 
-def test_an_error_is_scrubbed_in_place_and_keeps_its_type():             # ruling 2
+def test_an_error_is_scrubbed_in_place_and_keeps_its_type():  # ruling 2
     try:
         try:
             raise TimeoutException(msg=f"waited on ?q={PW}")
@@ -161,7 +182,11 @@ def test_an_error_is_scrubbed_in_place_and_keeps_its_type():             # rulin
     except ValueError as exc:
         exc.add_note(f"note {PW}")
         scrub_error(exc, F)
-        assert type(exc) is ValueError and PW not in str(exc) and PW not in exc.__notes__[0]
+        assert (
+            type(exc) is ValueError
+            and PW not in str(exc)
+            and PW not in exc.__notes__[0]
+        )
         assert PW not in exc.__cause__.msg
 
 
@@ -311,5 +336,3 @@ def test_clip_in_bytes_never_lands_inside_a_marker():
 def test_clip_lands_before_a_marker_whose_start_it_would_split():
     text = "ab" + TM
     assert clip(text, 4) == ("ab", True)  # `[s` of `[secret:` would be left
-
-

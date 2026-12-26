@@ -49,7 +49,9 @@ def test_a_timeout_the_grid_will_not_give_is_none_and_the_open_goes_on():
     m = manager()
     m.actions.grid.timeout_fails = True
     result = m.open_browser(caller())
-    assert result["workspace"] == "bot" and record_of(m.store, "bot").grid_timeout is None
+    assert (
+        result["workspace"] == "bot" and record_of(m.store, "bot").grid_timeout is None
+    )
 
 
 def test_the_timeout_survives_the_browser_and_is_described():
@@ -126,34 +128,68 @@ def test_without_a_monitor_nothing_is_announced_and_nothing_fails():
 
 
 def test_an_old_held_report_reads_as_reaped():  # Review Focus 2
-    raw = {"session_id": "a", "set_by": {}, "opened_at": 5.0,
-           "reopened": {"browser": "a", "report": {"restored": ["x.test"]}}}
+    raw = {
+        "session_id": "a",
+        "set_by": {},
+        "opened_at": 5.0,
+        "reopened": {"browser": "a", "report": {"restored": ["x.test"]}},
+    }
     record = Session.from_json(json.dumps(raw))
     assert record.called_at == 0.0
     assert record.notice == {"cause": "reaped", "report": {"restored": ["x.test"]}}
     assert replace(record, session_id="b").notice is None
 
 
-@pytest.mark.parametrize("raw, read", [("12.5", 12.5), ('"x"', 0.0), ("null", 0.0), ("-5", 0.0), ("true", 0.0),
-                                      (str(10**400), 0.0)])
+@pytest.mark.parametrize(
+    "raw, read",
+    [
+        ("12.5", 12.5),
+        ('"x"', 0.0),
+        ("null", 0.0),
+        ("-5", 0.0),
+        ("true", 0.0),
+        (str(10**400), 0.0),
+    ],
+)
 def test_a_stored_called_at_is_read_only_when_it_is_a_number(raw, read):
-    record = Session.from_json(f'{{"session_id": "a", "set_by": {{}}, "called_at": {raw}}}')
+    record = Session.from_json(
+        f'{{"session_id": "a", "set_by": {{}}, "called_at": {raw}}}'
+    )
     assert record is not None and record.called_at == read
 
 
-@pytest.mark.parametrize("raw, read", [("12.5", 12.5), ('"x"', 0.0), ("null", 0.0), ("-5", 0.0), ("true", 0.0)])
+@pytest.mark.parametrize(
+    "raw, read",
+    [("12.5", 12.5), ('"x"', 0.0), ("null", 0.0), ("-5", 0.0), ("true", 0.0)],
+)
 def test_a_stored_pinged_at_is_read_as_called_at_is(raw, read):
-    record = Session.from_json(f'{{"session_id": "a", "set_by": {{}}, "pinged_at": {raw}}}')
+    record = Session.from_json(
+        f'{{"session_id": "a", "set_by": {{}}, "pinged_at": {raw}}}'
+    )
     assert record is not None and record.pinged_at == read
     assert Session.from_json(record.to_json()).pinged_at == read
 
 
-@pytest.mark.parametrize("raw, read", [("12.5", 12.5), ("-5", 0.0), ("true", 0.0), (str(10**400), 0.0),
-                                      ("NaN", 0.0), ("Infinity", 0.0), ('"12.5"', 12.5), ('"nan"', 0.0),
-                                      ('"inf"', 0.0), ('"-5"', 0.0)])
+@pytest.mark.parametrize(
+    "raw, read",
+    [
+        ("12.5", 12.5),
+        ("-5", 0.0),
+        ("true", 0.0),
+        (str(10**400), 0.0),
+        ("NaN", 0.0),
+        ("Infinity", 0.0),
+        ('"12.5"', 12.5),
+        ('"nan"', 0.0),
+        ('"inf"', 0.0),
+        ('"-5"', 0.0),
+    ],
+)
 def test_a_stored_opened_at_is_read_as_called_at_is_when_it_is_a_number(raw, read):
     """Not a number at all, the record is a miss instead."""
-    record = Session.from_json(f'{{"session_id": "a", "set_by": {{}}, "opened_at": {raw}}}')
+    record = Session.from_json(
+        f'{{"session_id": "a", "set_by": {{}}, "opened_at": {raw}}}'
+    )
     assert record is not None and record.opened_at == read
 
 

@@ -76,9 +76,11 @@ def test_both_browsers_carry_the_two_capabilities_that_matter(name):
 def test_recording_asks_the_grid_for_video_only_when_asked(name):
     plain = Grid("http://grid.invalid")._options(build(name)).to_capabilities()
     assert "se:recordVideo" not in plain and "se:videoName" not in plain
-    caps = Grid("http://grid.invalid")._options(
-        build(name, record=True, video_name="bot")
-    ).to_capabilities()
+    caps = (
+        Grid("http://grid.invalid")
+        ._options(build(name, record=True, video_name="bot"))
+        .to_capabilities()
+    )
     assert caps["se:recordVideo"] is True
     assert caps["se:videoName"] == "bot"
 
@@ -385,10 +387,19 @@ async def test_a_rejected_browser_does_not_cost_you_the_one_you_have(
 
 
 def test_each_value_says_which_layer_it_came_from():
-    s = sourced({"width": 800}, defaults={"browser": "chrome", "height": 900},
-                client={"script_timeout": 5}, previous={"page_load_timeout": 30})
-    assert s.set_by == {"browser": "config", "height": "config", "script_timeout": "client",
-                        "page_load_timeout": "caller", "width": "caller"}
+    s = sourced(
+        {"width": 800},
+        defaults={"browser": "chrome", "height": 900},
+        client={"script_timeout": 5},
+        previous={"page_load_timeout": 30},
+    )
+    assert s.set_by == {
+        "browser": "config",
+        "height": "config",
+        "script_timeout": "client",
+        "page_load_timeout": "caller",
+        "width": "caller",
+    }
 
 
 def test_a_config_version_is_dropped_by_an_explicit_other_browser():  # ruling 2
@@ -397,9 +408,17 @@ def test_a_config_version_is_dropped_by_an_explicit_other_browser():  # ruling 2
 
 
 def test_a_client_version_is_dropped_by_a_client_browser_other_than_configs():
-    s = sourced({}, defaults={"browser": "chrome"}, client={"browser": "firefox", "version": "9"})
+    s = sourced(
+        {},
+        defaults={"browser": "chrome"},
+        client={"browser": "firefox", "version": "9"},
+    )
     assert s.settings["version"] == "9"  # same layer: stands
-    s = sourced({}, defaults={"browser": "chrome", "version": "152"}, client={"browser": "firefox"})
+    s = sourced(
+        {},
+        defaults={"browser": "chrome", "version": "152"},
+        client={"browser": "firefox"},
+    )
     assert "version" not in s.settings
 
 
@@ -452,10 +471,16 @@ def test_a_pinned_version_does_not_follow_a_later_config_browser():  # Review Fo
 
 
 def test_resolve_is_sourceds_settings():
-    assert resolve({"width": 1}, defaults={"browser": "firefox"}) == {"browser": "firefox", "width": 1}
+    assert resolve({"width": 1}, defaults={"browser": "firefox"}) == {
+        "browser": "firefox",
+        "width": 1,
+    }
 
 
 def test_version_from_a_stored_source():
-    assert [version_from({"version": s}) for s in ("config", "client", "caller")] == \
-        ["config", "client", "remembered"]
+    assert [version_from({"version": s}) for s in ("config", "client", "caller")] == [
+        "config",
+        "client",
+        "remembered",
+    ]
     assert version_from({}) is None

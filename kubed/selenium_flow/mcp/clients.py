@@ -124,6 +124,7 @@ LISTING = ("resources/directory/read", "completion/complete")
 def _of_skill(message) -> bool:
     """Whether a `LISTING` request is about a ``skill://`` address: the folder
     it lists, or the template it completes."""
+
     def field(of, name):
         return of.get(name) if isinstance(of, Mapping) else getattr(of, name, None)
 

@@ -90,7 +90,9 @@ def timed(tmp_path, monkeypatch):
         )
     )
     calling_as(monkeypatch, NAMED)
-    monkeypatch.setattr(server.workspaces, "resolved", lambda name: ("grid-1", "chrome"))
+    monkeypatch.setattr(
+        server.workspaces, "resolved", lambda name: ("grid-1", "chrome")
+    )
     monkeypatch.setattr(server.actions, "open_session", grid_down)
     return server, rec
 
@@ -102,8 +104,10 @@ def act_quickly(server, monkeypatch, tools) -> None:
             method = capability(name).method
         except KeyError:
             continue
-        if method and hasattr(server.actions, method) and name not in (
-            "open_session", "end_browser"
+        if (
+            method
+            and hasattr(server.actions, method)
+            and name not in ("open_session", "end_browser")
         ):
             monkeypatch.setattr(server.actions, method, answered)
 
@@ -134,7 +138,9 @@ async def test_every_mcp_tool_call_has_a_span_and_a_duration(timed, monkeypatch)
     server, rec = timed
     # Read without the middleware that hides the app tools: `show` is a tool
     # whether a client can draw it or not.
-    registered = {t.name for t in await server.mcp.server.list_tools(run_middleware=False)}
+    registered = {
+        t.name for t in await server.mcp.server.list_tools(run_middleware=False)
+    }
     assert "show" in registered
     missing = sorted(registered - ARGUMENTS.keys() - EXEMPT)
     assert not missing, f"a tool with no arguments in ARGUMENTS: {missing}"
@@ -212,7 +218,8 @@ def test_an_end_with_no_browser_open_is_ok(timed):
     assert span.attributes["selenium_flow.browser"] == ""
     [(attributes, point)] = points(rec.metrics, CALL_DURATION)
     assert (attributes["selenium_flow.tool"], attributes["selenium_flow.outcome"]) == (
-        "end_browser", "ok"
+        "end_browser",
+        "ok",
     )
     assert point.count == 1
 

@@ -90,7 +90,9 @@ def test_a_quit_that_fails_does_not_hide_the_refusal(stub_grid):
         Actions(stub_grid).open_session(on_ready=refuse)
 
 
-def test_a_first_page_that_fails_quits_the_browser_and_raises_its_error(stub_grid, monkeypatch):
+def test_a_first_page_that_fails_quits_the_browser_and_raises_its_error(
+    stub_grid, monkeypatch
+):
     """Spotless 6: the browser exists once the Grid made it, and an open that
     fails after that hands it to nobody - left running, it held a Grid slot
     until the idle timeout. The error is the page's, not the quit's."""
@@ -105,14 +107,18 @@ def test_a_first_page_that_fails_quits_the_browser_and_raises_its_error(stub_gri
     assert stub_grid.quit_ids == [stub_grid.last_id] and quit == [stub_grid.last_id]
 
 
-def test_a_first_page_that_fails_without_capture_quits_the_browser_too(stub_grid, monkeypatch):
+def test_a_first_page_that_fails_without_capture_quits_the_browser_too(
+    stub_grid, monkeypatch
+):
     monkeypatch.setattr(StubDriver, "fails", ConnectionError("refused"))
     with pytest.raises(ConnectionError):
         Actions(stub_grid).open_session(url="https://typo.test/")
     assert stub_grid.quit_ids == [stub_grid.last_id]
 
 
-def test_a_quit_that_fails_after_the_first_page_keeps_the_pages_error(stub_grid, monkeypatch):
+def test_a_quit_that_fails_after_the_first_page_keeps_the_pages_error(
+    stub_grid, monkeypatch
+):
     """And says nothing was quit: the browser may still be running."""
     monkeypatch.setattr(StubDriver, "fails", TimeoutError("page load"))
     stub_grid.quit_fails = True
@@ -147,8 +153,9 @@ def test_a_restores_stand_in_reset_happens_before_on_ready(stub_grid, monkeypatc
     monkeypatch.setattr(
         actions_module.site_data_transfer,
         "restore",
-        lambda channel, data, now: stub_grid.order.append("restore")
-        or {"restored": ["a"], "skipped": []},
+        lambda channel, data, now: (
+            stub_grid.order.append("restore") or {"restored": ["a"], "skipped": []}
+        ),
     )
     # The restore left the tab on a stand-in page.
     monkeypatch.setattr(StubDriver, "current_url", "https://stand-in.test/")
@@ -167,9 +174,10 @@ def test_capture_shows_in_the_applied_settings(stub_grid):
 
 def test_capture_is_explicit_only():
     assert settings.from_client({"capture": "true"}, {"x-capture": "true"}) == {}
-    assert settings.resolve({"capture": "false"}, previous={"capture": True})[
-        "capture"
-    ] is False
+    assert (
+        settings.resolve({"capture": "false"}, previous={"capture": True})["capture"]
+        is False
+    )
 
 
 # ---- Workspaces: a fake Actions, a fake monitor, a real Capture --------------
@@ -304,7 +312,9 @@ def test_a_failure_after_the_attach_ends_the_watch(ws):
     assert record is None or not record.attached
 
 
-def test_a_failure_after_the_attach_releases_the_hold_whether_or_not_the_quit_worked(ws):
+def test_a_failure_after_the_attach_releases_the_hold_whether_or_not_the_quit_worked(
+    ws,
+):
     ws.actions.fail_after_ready = TimeoutError("page load")
     ws.actions.quit_fails = True
     with pytest.raises(TimeoutError):

@@ -186,7 +186,9 @@ def test_an_undeclared_reference_is_not_invented_as_a_parameter(client, server):
     reference must not appear in Params as though it had been declared: that
     section lists the flow's interface, and a typo is not part of it."""
     server.flows.write_text(
-        WORKSPACE, "stray", "name: stray\nsteps:\n- tool: navigate\n  args:\n    url: ${nowhere}\n"
+        WORKSPACE,
+        "stray",
+        "name: stray\nsteps:\n- tool: navigate\n  args:\n    url: ${nowhere}\n",
     )
     assert client.get(url("stray"), headers=AUTH).json()["uses"] == {}
 
@@ -244,7 +246,9 @@ def test_a_save_keeps_the_comment_and_the_ordering(client, server):
     """The reason `read_text`/`write_text` exist. Round-tripping through a dict
     is invisible until someone opens the editor, saves, and finds the note they
     left themselves has gone."""
-    assert client.put(url("login"), json={"yaml": YAML}, headers=AUTH).status_code == 200
+    assert (
+        client.put(url("login"), json={"yaml": YAML}, headers=AUTH).status_code == 200
+    )
     assert server.flows.read_text(WORKSPACE, "login") == YAML
     assert "# the one that logs us in" in server.flows.read_text(WORKSPACE, "login")
 
@@ -261,10 +265,14 @@ def test_a_document_that_would_not_run_is_refused(client, server):
     ("body", "said"),
     [
         pytest.param(
-            {"yaml": "steps: [\n"}, "valid YAML", id="text-that-is-not-yaml-is-refused-as-such"
+            {"yaml": "steps: [\n"},
+            "valid YAML",
+            id="text-that-is-not-yaml-is-refused-as-such",
         ),
         pytest.param(
-            {"yaml": "- one\n- two\n"}, "mapping", id="yaml-that-is-not-a-mapping-is-refused"
+            {"yaml": "- one\n- two\n"},
+            "mapping",
+            id="yaml-that-is-not-a-mapping-is-refused",
         ),
         pytest.param({}, "yaml is required", id="an-empty-body-says-what-is-missing"),
     ],
@@ -299,7 +307,9 @@ def test_a_document_that_does_not_name_itself_is_still_saveable(client, server):
     """`name` is not required — the file supplies it. Only a *contradicting*
     one is refused, or hand-writing a flow would mean repeating its name."""
     body = "steps:\n- tool: navigate\n  args: {url: https://example.test/}\n"
-    assert client.put(url("login"), json={"yaml": body}, headers=AUTH).status_code == 200
+    assert (
+        client.put(url("login"), json={"yaml": body}, headers=AUTH).status_code == 200
+    )
     assert server.flows.get(WORKSPACE, "login")["name"] == "login"
 
 
@@ -308,7 +318,9 @@ def test_saving_an_untouched_document_is_not_a_rename(client, server):
     document still carries its own name and that must not read as a rename."""
     client.put(url("login"), json={"yaml": YAML}, headers=AUTH)
     edited = YAML.replace("https://example.test/login", "https://example.test/signin")
-    assert client.put(url("login"), json={"yaml": edited}, headers=AUTH).status_code == 200
+    assert (
+        client.put(url("login"), json={"yaml": edited}, headers=AUTH).status_code == 200
+    )
     assert "signin" in server.flows.read_text(WORKSPACE, "login")
 
 
@@ -317,9 +329,13 @@ def test_editing_a_shared_flow_edits_the_shared_one(client, server):
     saving means "fix the shared login" — silently writing a private copy would
     leave every other workspace still running the broken one."""
     server.flows.save(GLOBAL_WORKSPACE, "login", {"steps": [], "description": "old"})
-    assert client.put(url("login"), json={"yaml": YAML}, headers=AUTH).status_code == 200
+    assert (
+        client.put(url("login"), json={"yaml": YAML}, headers=AUTH).status_code == 200
+    )
     assert server.flows.get(WORKSPACE, "login") is None, "it forked into the workspace"
-    assert "sign in to the demo site" in server.flows.read_text(GLOBAL_WORKSPACE, "login")
+    assert "sign in to the demo site" in server.flows.read_text(
+        GLOBAL_WORKSPACE, "login"
+    )
 
 
 # ---- deleting ----------------------------------------------------------------
@@ -396,9 +412,7 @@ def test_moving_somewhere_it_already_is_changes_nothing(client, server):
 
 def test_moving_somewhere_unusable_is_refused(client, server):
     server.flows.write_text(WORKSPACE, "login", YAML)
-    response = client.post(
-        url("login", "/move"), json={"to": "../etc"}, headers=AUTH
-    )
+    response = client.post(url("login", "/move"), json={"to": "../etc"}, headers=AUTH)
     assert response.status_code == 400
     assert server.flows.read_text(WORKSPACE, "login") == YAML, "it moved anyway"
 
@@ -467,6 +481,7 @@ def test_a_store_with_no_revision_falls_back_to_its_count(client, server):
     # revision being read.
     assert one == "1+0"
     assert two == "2+0"
+
 
 def test_the_shared_revision_is_read_once_per_payload(client, server, monkeypatch):
     """It is the same answer for every row, and inside the loop each heartbeat

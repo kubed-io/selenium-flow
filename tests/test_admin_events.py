@@ -51,7 +51,7 @@ async def _listen(app, sink, stop, beats=None):
                     continue
                 for line in lines:
                     if line.startswith("data: "):
-                        sink.append(line[len("data: "):])
+                        sink.append(line[len("data: ") :])
 
     await app(
         {
@@ -109,7 +109,9 @@ async def _request(app, method, path):
         receive,
         send,
     )
-    body = b"".join(m.get("body", b"") for m in sent if m["type"] == "http.response.body")
+    body = b"".join(
+        m.get("body", b"") for m in sent if m["type"] == "http.response.body"
+    )
     return json.loads(body)
 
 
@@ -331,7 +333,12 @@ async def test_the_listing_is_the_last_broadcast_while_it_is_fresh(
 
         # Ending a browser changes the list, so the listing after it is new.
         def end_browser(caller, *, admin=False, session=None):
-            seated(server.workspaces.store, caller.name, session or "default", session_id="")
+            seated(
+                server.workspaces.store,
+                caller.name,
+                session or "default",
+                session_id="",
+            )
 
         monkeypatch.setattr(server.workspaces, "end_browser", end_browser)
         await _request(app, "DELETE", "/admin/workspaces/one/session?session=default")
@@ -399,11 +406,18 @@ async def test_a_page_that_drops_mid_send_leaves_at_once(
             await never.wait()
 
     scope = {
-        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
-        "method": "GET", "scheme": "http", "path": "/admin/events",
-        "raw_path": b"/admin/events", "root_path": "", "query_string": b"",
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "http",
+        "path": "/admin/events",
+        "raw_path": b"/admin/events",
+        "root_path": "",
+        "query_string": b"",
         "headers": [(b"authorization", f"Bearer {TOKEN}".encode())],
-        "client": ("127.0.0.1", 1), "server": ("test", 80),
+        "client": ("127.0.0.1", 1),
+        "server": ("test", 80),
     }
     enabled = gc.isenabled()
     gc.disable()
@@ -426,12 +440,18 @@ async def test_a_forget_with_a_page_open_is_in_the_next_listing(
     monkeypatch.setattr(admin, "POLL_SECONDS", 60.0)
     monkeypatch.setattr(admin, "FRESH_SECONDS", 60.0)
     jar = {
-        "cookies": [{"name": "a", "value": "1", "domain": "app.example.com",
-                     "path": "/"}],
-        "origins": {}, "session": {}, "saved_at": 1.0,
+        "cookies": [
+            {"name": "a", "value": "1", "domain": "app.example.com", "path": "/"}
+        ],
+        "origins": {},
+        "session": {},
+        "saved_at": 1.0,
     }
-    seated(server.workspaces.store, "one",
-        record=Session(session_id="").with_site_data(jar), history=visits("https://app.example.com/"),
+    seated(
+        server.workspaces.store,
+        "one",
+        record=Session(session_id="").with_site_data(jar),
+        history=visits("https://app.example.com/"),
     )
     app = server.mcp.server.http_app()
     stop = asyncio.Event()
@@ -442,7 +462,11 @@ async def test_a_forget_with_a_page_open_is_in_the_next_listing(
         before = (await _request(app, "GET", "/admin/workspaces"))["workspaces"][0]
         assert before["site_data_count"] == 1
 
-        await _request(app, "DELETE", "/admin/workspaces/one/site-data/app.example.com?session=default")
+        await _request(
+            app,
+            "DELETE",
+            "/admin/workspaces/one/site-data/app.example.com?session=default",
+        )
         after = (await _request(app, "GET", "/admin/workspaces"))["workspaces"][0]
         assert after["site_data_count"] == 0
         assert after["site_data_rev"] != before["site_data_rev"]
@@ -538,20 +562,32 @@ async def test_a_quiet_list_is_computed_once(server, computed, monkeypatch):
         await _close(stop, tasks)
 
 
-async def test_a_changing_route_is_computed_on_the_next_tick(server, computed, monkeypatch):
+async def test_a_changing_route_is_computed_on_the_next_tick(
+    server, computed, monkeypatch
+):
     jar = {
-        "cookies": [{"name": "a", "value": "1", "domain": "app.example.com",
-                     "path": "/"}],
-        "origins": {}, "session": {}, "saved_at": 1.0,
+        "cookies": [
+            {"name": "a", "value": "1", "domain": "app.example.com", "path": "/"}
+        ],
+        "origins": {},
+        "session": {},
+        "saved_at": 1.0,
     }
-    seated(server.workspaces.store, "one",
-        record=Session(session_id="").with_site_data(jar), history=visits("https://app.example.com/"),
+    seated(
+        server.workspaces.store,
+        "one",
+        record=Session(session_id="").with_site_data(jar),
+        history=visits("https://app.example.com/"),
     )
     app, stop, (sink,), tasks = await _open(server, monkeypatch)
     try:
         await _until(lambda: len(sink) == 1, "the first event")
         await asyncio.sleep(0.1)
-        await _request(app, "DELETE", "/admin/workspaces/one/site-data/app.example.com?session=default")
+        await _request(
+            app,
+            "DELETE",
+            "/admin/workspaces/one/site-data/app.example.com?session=default",
+        )
         await _until(lambda: len(sink) == 2, "the change")
         await asyncio.sleep(0.2)
         assert len(computed) == 2
@@ -560,7 +596,9 @@ async def test_a_changing_route_is_computed_on_the_next_tick(server, computed, m
         await _close(stop, tasks)
 
 
-async def test_a_finished_call_is_computed_on_the_next_tick(server, computed, monkeypatch):
+async def test_a_finished_call_is_computed_on_the_next_tick(
+    server, computed, monkeypatch
+):
     seated(server.workspaces.store, "one", session_id="")
     _app, stop, (sink,), tasks = await _open(server, monkeypatch)
     try:
@@ -603,7 +641,9 @@ async def test_an_unchanged_list_is_computed_again_past_the_refresh_bound(
         await _close(stop, tasks)
 
 
-async def test_a_page_joining_a_quiet_list_is_sent_it_at_once(server, computed, monkeypatch):
+async def test_a_page_joining_a_quiet_list_is_sent_it_at_once(
+    server, computed, monkeypatch
+):
     # FRESH_SECONDS stays 1.0: the first build is older than that when the second page joins.
     seated(server.workspaces.store, "one", session_id="")
     app, stop, (first,), tasks = await _open(server, monkeypatch)
@@ -618,7 +658,9 @@ async def test_a_page_joining_a_quiet_list_is_sent_it_at_once(server, computed, 
         await _close(stop, tasks)
 
 
-async def test_a_mark_during_a_computation_is_not_seen_by_it(server, gated, monkeypatch):
+async def test_a_mark_during_a_computation_is_not_seen_by_it(
+    server, gated, monkeypatch
+):
     monkeypatch.setattr(admin, "REFRESH_SECONDS", 60.0)  # over the fixture's 0.0
     gate, entered = gated
     seated(server.workspaces.store, "one", session_id="")
@@ -668,7 +710,9 @@ async def test_an_invalidation_is_never_seen_by_a_build_it_raced(monkeypatch):
         await asyncio.sleep(0.05)
 
 
-async def test_a_failed_computation_leaves_the_mark_unseen(server, computed, monkeypatch):
+async def test_a_failed_computation_leaves_the_mark_unseen(
+    server, computed, monkeypatch
+):
     seated(server.workspaces.store, "one", session_id="")
     failing = []
     real = admin.owner_label
@@ -717,7 +761,9 @@ async def test_a_build_the_grid_failed_is_built_again_on_the_next_tick(
         await _until(lambda: len(sink) == 1, "the first event")
         blips.append(True)
         server.bus.publish(_finished())
-        await _until(lambda: len(computed) >= 3, "the build after the blip", seconds=0.5)
+        await _until(
+            lambda: len(computed) >= 3, "the build after the blip", seconds=0.5
+        )
         await asyncio.sleep(0.2)
         assert len(computed) == 3  # the first, the partial one, the retry
         assert json.loads(sink[-1])["workspaces"][0]["grid_listed"] is True
@@ -736,7 +782,9 @@ async def test_a_build_the_store_failed_is_built_again_on_the_next_tick(
         await _until(lambda: len(sink) == 1, "the first event")
         blips.append(True)
         server.bus.publish(_finished())
-        await _until(lambda: len(computed) >= 3, "the build after the blip", seconds=0.5)
+        await _until(
+            lambda: len(computed) >= 3, "the build after the blip", seconds=0.5
+        )
         await asyncio.sleep(0.2)
         assert len(computed) == 3  # the first, the empty one, the retry
         assert [r["key"] for r in json.loads(sink[-1])["workspaces"]] == ["one"]
@@ -744,7 +792,9 @@ async def test_a_build_the_store_failed_is_built_again_on_the_next_tick(
         await _close(stop, tasks)
 
 
-async def test_a_finished_call_is_never_answered_from_before_it(server, counted, monkeypatch):
+async def test_a_finished_call_is_never_answered_from_before_it(
+    server, counted, monkeypatch
+):
     monkeypatch.setattr(admin, "FRESH_SECONDS", 0.0)
     seated(server.workspaces.store, "one", session_id="")
     app, stop, (sink,), tasks = await _open(server, monkeypatch, poll=60.0)
@@ -752,7 +802,9 @@ async def test_a_finished_call_is_never_answered_from_before_it(server, counted,
         await _until(lambda: len(sink) == 1, "the first event")
         asked = len(counted)
         await _request(app, "GET", "/admin/workspaces")
-        assert len(counted) == asked, "an unchanged list within the bound was computed again"
+        assert len(counted) == asked, (
+            "an unchanged list within the bound was computed again"
+        )
         server.bus.publish(_finished())
         await _request(app, "GET", "/admin/workspaces")
         assert len(counted) == asked + 1

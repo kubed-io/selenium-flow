@@ -32,9 +32,7 @@ def is_complete(path) -> bool:
     file (opened without following links or blocking); other faults propagate.
     """
     try:
-        fd = os.open(
-            path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
-        )
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
     except OSError as exc:
         if isinstance(exc, FileNotFoundError) or exc.errno == errno.ELOOP:
             return False

@@ -408,8 +408,9 @@ def _deep(obj, forms: Forms):
         return scrub(obj, forms)
     if isinstance(obj, dict):
         return {
-            _deep(key, forms) if isinstance(key, (str, tuple, frozenset)) else key:
-            _deep(value, forms)
+            _deep(key, forms)
+            if isinstance(key, (str, tuple, frozenset))
+            else key: _deep(value, forms)
             for key, value in obj.items()
         }
     if isinstance(obj, list):
@@ -486,9 +487,7 @@ def scrub_error(exc: BaseException, forms: Forms) -> None:
             for name, value in list(attributes.items()):
                 if isinstance(value, str):
                     attributes[name] = scrub(value, forms)
-                elif isinstance(value, list) and all(
-                    isinstance(v, str) for v in value
-                ):
+                elif isinstance(value, list) and all(isinstance(v, str) for v in value):
                     attributes[name] = [scrub(v, forms) for v in value]
         notes = getattr(err, "__notes__", None)
         if isinstance(notes, list):

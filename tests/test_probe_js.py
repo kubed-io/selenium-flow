@@ -49,11 +49,11 @@ PAGE = (
     '<li id=navrow><a href="/a">Alpha</a><a href="/b">Beta</a></li>'
     "<button class=pub><span>Publish</span></button>"
     "<form><input type=hidden name=csrf value=1>"
-    '<span id=lbl>Email</span><span id=req>(required)</span>'
+    "<span id=lbl>Email</span><span id=req>(required)</span>"
     '<input name=email aria-labelledby="lbl req">'
     "<button disabled>Save</button></form>"
     '<a href="/one">Open</a><a href="/two">Open</a>'
-    '<div role=heading>Not a control</div>'
+    "<div role=heading>Not a control</div>"
 )
 
 
@@ -149,7 +149,9 @@ def test_the_failure_says_click_when_the_trigger_says_click(browser_page):
 
     actions, session = browser_page
     with pytest.raises(TimeoutException) as timed_out:
-        actions.interact(session, "click", selector={"css": 'a[href="/profile"]'}, wait_timeout=1)
+        actions.interact(
+            session, "click", selector={"css": 'a[href="/profile"]'}, wait_timeout=1
+        )
     message = str(timed_out.value)
     assert "#acctbtn" in message
     assert 'interact(action="click")' in message
@@ -172,7 +174,9 @@ def test_no_text_xpath_for_an_element_whose_text_is_its_children(browser_page):
 
     # And the rule is not too wide: a label wrapped in one span is still the
     # element's own text, which is what <button><span>Save</span></button> is.
-    wrapped = next(e for e in listed if e.get("name") == "Publish" and e["role"] == "button")
+    wrapped = next(
+        e for e in listed if e.get("name") == "Publish" and e["role"] == "button"
+    )
     assert wrapped["xpath"] == '//button[normalize-space()="Publish"]'
 
 
@@ -186,7 +190,8 @@ def test_every_selector_it_hands_out_resolves_to_that_element(browser_page):
     driver = actions.grid.reconnect(session)
     for entry in actions.outline(session, interactive=False, limit=200)["elements"]:
         how, selector = (
-            (By.CSS_SELECTOR, entry["css"]) if entry.get("css")
+            (By.CSS_SELECTOR, entry["css"])
+            if entry.get("css")
             else (By.XPATH, entry["xpath"])
         )
         found = driver.find_elements(how, selector)
@@ -218,7 +223,10 @@ def test_a_covered_click_says_what_is_on_top(browser_page):
     )
     with pytest.raises(ElementClickInterceptedException) as refused:
         actions.interact(
-            session, "click", selector={"css": "#under"}, url="data:text/html," + quote(covered)
+            session,
+            "click",
+            selector={"css": "#under"},
+            url="data:text/html," + quote(covered),
         )
     assert "div#cover is on top of it" in str(refused.value)
 

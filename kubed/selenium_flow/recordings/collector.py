@@ -349,7 +349,9 @@ class Collector:
             where = ", ".join(sorted(k for k in failed if k)) or "the data directory"
             log.warning(
                 "recordings: notes cannot be read for %s (%s); retrying every %ss",
-                where, ", ".join(sorted(set(failed.values()))), self.tick,
+                where,
+                ", ".join(sorted(set(failed.values()))),
+                self.tick,
             )
         elif not failed and self._unread_logged:
             self._unread_logged = False
@@ -442,7 +444,9 @@ class Collector:
                     log.warning(
                         "recordings: a note for %s could not be removed (%s); "
                         "retrying every %ss",
-                        owed.workspace, type(exc).__name__, self.tick,
+                        owed.workspace,
+                        type(exc).__name__,
+                        self.tick,
                     )
                 return
             self._undeleted.discard(owed.grid_id)
@@ -499,7 +503,8 @@ class Collector:
                 log.warning(
                     "recordings: a sweep failed (%s) with %s; retrying every %ss",
                     type(exc).__name__,
-                    f"recordings owed for {', '.join(workspaces)}" if workspaces
+                    f"recordings owed for {', '.join(workspaces)}"
+                    if workspaces
                     else "notes not yet read",
                     self.tick,
                 )
@@ -561,7 +566,8 @@ class Collector:
                     if not owed.discard:
                         log.info(
                             "recordings: %s/%s ends without a trailer; filed as it is",
-                            owed.workspace, name_for(owed.opened),
+                            owed.workspace,
+                            name_for(owed.opened),
                         )
                     await self._file(owed, match[0])
                 continue
@@ -611,7 +617,9 @@ class Collector:
             # The inbox name carries the Grid id; the operator's log never does.
             log.warning(
                 "recordings: could not file %s/%s: %s",
-                owed.workspace, name_for(owed.opened), type(exc).__name__,
+                owed.workspace,
+                name_for(owed.opened),
+                type(exc).__name__,
             )
             return
         await self._forget(owed, entry["name"])
@@ -629,7 +637,8 @@ class Collector:
         except OSError as exc:
             log.warning(
                 "recordings: could not discard a video for %s: %s",
-                owed.workspace, type(exc).__name__,
+                owed.workspace,
+                type(exc).__name__,
             )
             return
         await self._forget(owed)
@@ -664,11 +673,14 @@ class Collector:
             below = path.relative_to(self.inbox).as_posix()
         except ValueError:
             below = path.name
-        ids = sorted({
-            below[i:i + n]
-            for n in {len(g) for g in owed}
-            for i in range(len(below) - n + 1)
-        } & owed)
+        ids = sorted(
+            {
+                below[i : i + n]
+                for n in {len(g) for g in owed}
+                for i in range(len(below) - n + 1)
+            }
+            & owed
+        )
         if len(ids) > 1:
             if below not in self._ambiguous:
                 self._ambiguous.add(below)
@@ -708,7 +720,8 @@ class Collector:
                 log.warning(
                     "recordings: %d recording(s) cannot be read (%s); they will "
                     "be tried again and nothing owed is dropped while that lasts",
-                    len(faults), type(faults[0]).__name__,
+                    len(faults),
+                    type(faults[0]).__name__,
                 )
         else:
             self._fault_logged = False
@@ -758,7 +771,8 @@ class Collector:
             log.warning(
                 "recordings: %d inbox folder(s) cannot be read (%s); recordings "
                 "owed will not be dropped while that lasts",
-                len(unreadable), type(unreadable[0]).__name__,
+                len(unreadable),
+                type(unreadable[0]).__name__,
             )
         return found
 
@@ -780,5 +794,6 @@ class Collector:
         except OSError as exc:
             log.warning(
                 "recordings: could not update a note for %s: %s",
-                owed.workspace, type(exc).__name__,
+                owed.workspace,
+                type(exc).__name__,
             )

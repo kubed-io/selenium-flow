@@ -65,8 +65,12 @@ def _serve(tmp_path):
     with log.open("w") as out:
         server = subprocess.Popen(
             # -S carried over, for a checkout run with site-packages off.
-            [sys.executable, *(["-S"] if sys.flags.no_site else []),
-             "-m", "kubed.selenium_flow"],
+            [
+                sys.executable,
+                *(["-S"] if sys.flags.no_site else []),
+                "-m",
+                "kubed.selenium_flow",
+            ],
             env=env,
             stdout=out,
             stderr=subprocess.STDOUT,
@@ -103,7 +107,10 @@ def _listen(base: str) -> http.client.HTTPResponse:
             "_meta": {
                 "io.modelcontextprotocol/protocolVersion": version,
                 "io.modelcontextprotocol/clientCapabilities": {},
-                "io.modelcontextprotocol/clientInfo": {"name": "test_shutdown", "version": "1"},
+                "io.modelcontextprotocol/clientInfo": {
+                    "name": "test_shutdown",
+                    "version": "1",
+                },
             },
         },
     }

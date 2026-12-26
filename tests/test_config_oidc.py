@@ -50,7 +50,10 @@ def test_the_env_names_follow_the_rule():
 
 
 def test_roles_are_a_comma_list_from_env():
-    assert loaded(environ=ON | {"OIDC_ROLES": "mcp, admin,"})[0].oidc.roles == ["mcp", "admin"]
+    assert loaded(environ=ON | {"OIDC_ROLES": "mcp, admin,"})[0].oidc.roles == [
+        "mcp",
+        "admin",
+    ]
 
 
 def test_all_three_load_with_a_token():

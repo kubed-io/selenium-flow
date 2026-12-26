@@ -46,7 +46,10 @@ def client(data_server):
 def live(data_server):
     """A workspace holding a browser, which is what the admin API addresses."""
     seated(
-        data_server.workspaces.store, KEY, record=Session(session_id="abc"), history=visits("https://x/")
+        data_server.workspaces.store,
+        KEY,
+        record=Session(session_id="abc"),
+        history=visits("https://x/"),
     )
     return data_server
 
@@ -93,7 +96,9 @@ def test_clearing_downloads_empties_the_grid_store(client, live):
         patch.object(browser.Grid, "is_alive", return_value=True),
         patch.object(browser.Grid, "clear_files") as clear,
     ):
-        response = client.delete(f"/admin/workspaces/{KEY}/files/downloads?session=default", headers=AUTH)
+        response = client.delete(
+            f"/admin/workspaces/{KEY}/files/downloads?session=default", headers=AUTH
+        )
     assert response.status_code == 200, response.text
     clear.assert_called_once_with("abc")
     # Screenshots are ours and elsewhere, so clearing the Grid's store leaves
@@ -112,7 +117,9 @@ def test_a_reaped_browser_has_no_downloads_to_clear(client, data_server):
         patch.object(browser.Grid, "is_alive", return_value=False),
         patch.object(browser.Grid, "clear_files") as clear,
     ):
-        response = client.delete(f"/admin/workspaces/{KEY}/files/downloads?session=default", headers=AUTH)
+        response = client.delete(
+            f"/admin/workspaces/{KEY}/files/downloads?session=default", headers=AUTH
+        )
     assert response.status_code == 200, response.text
     clear.assert_not_called()
 
@@ -128,9 +135,7 @@ class _FakeGridResponse:
 
     def raise_for_status(self):
         if self.status_code >= 400:
-            raise requests.HTTPError(
-                f"{self.status_code} Server Error", response=self
-            )
+            raise requests.HTTPError(f"{self.status_code} Server Error", response=self)
 
 
 def test_a_grid_500_on_clear_is_not_reported_as_success(client, live):
@@ -141,7 +146,9 @@ def test_a_grid_500_on_clear_is_not_reported_as_success(client, live):
             return_value=_FakeGridResponse(500),
         ),
     ):
-        response = client.delete(f"/admin/workspaces/{KEY}/files/downloads?session=default", headers=AUTH)
+        response = client.delete(
+            f"/admin/workspaces/{KEY}/files/downloads?session=default", headers=AUTH
+        )
     assert response.status_code >= 500, response.text
     # The Grid's own error text never reaches the caller verbatim; only the
     # errors.py-decided message does.
@@ -158,7 +165,9 @@ def test_a_grid_404_on_clear_is_success(client, live):
             return_value=_FakeGridResponse(404),
         ),
     ):
-        response = client.delete(f"/admin/workspaces/{KEY}/files/downloads?session=default", headers=AUTH)
+        response = client.delete(
+            f"/admin/workspaces/{KEY}/files/downloads?session=default", headers=AUTH
+        )
     assert response.status_code == 200, response.text
 
 
@@ -199,12 +208,19 @@ def test_the_admin_keeps_only_out_of_a_folder_a_file_leaves(client, live, folder
     assert response.status_code == 400
 
 
-def test_the_admin_keep_refuses_a_key_that_owns_no_library(client, data_server, tmp_path):
+def test_the_admin_keep_refuses_a_key_that_owns_no_library(
+    client, data_server, tmp_path
+):
     """The keep route resolves the key through `library(key)`, as the delete and
     clear handlers do, so a stored key that cannot be a directory is refused
     with that reason rather than reaching the store as a raw name."""
     stale = "named:desktop"
-    seated(data_server.workspaces.store, stale, record=Session(session_id=""), history=visits("https://x/"))
+    seated(
+        data_server.workspaces.store,
+        stale,
+        record=Session(session_id=""),
+        history=visits("https://x/"),
+    )
     response = client.post(
         f"/admin/workspaces/{stale}/files/screenshots/shot.png/keep", headers=AUTH
     )
@@ -214,9 +230,7 @@ def test_the_admin_keep_refuses_a_key_that_owns_no_library(client, data_server, 
 
 
 def test_the_screenshot_route_serves_a_signed_file(client, live):
-    live.flows.write_file(
-        WORKSPACE, "shot.png", b"\x89PNG\r\n\x1a\n", SCREENSHOTS_DIR
-    )
+    live.flows.write_file(WORKSPACE, "shot.png", b"\x89PNG\r\n\x1a\n", SCREENSHOTS_DIR)
     with (
         patch.object(browser.Grid, "is_alive", return_value=True),
         patch.object(browser.Grid, "files", return_value=[]),
@@ -271,7 +285,12 @@ def test_the_workspace_row_counts_each_section(client, live):
         ),
     ):
         row = client.get("/admin/workspaces", headers=AUTH).json()["workspaces"][0]
-    assert row["counts"] == {"downloads": 1, "screenshots": 1, "recordings": 0, "files": 1}
+    assert row["counts"] == {
+        "downloads": 1,
+        "screenshots": 1,
+        "recordings": 0,
+        "files": 1,
+    }
     assert row["files_count"] == 3
 
 
@@ -314,8 +333,11 @@ def test_every_files_endpoint_needs_the_token(client, method, path):
 
 
 def test_recordings_are_listed_counted_cleared_and_kept(client, live):
-    seated(live.workspaces.store, KEY,
-        record=Session(session_id="abc", settings={"record": True}), history=visits("https://x/"),
+    seated(
+        live.workspaces.store,
+        KEY,
+        record=Session(session_id="abc", settings={"record": True}),
+        history=visits("https://x/"),
     )
     live.flows.write_file(WORKSPACE, "rec-1.mp4", b"v", RECORDINGS_DIR)
     live.flows.write_file(WORKSPACE, "rec-2.mp4", b"w", RECORDINGS_DIR)
@@ -336,13 +358,16 @@ def test_recordings_are_listed_counted_cleared_and_kept(client, live):
     )
     assert kept.status_code == 200, kept.text
     assert kept.json()["uri"] == "workspace://files/rec-1.mp4"
-    assert [f["name"] for f in live.flows.files(WORKSPACE, RECORDINGS_DIR)] == ["rec-2.mp4"]
+    assert [f["name"] for f in live.flows.files(WORKSPACE, RECORDINGS_DIR)] == [
+        "rec-2.mp4"
+    ]
 
     cleared = client.delete(f"/admin/workspaces/{KEY}/files/recordings", headers=AUTH)
     assert cleared.status_code == 200 and cleared.json()["cleared"] == 1
     assert live.flows.files(WORKSPACE, RECORDINGS_DIR) == []
     assert sorted(f["name"] for f in live.flows.files(WORKSPACE)) == [
-        "rec-1.mp4", "report.pdf",
+        "rec-1.mp4",
+        "report.pdf",
     ]
     assert len(live.flows.notes()) == 1
 
@@ -401,7 +426,6 @@ def test_an_admin_file_or_session_route_reads_the_store_off_the_event_loop(
     assert on_loop == []
 
 
-
 def test_ending_a_session_whose_store_read_fails_answers_json(
     client, live, monkeypatch
 ):
@@ -409,6 +433,8 @@ def test_ending_a_session_whose_store_read_fails_answers_json(
         raise RuntimeError("redis is down")
 
     monkeypatch.setattr(live.workspaces.store, "get", down)
-    answered = client.delete(f"/admin/workspaces/{KEY}/session?session=default", headers=AUTH)
+    answered = client.delete(
+        f"/admin/workspaces/{KEY}/session?session=default", headers=AUTH
+    )
     assert answered.status_code >= 500
     assert answered.json() == {"error": "redis is down"}

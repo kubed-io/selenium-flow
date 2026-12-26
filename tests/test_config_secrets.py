@@ -28,29 +28,55 @@ def _catalogue(dirs, entries, environ=None):
 
 
 def test_config_merges_description_and_leash_over_a_directory(dirs):
-    cat = _catalogue(dirs, {"grafana": {"description": "Viewer", "allowed_urls": ["https://grafana.example.com"]}})
+    cat = _catalogue(
+        dirs,
+        {
+            "grafana": {
+                "description": "Viewer",
+                "allowed_urls": ["https://grafana.example.com"],
+            }
+        },
+    )
     e = cat.entry("grafana")
     assert e["description"] == "Viewer"
     assert e["allowed_urls"] == ["https://grafana.example.com"] and e["restricted"]
     assert "allowed_urls_rejected" not in e  # the config replaced the broken file
     assert e["keys"] == ["password", "username"]
-    assert e["origins"] == [{"source": "filesystem", "location": str(dirs)}, {"source": "config", "location": CFG}]
+    assert e["origins"] == [
+        {"source": "filesystem", "location": str(dirs)},
+        {"source": "config", "location": CFG},
+    ]
     assert cat.allows("grafana", "https://grafana.example.com/login")
 
 
 def test_a_config_key_replaces_a_file_key_of_the_same_name(dirs):
-    cat = _catalogue(dirs, {"grafana": {"keys": {"password": {"env": "GF_PW"}}}}, {"GF_PW": "from-env"})
+    cat = _catalogue(
+        dirs,
+        {"grafana": {"keys": {"password": {"env": "GF_PW"}}}},
+        {"GF_PW": "from-env"},
+    )
     assert cat.value("grafana", "password") == "from-env"
     assert cat.value("grafana", "username") == "viewer"
-    assert cat.entry("grafana")["key_sources"]["password"] == {"from": "env", "name": "GF_PW"}
+    assert cat.entry("grafana")["key_sources"]["password"] == {
+        "from": "env",
+        "name": "GF_PW",
+    }
     assert cat.entry("grafana")["key_sources"]["username"] == {"from": "filesystem"}
 
 
 def test_a_secret_defined_whole_in_config(tmp_path):
     token = tmp_path / "token"
     token.write_text("abc\n")
-    cat = _catalogue(None, {"admin": {"allowed_urls": ["https://s.example.com"],
-                                      "keys": {"token": {"file": str(token)}, "user": {"env": "U"}}}}, {"U": "me"})
+    cat = _catalogue(
+        None,
+        {
+            "admin": {
+                "allowed_urls": ["https://s.example.com"],
+                "keys": {"token": {"file": str(token)}, "user": {"env": "U"}},
+            }
+        },
+        {"U": "me"},
+    )
     assert cat is not None  # secrets are on with entries alone
     assert cat.value("admin", "token") == "abc" and cat.value("admin", "user") == "me"
     e = cat.entry("admin")
@@ -59,16 +85,36 @@ def test_a_secret_defined_whole_in_config(tmp_path):
 
 
 def test_an_unresolved_key_is_listed_with_its_reason_and_refused_with_it():
-    cat = _catalogue(None, {"github": {"allowed_urls": ["https://github.com"],
-                                       "keys": {"token": {"env": "GITHUB_TOKEN"}}}}, {})
-    assert cat.entry("github")["keys_unresolved"] == [{"key": "token", "reason": "env GITHUB_TOKEN is not set"}]
+    cat = _catalogue(
+        None,
+        {
+            "github": {
+                "allowed_urls": ["https://github.com"],
+                "keys": {"token": {"env": "GITHUB_TOKEN"}},
+            }
+        },
+        {},
+    )
+    assert cat.entry("github")["keys_unresolved"] == [
+        {"key": "token", "reason": "env GITHUB_TOKEN is not set"}
+    ]
     assert cat.unresolved("github", "token") == "env GITHUB_TOKEN is not set"
     with pytest.raises(secrets.Refused, match="GITHUB_TOKEN is not set"):
-        secrets.bind(cat, {"name": "github", "key": "token"}, "https://github.com", tool="write")
+        secrets.bind(
+            cat, {"name": "github", "key": "token"}, "https://github.com", tool="write"
+        )
 
 
 def test_an_inline_value_is_marked_and_never_listed():
-    cat = _catalogue(None, {"demo": {"allowed_urls": ["https://d.example"], "keys": {"password": {"value": "s3cret"}}}})
+    cat = _catalogue(
+        None,
+        {
+            "demo": {
+                "allowed_urls": ["https://d.example"],
+                "keys": {"password": {"value": "s3cret"}},
+            }
+        },
+    )
     assert cat.entry("demo")["inline_keys"] == ["password"]
     assert "s3cret" not in str(cat.shared_view().listing())
     assert cat.value("demo", "password") == "s3cret"
@@ -76,10 +122,17 @@ def test_an_inline_value_is_marked_and_never_listed():
 
 def test_an_env_key_is_read_at_bind_time_not_at_listing():
     environ = {"U": "one"}
-    cat = _catalogue(None, {"d": {"allowed_urls": ["https://x.example"], "keys": {"u": {"env": "U"}}}}, environ)
+    cat = _catalogue(
+        None,
+        {"d": {"allowed_urls": ["https://x.example"], "keys": {"u": {"env": "U"}}}},
+        environ,
+    )
     cat.shared_view().listing()
     environ["U"] = "two"
-    assert secrets.bind(cat, {"name": "d", "key": "u"}, "https://x.example", tool="write") == "two"
+    assert (
+        secrets.bind(cat, {"name": "d", "key": "u"}, "https://x.example", tool="write")
+        == "two"
+    )
 
 
 def test_no_dirs_and_no_entries_is_off():

@@ -40,7 +40,10 @@ SIGNED_OVER = live_module.socket_path(W1)
 def signed(*args, **kw):
     """A link for `w1`'s head as the mint makes one: signed over its key,
     sent as the workspace and `?session=`."""
-    return f"{SOCKET}?session=default&" + links.sign(SIGNED_OVER, *args, **kw).partition("?")[2]
+    return (
+        f"{SOCKET}?session=default&"
+        + links.sign(SIGNED_OVER, *args, **kw).partition("?")[2]
+    )
 
 
 def build(prefix="", token=TOKEN, **live):
@@ -55,14 +58,24 @@ def build(prefix="", token=TOKEN, **live):
     # The Grid still lists the browser, so a tunnel's close asks nothing real.
     server.actions.grid.listing = lambda: (1, {GRID_ID: 300})
     store = server.workspaces.store
-    seated(store, "w1", session_id=GRID_ID,
+    seated(
+        store,
+        "w1",
+        session_id=GRID_ID,
         opened_at=1_700_000_000.0,
         ran={"live_view": True},
     )
     seated(store, "idle", session_id="")
-    seated(store, "novnc", session_id="g-other", ran={"live_view": False},
+    seated(
+        store,
+        "novnc",
+        session_id="g-other",
+        ran={"live_view": False},
     )
-    seated(store, "headless", session_id="g-headless",
+    seated(
+        store,
+        "headless",
+        session_id="g-headless",
         ran={"live_view": True},
         settings={"headless": True},
         set_by={"headless": "caller"},
@@ -91,13 +104,17 @@ def server(hub):
 
 
 def mint(client):
-    return client.get("/admin/workspaces/w1/live?session=default", headers=AUTH).json()["url"]
+    return client.get("/admin/workspaces/w1/live?session=default", headers=AUTH).json()[
+        "url"
+    ]
 
 
 def test_the_mint_answers_a_signed_url_bound_to_the_admin(client):
     body = client.get("/admin/workspaces/w1/live?session=default", headers=AUTH).json()
     assert body["heartbeat"] == 10 and body["grace"] == 30
-    assert body["url"].startswith("/admin/workspaces/w1/live/socket?session=default&exp=")
+    assert body["url"].startswith(
+        "/admin/workspaces/w1/live/socket?session=default&exp="
+    )
     assert "by=admin" in body["url"]
 
 
@@ -116,7 +133,9 @@ def test_the_mint_is_behind_the_admin_door(client):
 )
 def test_the_mint_refuses_with_404_and_a_reason(hub, name, enabled, reason):
     client = TestClient(build(enabled=enabled).mcp.server.http_app())
-    answered = client.get(f"/admin/workspaces/{name}/live?session=default", headers=AUTH)
+    answered = client.get(
+        f"/admin/workspaces/{name}/live?session=default", headers=AUTH
+    )
     assert answered.status_code == 404
     assert answered.json() == {"error": reason}
 
@@ -150,7 +169,9 @@ def test_an_altered_or_missing_link_closes_4401(client, change):
         url = url.split("?")[0] + "?session=default"  # named, but unsigned
     else:
         name, value = change.split("=")
-        pairs = [(k, value if k == name else v) for k, v in parse_qsl(urlsplit(url).query)]
+        pairs = [
+            (k, value if k == name else v) for k, v in parse_qsl(urlsplit(url).query)
+        ]
         url = url.split("?")[0] + "?" + "&".join(f"{k}={v}" for k, v in pairs)
     gone = closed_with(client, url)
     assert (gone.code, gone.reason) == (4401, "unauthorized")
@@ -223,7 +244,9 @@ def test_a_4004_refusal_is_a_refused_audit_line(hub, caplog, name, enabled, reas
     client = TestClient(build(enabled=enabled).mcp.server.http_app())
     with caplog.at_level(logging.INFO, logger="kubed.selenium_flow.live"):
         gone = closed_with(
-            client, f"/admin/workspaces/{name}/live/socket?session=default", headers=AUTH
+            client,
+            f"/admin/workspaces/{name}/live/socket?session=default",
+            headers=AUTH,
         )
     assert (gone.code, gone.reason) == (4004, reason)
     warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
@@ -267,13 +290,15 @@ def test_the_payload_says_when_live_is_off(hub):
 
 
 def test_an_unbound_link_never_opens_the_socket(client):
-    gone = closed_with(client, SOCKET + "?session=default&" + links.sign(SOCKET, TOKEN, 60).partition("?")[2])
+    gone = closed_with(
+        client,
+        SOCKET + "?session=default&" + links.sign(SOCKET, TOKEN, 60).partition("?")[2],
+    )
     assert (gone.code, gone.reason) == (4401, "unauthorized")
 
 
 def test_a_link_for_one_workspace_opens_no_other(client, server):
-    seated(server.workspaces.store, "w2", session_id="g-2", ran={"live_view": True}
-    )
+    seated(server.workspaces.store, "w2", session_id="g-2", ran={"live_view": True})
     url = mint(client).replace("/w1/", "/w2/")
     gone = closed_with(client, url)
     assert (gone.code, gone.reason) == (4401, "unauthorized")
@@ -284,7 +309,9 @@ def test_without_a_token_the_url_is_unsigned_and_the_viewer_is_open(
 ):
     password = tmp_path / "vnc"
     password.write_text("secret\n")
-    client = TestClient(build(token=None, password_file=str(password)).mcp.server.http_app())
+    client = TestClient(
+        build(token=None, password_file=str(password)).mcp.server.http_app()
+    )
     url = client.get("/admin/workspaces/w1/live?session=default").json()["url"]
     assert url == SOCKET + "?session=default"
     with (
@@ -328,9 +355,9 @@ class Wire:
 def dead_viewer():
     scope = {"type": "websocket", "path": "/", "headers": [], "query_string": b""}
     socket = WebSocket(scope, Wire().receive, Wire().send)
-    socket.application_state = socket.client_state = (
-        __import__("starlette.websockets", fromlist=["x"]).WebSocketState.CONNECTED
-    )
+    socket.application_state = socket.client_state = __import__(
+        "starlette.websockets", fromlist=["x"]
+    ).WebSocketState.CONNECTED
     return live_module._Viewer(socket)
 
 
@@ -355,12 +382,14 @@ def test_a_failure_after_accept_closes_1011_and_logs_its_type(
     client = TestClient(server.mcp.server.http_app())
     url = mint(client)
     if failing == "store":
+
         def boom(_key):
             raise RuntimeError("redis://user:pw@secret-host blew up")
 
         monkeypatch.setattr(server.workspaces.store, "get", boom)
         headers = {}
     else:
+
         async def admit(_request):
             raise RuntimeError("https://secret-host/jwks blew up")
 
@@ -457,7 +486,9 @@ def test_a_refused_paste_logs_no_text(client, server, typing, caplog):
 def test_paste_with_no_browser_is_404(client, server):
     held(server.tunnels, "idle/default", "admin", "control", "g-idle")
     answered = client.post(
-        "/admin/workspaces/idle/live/paste?session=default", json={"text": "x"}, headers=AUTH
+        "/admin/workspaces/idle/live/paste?session=default",
+        json={"text": "x"},
+        headers=AUTH,
     )
     assert answered.status_code == 404
 
@@ -584,7 +615,11 @@ def left_line(client, monkeypatch, caplog) -> str:
         ws.close(1000)
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
-            found = [m for m in caplog.messages if "left the live view of w1 (a session)" in m]
+            found = [
+                m
+                for m in caplog.messages
+                if "left the live view of w1 (a session)" in m
+            ]
             if found:
                 return found[0]
             time.sleep(0.01)
@@ -626,7 +661,6 @@ def test_leaving_a_browser_the_grid_still_lists_keeps_the_viewer_closed(
     assert "the viewer closed" in left_line(client, monkeypatch, caplog)
 
 
-
 def test_a_paste_is_audited_even_when_the_store_fails_once_it_is_typed(
     client, server, typing, monkeypatch, caplog
 ):
@@ -664,7 +698,8 @@ def test_a_paste_with_an_unreadable_start_time_types_nothing_and_says_so(
         "get",
         lambda key: (
             replace(real(key), opened_at=float("nan"))
-            if isinstance(real(key), Session) else real(key)
+            if isinstance(real(key), Session)
+            else real(key)
         ),
     )
     answered = client.post(PASTE, json={"text": "hello"}, headers=AUTH)

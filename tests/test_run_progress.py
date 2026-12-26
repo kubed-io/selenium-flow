@@ -56,7 +56,9 @@ def slow_server(tmp_path, tmp_path_factory, monkeypatch):
         )
     )
     calling_as(monkeypatch, NAMED)
-    monkeypatch.setattr(server.workspaces, "resolved", lambda name: ("browser-1", "chrome"))
+    monkeypatch.setattr(
+        server.workspaces, "resolved", lambda name: ("browser-1", "chrome")
+    )
     server.ran = []
 
     def navigate(session_id, url=None, **_):
@@ -115,7 +117,9 @@ async def test_one_long_step_keeps_reporting_while_it_waits(slow_server, monkeyp
     assert len(during) >= 4, seen
 
 
-async def test_a_step_that_starts_during_the_first_report_is_still_reported(monkeypatch):
+async def test_a_step_that_starts_during_the_first_report_is_still_reported(
+    monkeypatch,
+):
     """The ticker notes the step it has reported before it enters the
     heartbeat, so a step that starts while the first report is in flight is
     seen as new at the next look, not left for the next beat."""
@@ -361,7 +365,9 @@ async def test_every_field_a_save_or_read_returns_is_published(
     for response in (ran, failed, redacted):
         for line in response.json()["steps"]:
             undeclared = set(line) - set(step)
-            assert not undeclared, f"a FlowRun step does not declare {sorted(undeclared)}"
+            assert not undeclared, (
+                f"a FlowRun step does not declare {sorted(undeclared)}"
+            )
 
 
 def test_a_null_budget_over_http_means_unset_and_is_not_stored(slow_server):

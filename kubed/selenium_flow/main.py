@@ -30,7 +30,7 @@ log = logging.getLogger(__name__)
 
 
 def _secrets_summary(catalogue, conf: SecretsSettings, temp=None) -> str:
-    """"off", or how many directories and how many config entries feed it,
+    """ "off", or how many directories and how many config entries feed it,
     whether workspaces map their own, and where temp secrets live and whether
     they are sealed."""
     if not catalogue.active:

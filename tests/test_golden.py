@@ -74,7 +74,9 @@ async def published(server, resources):
     """What a client that reads resources (``on``) or does not (``off``) is
     shown: the per-request shaping in kubed-mcp's delivery and ``mcp.apps``."""
     info = Implementation(name="a spec-complete client", version="1")
-    async with over_http(server, {"X-MCP-Resources": resources}, client_info=info) as client:
+    async with over_http(
+        server, {"X-MCP-Resources": resources}, client_info=info
+    ) as client:
         tools = await client.list_tools()
     return {
         tool.name: {
@@ -154,7 +156,10 @@ def _measured(row: dict, uri: str) -> dict:
     if path is None or "size" not in row or key not in row:
         return row
     data = path.read_bytes()
-    if row["size"] != len(data) or row[key] != f"sha256:{hashlib.sha256(data).hexdigest()}":
+    if (
+        row["size"] != len(data)
+        or row[key] != f"sha256:{hashlib.sha256(data).hexdigest()}"
+    ):
         return row
     name = relative(uri)
     return {**row, "size": f"<size of {name}>", key: f"<digest of {name}>"}
@@ -267,7 +272,8 @@ async def plugin_surface(
             *(
                 row["uri"]
                 for row in cell["resources/list"]
-                if row["uri"].startswith("skill://") and row["uri"].endswith("/SKILL.md")
+                if row["uri"].startswith("skill://")
+                and row["uri"].endswith("/SKILL.md")
             ),
         ]
         cell["skills/get"] = {
@@ -306,7 +312,9 @@ async def plugin_surface(
             uris += [entry["uri"], *(row["uri"] for row in entry["resources"])]
             uris.append(entry["uri"].removesuffix("SKILL.md") + "_manifest")
         uris += files
-        uris += [f"{folder}/_index.{kind}" for folder in folders for kind in ("md", "json")]
+        uris += [
+            f"{folder}/_index.{kind}" for folder in folders for kind in ("md", "json")
+        ]
         uris = list(dict.fromkeys(uris))
         reads = {}
         for uri in uris:
@@ -447,6 +455,7 @@ class Submitting(FakeActions):
 
 def reports(monkeypatch):
     """The fixture matrix of ``test_flowrun``, each run on a fresh clock."""
+
     def clocked(runner):
         monkeypatch.setattr(flowrun, "time", FakeClock())
         return runner()
@@ -499,9 +508,7 @@ def reports(monkeypatch):
             "b",
             timeout=2,
         ),
-        "cancelled": lambda: run(
-            FakeActions(), flow(SIMPLE), "b", stop=cancelled
-        ),
+        "cancelled": lambda: run(FakeActions(), flow(SIMPLE), "b", stop=cancelled),
         "redacted_url": lambda: run(
             Submitting(), flow(secret_write), "b", catalogue=Vault()
         ),
@@ -545,12 +552,15 @@ def test_the_admin_workspace_listing_is_what_it_was(tmp_path):
         "saved_at": NOW - 30,
     }
     store = server.workspaces.store
-    seated(store, "live",
-        record=Session(session_id="live-1", opened_at=NOW - 600), history=visits(
-            "https://app.example.com/x", now=NOW - 60
-        ),
+    seated(
+        store,
+        "live",
+        record=Session(session_id="live-1", opened_at=NOW - 600),
+        history=visits("https://app.example.com/x", now=NOW - 60),
     )
-    seated(store, "detached",
+    seated(
+        store,
+        "detached",
         record=Session(
             session_id="",
             opened_at=NOW - 7200,
@@ -566,9 +576,12 @@ def test_the_admin_workspace_listing_is_what_it_was(tmp_path):
             ],
             ran={"version": "142.0", "node": "node-firefox-1", "live_view": True},
             ended={"at": NOW - 3500, "by": "admin"},
-        ), history=visits("https://mail.example.org/inbox", now=NOW - 3600),
+        ),
+        history=visits("https://mail.example.org/inbox", now=NOW - 3600),
     )
-    seated(store, "sited",
+    seated(
+        store,
+        "sited",
         record=Session(session_id="", opened_at=NOW - 1800).with_site_data(site_data),
         history=visits("https://app.example.com/x", now=NOW - 90),
     )
@@ -577,12 +590,17 @@ def test_the_admin_workspace_listing_is_what_it_was(tmp_path):
         opened_at=NOW - 300,
         reopened={"browser": "live-1", "report": {"restored": 1, "skipped": 0}},
     )
-    seated(store, "reopened", record=reopened,
+    seated(
+        store,
+        "reopened",
+        record=reopened,
         history=visits("https://app.example.com/y", now=NOW - 20),
     )
     # Pinned: each row's state and last use are judged by this clock.
     server.workspaces.clock = lambda: NOW
-    body = TestClient(server.mcp.server.http_app(), headers=AUTH).get("/admin/workspaces")
+    body = TestClient(server.mcp.server.http_app(), headers=AUTH).get(
+        "/admin/workspaces"
+    )
     assert body.status_code == 200
     compare("admin-workspaces.json", normalised(body.json()))
 
@@ -718,8 +736,14 @@ def twin(monkeypatch):
     reach it through the real `Workspaces.act`.
     """
     double = Acting()
-    for name in ("navigate", "extract", "write", "interact", "screenshot",
-                 "save_site_data"):
+    for name in (
+        "navigate",
+        "extract",
+        "write",
+        "interact",
+        "screenshot",
+        "save_site_data",
+    ):
         monkeypatch.setattr(Actions, name, handed_to(double, name))
     server = untabbed(SeleniumMCP({**SETTINGS}))
     server.actions.grid = double.grid
@@ -769,8 +793,7 @@ async def test_the_tool_and_the_endpoint_answer_alike(twin, tool, route, args):
         assert base64.b64decode(image.data) == base64.b64decode(by_http.pop("image"))
         # The tool says beside the image only what a caller cannot derive.
         by_http = {
-            k: v for k, v in by_http.items()
-            if k in ("file", "file_error", "site_data")
+            k: v for k, v in by_http.items() if k in ("file", "file_error", "site_data")
         }
     assert json.dumps(by_tool, sort_keys=True) == json.dumps(by_http, sort_keys=True)
     # What was asked of the action is the same too, up to the arguments a

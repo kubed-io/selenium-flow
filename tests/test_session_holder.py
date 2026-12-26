@@ -80,7 +80,9 @@ def test_an_unnamed_read_with_no_session_answers_empty_and_makes_nothing():
     before = {**store.records(), **store.sessions_of("shop")}
     context = workspaces.describe(as_(FIRST))
     assert (context["session"], context["main"], context["live"]) == (
-        "first", False, False,
+        "first",
+        False,
+        False,
     )
     assert context["url"] is None
     assert {**store.records(), **store.sessions_of("shop")} == before
@@ -185,9 +187,14 @@ def test_an_admin_route_is_not_held():
     server = build()
     store = server.workspaces.store
     seated(
-        store, "w1", "first", holder="sub-a", session_id="g-first",
+        store,
+        "w1",
+        "first",
+        holder="sub-a",
+        session_id="g-first",
         ran={"live_view": True},
-        settings={"capture": True}, set_by={"capture": "caller"},
+        settings={"capture": True},
+        set_by={"capture": "caller"},
     )
     client = TestClient(server.mcp.server.http_app(), headers=AUTH)
     base = "/admin/workspaces/w1"
@@ -303,9 +310,7 @@ def _clocked(monkeypatch, ttl=100, sub_ttl=10):
     the wall time the manager stamps moved together by hand."""
     clock = Clock(0.0)
     monkeypatch.setattr(workspaces_module, "time", SimpleNamespace(time=clock))
-    workspaces, store, _ = built(
-        MemoryStore(ttl=ttl, sub_ttl=sub_ttl, clock=clock)
-    )
+    workspaces, store, _ = built(MemoryStore(ttl=ttl, sub_ttl=sub_ttl, clock=clock))
     return workspaces, store, clock
 
 
@@ -332,7 +337,8 @@ def test_the_first_to_open_heads_the_list():
     assert shared_of(store, "shop").sessions == ["first", "second"]
     assert (first["main"], second["main"]) == (True, False)
     assert _names(workspaces.describe(as_(SECOND))) == [
-        ("first", True), ("second", False),
+        ("first", True),
+        ("second", False),
     ]
     assert workspaces.describe(as_(FIRST))["main"] is True
     assert workspaces.describe(as_(SECOND))["main"] is False

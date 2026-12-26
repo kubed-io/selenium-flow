@@ -168,9 +168,7 @@ def open_regular(path: Path) -> int:
     reading past the check, never blocking.
     """
     try:
-        fd = os.open(
-            path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
-        )
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
     except OSError as exc:
         if exc.errno == errno.ELOOP:
             raise OSError(errno.EINVAL, "not a regular file") from exc
@@ -255,7 +253,8 @@ class WorkspaceLayout:
             # The type only: a store's error text can carry its address.
             log.warning(
                 "workspace %s: its record's expiry follows at its next write: %s",
-                workspace, type(exc).__name__,
+                workspace,
+                type(exc).__name__,
             )
 
     def _resolved(self, *parts: str) -> Path:
@@ -515,7 +514,9 @@ class FlowStore(WorkspaceLayout):
             shared = self._library(GLOBAL_WORKSPACE)
             offered = self._shared_offered(workspace, own, shared)
             counts.update(
-                tag for name, carried in shared.tags if name in offered
+                tag
+                for name, carried in shared.tags
+                if name in offered
                 for tag in carried
             )
         return dict(sorted(counts.items()))
@@ -682,8 +683,13 @@ class FileStore(WorkspaceLayout):
             self._retain(workspace)
 
     def move_in(
-        self, workspace: str, source: Path, name: str, folder: str,
-        *, strict: bool = False,
+        self,
+        workspace: str,
+        source: Path,
+        name: str,
+        folder: str,
+        *,
+        strict: bool = False,
     ) -> dict:
         """Take ``source`` into a folder under the first free name, and remove it.
 
@@ -722,9 +728,10 @@ class FileStore(WorkspaceLayout):
                         staged = target.with_name(
                             f".{target.name}.{uuid.uuid4().hex}.tmp"
                         )
-                        with staged.open("xb") as out, os.fdopen(
-                            os.dup(held), "rb"
-                        ) as src:
+                        with (
+                            staged.open("xb") as out,
+                            os.fdopen(os.dup(held), "rb") as src,
+                        ):
                             shutil.copyfileobj(src, out, 1024 * 1024)
                         staged.chmod(stat.S_IMODE(held_stat.st_mode))
                         os.utime(
@@ -753,7 +760,10 @@ class FileStore(WorkspaceLayout):
 
     @staticmethod
     def _release(
-        workspace: str, source: Path, target: Path, strict: bool = False,
+        workspace: str,
+        source: Path,
+        target: Path,
+        strict: bool = False,
         held_stat: os.stat_result | None = None,
     ) -> None:
         """Remove the moved file's source. If a racing move took it first, this
@@ -776,13 +786,13 @@ class FileStore(WorkspaceLayout):
         try:
             if held_stat is not None:
                 now = os.lstat(source)
-                if not (
-                    stat.S_ISREG(now.st_mode) and os.path.samestat(now, held_stat)
-                ):
+                if not (stat.S_ISREG(now.st_mode) and os.path.samestat(now, held_stat)):
                     log.warning(
                         "%s/%s/%s is in place, but its original name now holds "
                         "a different file, which was left alone",
-                        workspace, target.parent.name, target.name,
+                        workspace,
+                        target.parent.name,
+                        target.name,
                     )
                     return
             source.unlink()
@@ -798,7 +808,10 @@ class FileStore(WorkspaceLayout):
             log.warning(
                 "%s/%s/%s is in place, but its original could not be removed "
                 "(%s) and was left where it was",
-                workspace, target.parent.name, target.name, type(exc).__name__,
+                workspace,
+                target.parent.name,
+                target.name,
+                type(exc).__name__,
             )
 
     @staticmethod

@@ -40,7 +40,6 @@ def pointer(page: str) -> str:
     """
     if page not in PAGES:
         raise ValueError(
-            f"{page!r} is not a reference the skills ship — one of: "
-            + ", ".join(PAGES)
+            f"{page!r} is not a reference the skills ship — one of: " + ", ".join(PAGES)
         )
     return f"{root(PAGES[page])}/references/{page}"

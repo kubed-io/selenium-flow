@@ -112,7 +112,7 @@ def repointed(uri, acted: str, own: str):
     if not isinstance(uri, str) or acted == own:
         return uri
     for root, roots in (("workspace://", STATE), ("session://", (DOWNLOADS,))):
-        path = uri[len(root):] if uri.startswith(root) else ""
+        path = uri[len(root) :] if uri.startswith(root) else ""
         if path.partition("/")[0].partition("?")[0] in roots:
             return pointer(acted, own, path)
     return uri

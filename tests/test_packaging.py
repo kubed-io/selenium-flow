@@ -43,7 +43,11 @@ def image_trigger_paths() -> list[set[str]]:
     # implements — so it cannot be looked up by the string "on".
     spec = yaml.safe_load(IMAGE_WORKFLOW.read_text())
     triggers = spec.get("on", spec.get(True))
-    return [set(t["paths"]) for t in triggers.values() if isinstance(t, dict) and "paths" in t]
+    return [
+        set(t["paths"])
+        for t in triggers.values()
+        if isinstance(t, dict) and "paths" in t
+    ]
 
 
 def test_the_workflow_has_the_path_filters_this_is_about():
@@ -132,7 +136,7 @@ def test_every_source_package_is_declared():
     """
     missing = source_packages() - declared_packages()
     assert not missing, (
-        "add to [tool.setuptools] packages in pyproject.toml: " f"{sorted(missing)}"
+        f"add to [tool.setuptools] packages in pyproject.toml: {sorted(missing)}"
     )
 
 
@@ -190,7 +194,7 @@ def test_an_extra_is_appended_whole():
     restart is a config change rather than a different build."""
     data = tomllib.loads(PYPROJECT.read_text())
     extra = data["project"]["optional-dependencies"]["redis"]
-    assert requirements.runtime(data, ["redis"])[-len(extra):] == extra
+    assert requirements.runtime(data, ["redis"])[-len(extra) :] == extra
 
 
 def test_an_extra_that_does_not_exist_says_which_do():
@@ -293,14 +297,18 @@ def test_the_image_carries_the_profile_source_labels():
     ]
     at = [runner.index(line) for line in labels]
     check = next(i for i, ln in enumerate(runner) if "kubed.selenium_flow.server" in ln)
-    assert check < at[0] and at == sorted(at), "after the import check, so a commit busts only the last layers"
+    assert check < at[0] and at == sorted(at), (
+        "after the import check, so a commit busts only the last layers"
+    )
 
 
 def test_the_project_is_installed_with_its_extras():
     """`[redis]` is what lets workspaces survive a restart by an env var rather than a
     different image. `--no-deps` would silently drop it."""
     builder = dockerfile_stages()["builder"]
-    install = next(ln for ln in builder if ln.startswith("pip install --no-cache-dir ."))
+    install = next(
+        ln for ln in builder if ln.startswith("pip install --no-cache-dir .")
+    )
     assert "[redis,telemetry]" in install
     assert "--no-deps" not in install
 
@@ -310,7 +318,9 @@ def test_the_telemetry_extra_is_kubed_mcps_and_nothing_else_carries_it():
     extra = project["optional-dependencies"]["telemetry"]
     assert len(extra) == 1 and extra[0].startswith("kubed-mcp[telemetry]")
     test = project["optional-dependencies"]["test"]
-    assert not [d for d in project["dependencies"] if "telemetry" in d or "pyroscope" in d]
+    assert not [
+        d for d in project["dependencies"] if "telemetry" in d or "pyroscope" in d
+    ]
     # "opentelemetry" contains "telemetry": the tests' own SDK is the one entry allowed.
     assert not [d for d in test if "kubed-mcp[telemetry]" in d or "pyroscope" in d]
     assert all(d.startswith("opentelemetry-sdk") for d in test if "telemetry" in d)
@@ -384,7 +394,7 @@ def test_pip_does_not_ship_inside_the_copied_venv():
     assert "pip uninstall --yes pip" in builder
     # Last, or the steps after it have no pip to run with.
     removal = builder.index("pip uninstall --yes pip")
-    assert not [ln for ln in builder[removal + 1:] if ln.startswith("pip ")]
+    assert not [ln for ln in builder[removal + 1 :] if ln.startswith("pip ")]
 
 
 # --- what a wheel has to contain, beyond the modules ------------------------
@@ -399,7 +409,9 @@ DATA_DIRS = {
 
 
 @pytest.mark.parametrize(("module", "directory"), sorted(DATA_DIRS.items()))
-def test_a_data_directory_is_packaged_beside_the_module_that_reads_it(module, directory):
+def test_a_data_directory_is_packaged_beside_the_module_that_reads_it(
+    module, directory
+):
     """Move the module, move the mapping — or the installed server has no files.
 
     This is invisible to every other test. In a source checkout the fallback
@@ -432,7 +444,9 @@ MANIFEST = ".claude-plugin/plugin.json"
 
 
 def plugin_patterns() -> list[str]:
-    return tomllib.loads(PYPROJECT.read_text())["tool"]["setuptools"]["package-data"][PLUGIN_PACKAGE]
+    return tomllib.loads(PYPROJECT.read_text())["tool"]["setuptools"]["package-data"][
+        PLUGIN_PACKAGE
+    ]
 
 
 def collected(patterns) -> set[str]:
@@ -503,11 +517,17 @@ def test_the_ui_is_built_in_its_own_stage_and_reaches_the_package():
     # Built on the runner's own platform: the output is platform-independent, and
     # a multi-arch build would otherwise run it again under emulation. Any Node:
     # Dependabot moves the tag, and pinning it here would fail every bump.
-    assert re.search(r"^FROM --platform=\$BUILDPLATFORM node:\S+ AS ui$", text, re.MULTILINE)
+    assert re.search(
+        r"^FROM --platform=\$BUILDPLATFORM node:\S+ AS ui$", text, re.MULTILINE
+    )
     assert "npm ci" in text and "npm run build" in text
-    assert re.search(r"^COPY --from=ui \S+ kubed/selenium_flow/http/static$", text, re.MULTILINE)
+    assert re.search(
+        r"^COPY --from=ui \S+ kubed/selenium_flow/http/static$", text, re.MULTILINE
+    )
     # before the project install, so the wheel the venv gets has the UI in it
-    assert text.index("COPY --from=ui") < text.index("pip install --no-cache-dir .[redis,telemetry]")
+    assert text.index("COPY --from=ui") < text.index(
+        "pip install --no-cache-dir .[redis,telemetry]"
+    )
 
 
 def test_the_build_context_leaves_out_node_modules_and_the_built_ui():
@@ -581,8 +601,12 @@ def test_the_image_serves_http_and_compose_names_the_store_engine():
     """kubed-mcp's transport defaults to stdio, so the image bakes http; -e TRANSPORT
     and --transport still win, a config file's transport: does not."""
     assert "ENV TRANSPORT=http" in dockerfile_stages()["runner"]
-    env = yaml.safe_load((REPO / "docker-compose.yaml").read_text())[
-        "services"]["selenium-flow"]["environment"]
+    env = yaml.safe_load((REPO / "docker-compose.yaml").read_text())["services"][
+        "selenium-flow"
+    ]["environment"]
     # Passed through only so the boot refuses it, naming STORE_ENGINE and the redis section.
     assert env["REDIS_URL"] == "${REDIS_URL:-}"
-    assert (env["STORE_ENGINE"], env["REDIS_HOST"]) == ("${STORE_ENGINE:-}", "${REDIS_HOST:-}")
+    assert (env["STORE_ENGINE"], env["REDIS_HOST"]) == (
+        "${STORE_ENGINE:-}",
+        "${REDIS_HOST:-}",
+    )

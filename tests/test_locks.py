@@ -312,9 +312,11 @@ def ended_server(monkeypatch):
 
     from .conftest import TOKEN, calling_as
 
-    server = untabbed(SeleniumMCP(
-        {"grid": {"url": "http://grid.invalid:4444"}, "auth": {"token": TOKEN}}
-    ))
+    server = untabbed(
+        SeleniumMCP(
+            {"grid": {"url": "http://grid.invalid:4444"}, "auth": {"token": TOKEN}}
+        )
+    )
     driver, polling = polling_driver()
     server.actions.grid = Grid(abc=driver)
     # The HTTP test's token and the MCP test's no-principal client each reach it.
@@ -400,8 +402,10 @@ def test_a_call_queued_during_a_flow_step_runs_before_the_next_step():
     """A flow lets go between steps and asks again at once; an unfair lock lets
     it barge back in ahead of a call that queued during the step, which then
     waits the whole run. The queued call goes next."""
-    steps = [{"tool": "navigate", "args": {"url": f"https://{n}.test/"}}
-             for n in range(1, 11)]
+    steps = [
+        {"tool": "navigate", "args": {"url": f"https://{n}.test/"}}
+        for n in range(1, 11)
+    ]
     queued = []
 
     def during_step_one(url):

@@ -6,7 +6,9 @@ from kubed.selenium_flow.recordings import mp4
 
 pytestmark = pytest.mark.unit
 
-BODY = b"\x00\x00\x00\x18ftypisom" + b"\x00" * 16 + b"\x00\x00\x00\x10moof" + b"\x00" * 200
+BODY = (
+    b"\x00\x00\x00\x18ftypisom" + b"\x00" * 16 + b"\x00\x00\x00\x10moof" + b"\x00" * 200
+)
 
 
 def write(tmp_path, data):

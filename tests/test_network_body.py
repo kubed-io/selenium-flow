@@ -52,15 +52,24 @@ def body_of(value, kind="string"):
 def test_text_comes_back_whole_under_the_cap(actions, fed):
     fed.channel.bodies["r1"] = body_of('{"error":"insert failed"}')
     assert actions.network_body("s1", "1.1") == {
-        "id": "1.1", "uri": "workspace://network/1.1", "mime": "application/json",
-        "size": 25, "binary": False, "text": '{"error":"insert failed"}', "truncated": False}
-    assert fed.channel.params("network.getData") == {"dataType": "response", "request": "r1"}
+        "id": "1.1",
+        "uri": "workspace://network/1.1",
+        "mime": "application/json",
+        "size": 25,
+        "binary": False,
+        "text": '{"error":"insert failed"}',
+        "truncated": False,
+    }
+    assert fed.channel.params("network.getData") == {
+        "dataType": "response",
+        "request": "r1",
+    }
 
 
 def test_text_over_100_kb_comes_back_whole_for_the_scrub_to_cut(actions, fed):
     """The action never cuts: `Workspaces` scrubs the whole body, then cuts it
     (`cut_body`), so no cut ends partway into a value."""
-    fed.channel.bodies["r1"] = body_of("é" * 60_000)            # 120 000 bytes
+    fed.channel.bodies["r1"] = body_of("é" * 60_000)  # 120 000 bytes
     got = actions.network_body("s1", "1.1")
     assert got["truncated"] is False and got["text"] == "é" * 60_000
     assert got["size"] == 120_000
@@ -73,21 +82,36 @@ def test_cut_body_cuts_on_a_character_and_marks_it():
 
 
 def test_cut_body_leaves_a_short_or_binary_body_alone():
-    assert cut_body({"text": "ok", "truncated": False}) == {"text": "ok", "truncated": False}
-    assert cut_body({"text": None, "truncated": False}) == {"text": None, "truncated": False}
+    assert cut_body({"text": "ok", "truncated": False}) == {
+        "text": "ok",
+        "truncated": False,
+    }
+    assert cut_body({"text": None, "truncated": False}) == {
+        "text": None,
+        "truncated": False,
+    }
     assert cut_body("not a dict") == "not a dict"
     assert cut_body({}) == {}
 
 
 def test_cut_names_cuts_a_long_name_and_marks_it():
-    got = cut_names({"elements": [{"name": "n" * 81}, {"name": "n" * 80}, {"role": "x"}, 7]})
-    assert got["elements"] == [{"name": "n" * 80 + "…"}, {"name": "n" * 80}, {"role": "x"}, 7]
+    got = cut_names(
+        {"elements": [{"name": "n" * 81}, {"name": "n" * 80}, {"role": "x"}, 7]}
+    )
+    assert got["elements"] == [
+        {"name": "n" * 80 + "…"},
+        {"name": "n" * 80},
+        {"role": "x"},
+        7,
+    ]
     assert cut_names({"elements": None}) == {"elements": None}
     assert cut_names(None) is None
 
 
 def test_binary_returns_its_type_and_size_only(actions, fed):
-    fed.channel.bodies["r1"] = body_of(base64.b64encode(b"\x89PNG" * 10).decode(), "base64")
+    fed.channel.bodies["r1"] = body_of(
+        base64.b64encode(b"\x89PNG" * 10).decode(), "base64"
+    )
     got = actions.network_body("s1", "1.1")
     assert got["binary"] is True and got["text"] is None and got["size"] == 40
 
@@ -114,17 +138,19 @@ def test_without_capture_there_is_nothing_to_find(fed):
 
 
 def test_a_body_from_an_ended_browser_is_404(actions, fed):
-    fed.capture.attached("ws", "s2", "chrome", "top-1", again=False)     # the reopened browser
+    fed.capture.attached(
+        "ws", "s2", "chrome", "top-1", again=False
+    )  # the reopened browser
     with pytest.raises(NotFound, match=r"request 1\.1 has ended") as raised:
         actions.network_body("s2", "1.1")
     assert errors.status_for(raised.value) == 404
     assert "s1" not in str(raised.value)
-    assert fed.channel.log == []                                         # nothing asked of any browser
+    assert fed.channel.log == []  # nothing asked of any browser
 
 
 def test_a_body_the_browser_dropped_is_404(actions, fed):
     with pytest.raises(NotFound, match="no longer holds"):
-        actions.network_body("s1", "1.1")                                # FakeChannel: no such network data
+        actions.network_body("s1", "1.1")  # FakeChannel: no such network data
 
 
 @pytest.mark.parametrize(
@@ -192,12 +218,20 @@ def kept(fed, rid, mime, size, n):
     return f"1.{n}"
 
 
-@pytest.mark.parametrize("mime", ["image/png", "application/octet-stream", "font/woff2", "video/mp4"])
+@pytest.mark.parametrize(
+    "mime", ["image/png", "application/octet-stream", "font/woff2", "video/mp4"]
+)
 def test_a_binary_body_is_answered_from_the_row_without_asking(actions, fed, mime):
     id = kept(fed, "r2", mime, 8300, 2)
     assert actions.network_body("s1", id) == {
-        "id": id, "uri": f"workspace://network/{id}", "mime": mime,
-        "size": 8300, "binary": True, "text": None, "truncated": False}
+        "id": id,
+        "uri": f"workspace://network/{id}",
+        "mime": mime,
+        "size": 8300,
+        "binary": True,
+        "text": None,
+        "truncated": False,
+    }
     assert fed.channel.log == []
 
 
@@ -209,12 +243,23 @@ def test_a_text_body_over_8_mb_is_refused_before_asking(actions, fed):
     assert fed.channel.log == []
 
 
-@pytest.mark.parametrize("mime", [
-    "text/html; charset=utf-8", "application/json", "application/problem+json",
-    "application/xml", "image/svg+xml", "text/javascript", "application/javascript",
-    "application/x-javascript", "application/ecmascript", "application/x-ecmascript",
-    "application/x-www-form-urlencoded", "",
-])
+@pytest.mark.parametrize(
+    "mime",
+    [
+        "text/html; charset=utf-8",
+        "application/json",
+        "application/problem+json",
+        "application/xml",
+        "image/svg+xml",
+        "text/javascript",
+        "application/javascript",
+        "application/x-javascript",
+        "application/ecmascript",
+        "application/x-ecmascript",
+        "application/x-www-form-urlencoded",
+        "",
+    ],
+)
 def test_text_and_unknown_types_are_asked_of_the_browser(actions, fed, mime):
     id = kept(fed, "r2", mime, 8_000_000, 2)
     fed.channel.bodies["r2"] = body_of("ok")
@@ -235,11 +280,11 @@ def escaped_echoes(value):
     plain = json.dumps(value)[1:-1]
     unicode = json.dumps(value, ensure_ascii=False)[1:-1]
     return [
-        plain,                                   # \" and é
-        unicode,                                 # \" and é
-        plain.replace("/", "\\/"),               # PHP's json_encode escapes the slash
+        plain,  # \" and é
+        unicode,  # \" and é
+        plain.replace("/", "\\/"),  # PHP's json_encode escapes the slash
         unicode.replace("/", "\\/"),
-        html.escape(value),                      # &quot; &amp; &lt; &#x27;
+        html.escape(value),  # &quot; &amp; &lt; &#x27;
         html.escape(value, quote=False),
         html.escape(value).replace("&#x27;", "&#39;"),
     ]
@@ -253,13 +298,17 @@ def tricky_bound(fed):
     return escaped_echoes(TRICKY)
 
 
-def test_a_secret_echoed_json_or_html_escaped_in_a_body_is_masked(actions, fed, tricky_bound):
+def test_a_secret_echoed_json_or_html_escaped_in_a_body_is_masked(
+    actions, fed, tricky_bound
+):
     fed.channel.bodies["r1"] = body_of("|".join(tricky_bound))
     got = actions.network_body("s1", "1.1")
     assert got["text"] == "|".join(["[secret:s/k]"] * len(tricky_bound))
 
 
-async def test_a_secret_echoed_escaped_in_the_console_and_its_tail_is_masked(fed, tricky_bound):
+async def test_a_secret_echoed_escaped_in_the_console_and_its_tail_is_masked(
+    fed, tricky_bound
+):
     from .capture_events import log
 
     tail = fed.capture.tail("ws", "console")
@@ -293,7 +342,9 @@ def test_a_body_too_large_for_its_frame_is_400_and_capture_keeps_its_connection(
 
     url, portal, loop = browser_in_thread
     held = portal.call(bidi_fakes._opened, url)
-    monkeypatch.setattr(connection_module, "MAX_MESSAGE", 4096)  # what the next socket takes
+    monkeypatch.setattr(
+        connection_module, "MAX_MESSAGE", 4096
+    )  # what the next socket takes
     bidi_fakes._running.bodies["r1"] = body_of("x" * 10_000)
     actions = Actions(FakeGrid())
     actions.capture = fed.capture
@@ -303,7 +354,10 @@ def test_a_body_too_large_for_its_frame_is_400_and_capture_keeps_its_connection(
     assert errors.status_for(raised.value) == 400
     # Firefox fans every event to every socket, so the frame may not have been
     # the body's: the refusal says what is known and no more.
-    assert "the browser sent a message too large to read while fetching this body" in str(raised.value)
+    assert (
+        "the browser sent a message too large to read while fetching this body"
+        in str(raised.value)
+    )
     assert "workspace://network/1.1" in str(raised.value)
     assert held.is_open
     # The body's own connection subscribes to nothing.
@@ -326,17 +380,24 @@ def echoing(fed, rid, n, headers):
 
 def test_an_echoed_bearer_comes_back_masked_in_the_body(actions, fed):
     rid = echoing(fed, "r2", 2, [("Authorization", "Bearer abcdefgh12345")])
-    fed.channel.bodies["r2"] = body_of('{"headers": {"Authorization": "Bearer abcdefgh12345"}}')
+    fed.channel.bodies["r2"] = body_of(
+        '{"headers": {"Authorization": "Bearer abcdefgh12345"}}'
+    )
     got = actions.network_body("s1", rid)
     assert got["text"] == f'{{"headers": {{"Authorization": "{MASK}"}}}}'
 
 
-def test_an_echoed_cookie_comes_back_masked_in_the_body_the_console_and_the_tail(actions, fed):
+def test_an_echoed_cookie_comes_back_masked_in_the_body_the_console_and_the_tail(
+    actions, fed
+):
     from .capture_events import log
 
-    rid = echoing(fed, "r2", 2, [("Cookie", "sid=COOKIE-VALUE-0123; pref=preference-9-abcdef")])
+    rid = echoing(
+        fed, "r2", 2, [("Cookie", "sid=COOKIE-VALUE-0123; pref=preference-9-abcdef")]
+    )
     fed.channel.bodies["r2"] = body_of(
-        '{"cookies": {"sid": "COOKIE-VALUE-0123", "pref": "preference-9-abcdef"}}')
+        '{"cookies": {"sid": "COOKIE-VALUE-0123", "pref": "preference-9-abcdef"}}'
+    )
     got = actions.network_body("s1", rid)
     assert "COOKIE-VALUE" not in got["text"] and "preference-9" not in got["text"]
     tail = fed.capture.tail("ws", "console")

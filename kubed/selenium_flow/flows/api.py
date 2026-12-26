@@ -151,7 +151,9 @@ def catalogue(store, workspace: str, every: bool = False) -> dict:
             if every:
                 # The admin sees every one, and which this workspace is offered.
                 entries[summary["name"]] = {
-                    **summary, "shared": True, "offered": offered
+                    **summary,
+                    "shared": True,
+                    "offered": offered,
                 }
             elif offered:
                 entries[summary["name"]] = {**summary, "shared": True}
@@ -252,9 +254,7 @@ def delete_one(store, workspace: str, name: str) -> dict:
     return {"deleted": removed, "workspace": workspace, "name": name}
 
 
-async def save_text(
-    store, workspace: str, name: str, text, schemas: Schemas
-) -> dict:
+async def save_text(store, workspace: str, name: str, text, schemas: Schemas) -> dict:
     """Store the YAML a person typed in the admin editor as one flow, verbatim.
 
     Verbatim keeps the person's comments and key order, which ``save_one``'s
@@ -277,9 +277,9 @@ async def save_text(
     # The file name is the flow's identity (`FlowStore.get`), so an edited
     # `name:` would report success and rename nothing.
     claimed = document.get("name")
-    if claimed is not None and valid_name(
-        claimed, "flow name"
-    ) != valid_name(name, "flow name"):
+    if claimed is not None and valid_name(claimed, "flow name") != valid_name(
+        name, "flow name"
+    ):
         raise ValueError(
             f"this flow is called {name!r} and the file name is what "
             "names it, so the document cannot rename it. Put "
@@ -290,9 +290,7 @@ async def save_text(
     existing = await run_in_threadpool(store.get, workspace, name)
     where = workspace
     if existing is None:
-        shared = await run_in_threadpool(
-            store.get, GLOBAL_WORKSPACE, name
-        )
+        shared = await run_in_threadpool(store.get, GLOBAL_WORKSPACE, name)
         if shared is not None:
             where = GLOBAL_WORKSPACE
     await run_in_threadpool(store.write_text, where, name, text)
@@ -344,8 +342,14 @@ def run_one(
 
 
 def register(
-    mcp, store, workspaces, actions, token: str | None, prefix: str = "",
-    secrets_catalogue=None, schemas=None,
+    mcp,
+    store,
+    workspaces,
+    actions,
+    token: str | None,
+    prefix: str = "",
+    secrets_catalogue=None,
+    schemas=None,
 ) -> None:
     """Register the flow tools and endpoints."""
     # The server hands in the admin editor's, so both validate against one.
@@ -499,7 +503,14 @@ def register(
         )
 
     _routes(
-        mcp, store, workspaces, actions, schemas, token, prefix, secrets_catalogue,
+        mcp,
+        store,
+        workspaces,
+        actions,
+        schemas,
+        token,
+        prefix,
+        secrets_catalogue,
     )
 
 
@@ -603,10 +614,18 @@ def _build_document_schema(steps: dict) -> dict:
 
 
 def run_for(
-    store, actions, workspaces, workspace: str, name: str,
-    params=None, verbose: bool = False,
+    store,
+    actions,
+    workspaces,
+    workspace: str,
+    name: str,
+    params=None,
+    verbose: bool = False,
     secrets_catalogue=None,
-    before_step=None, stop=None, key: str | None = None, own: str | None = None,
+    before_step=None,
+    stop=None,
+    key: str | None = None,
+    own: str | None = None,
     refused=None,
 ) -> dict:
     """Run a saved flow in a session's browser, and update its record.
@@ -649,9 +668,7 @@ def run_for(
         # A step refused because a person holds the browser is never begun, and
         # stops the run.
         begun[:] = [
-            calls.begin(
-                workspace, resolved, browser=kind, tool=entry["tool"], own=own
-            )
+            calls.begin(workspace, resolved, browser=kind, tool=entry["tool"], own=own)
         ]
 
     def watched(entry):
@@ -707,7 +724,11 @@ def run_for(
 
     def before_save(pages):
         workspaces.settle(
-            workspace, {}, url=pages[count[0]:], browser=resolved, hint=False,
+            workspace,
+            {},
+            url=pages[count[0] :],
+            browser=resolved,
+            hint=False,
             deliver=False,
         )
         count[0] = len(pages)
@@ -745,13 +766,18 @@ def run_for(
         # `Workspaces.resolve` would reopen the browser. The touch happens
         # regardless, to slide the TTL.
         visited = [
-            step["url"] for step in report.get("steps") or []
+            step["url"]
+            for step in report.get("steps") or []
             if step.get("ok") and step.get("url")
-        ][count[0]:]
+        ][count[0] :]
         if report.get("url") and not report.get("url_redacted"):
             visited.append(report["url"])
         workspaces.settle(
-            workspace, report, url=visited, browser=resolved, since=before,
+            workspace,
+            report,
+            url=visited,
+            browser=resolved,
+            since=before,
             # A withheld page never hints, and the last page `visited` holds is
             # one the run left.
             hint=not report.get("url_redacted"),
@@ -764,7 +790,13 @@ def run_for(
 
 
 def _routes(
-    mcp, store, workspaces, actions, schemas: Schemas, token, prefix,
+    mcp,
+    store,
+    workspaces,
+    actions,
+    schemas: Schemas,
+    token,
+    prefix,
     secrets_catalogue=None,
 ) -> None:
     """The flow library as REST, under ``prefix``.
@@ -787,7 +819,12 @@ def _routes(
         whose steps were each checked where they ran.
         """
         return await answer_module.answer(
-            request, token, f"flows/{what}", call, log, named=False,
+            request,
+            token,
+            f"flows/{what}",
+            call,
+            log,
+            named=False,
             scrubbed=workspaces.scrubbed if scrub else None,
             configs=workspaces.configs,
         )
@@ -805,7 +842,9 @@ def _routes(
     async def flow_schema(request: Request) -> JSONResponse:
         """What a flow document may contain: every tool that may be a step."""
         return await answer(
-            request, "schema", lambda _caller, _body: _document_schema(schemas),
+            request,
+            "schema",
+            lambda _caller, _body: _document_schema(schemas),
             scrub=False,
         )
 
@@ -858,6 +897,7 @@ def _routes(
     @mcp.custom_route(flows_root + "/{name}/runs", methods=["POST"], name="flows_run")
     async def run_flow(request: Request) -> JSONResponse:
         """Run a flow in this workspace's browser. A run is created, not fetched."""
+
         def call(caller, body):
             session = body.get("session")
             key = workspaces.session_of(caller, session)

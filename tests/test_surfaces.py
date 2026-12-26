@@ -107,14 +107,21 @@ def test_what_answers_under_control():
     answers (spec 2026-10-27-live-control, rulings 11 and 21); every other row
     is refused."""
     assert {n for n, v in UNDER_CONTROL.items() if v == "answers"} == {
-        "extract", "outline", "screenshot", "print", "network_body"
+        "extract",
+        "outline",
+        "screenshot",
+        "print",
+        "network_body",
     }
     assert set(UNDER_CONTROL.values()) == {"answers", "refused"}
     assert set(UNDER_CONTROL) == EXPECTED | RESOURCE_ACTIONS
 
 
 async def test_tool_names_match_the_action_names(server):
-    assert browser_tools(await server.mcp.server.list_tools()) == EXPECTED | RESOURCE_ACTIONS
+    assert (
+        browser_tools(await server.mcp.server.list_tools())
+        == EXPECTED | RESOURCE_ACTIONS
+    )
 
 
 async def test_every_action_is_reachable_from_both_surfaces(server):
@@ -162,7 +169,8 @@ async def test_tools_declare_real_parameter_schemas(server):
 async def test_open_session_takes_headless_as_an_optional_boolean(server):
     opened = await server.mcp.get_tool("open_session")
     assert opened.parameters["properties"]["headless"]["anyOf"] == [
-        {"type": "boolean"}, {"type": "null"},
+        {"type": "boolean"},
+        {"type": "null"},
     ]
     assert "headless" not in opened.parameters.get("required", [])
 
@@ -209,12 +217,14 @@ async def test_only_reading_the_page_is_marked_read_only(server, resources):
     """
     async with over_http(server, {"X-MCP-Resources": resources}) as client:
         tools = await client.list_tools()
-    read_only = {
-        t.name for t in tools if t.annotations and t.annotations.read_only_hint
-    } - FLOW_TOOLS - RESOURCE_TOOLS
-    assert read_only == {
-        "extract", "outline", "network_body"
-    }, "only these read the page"
+    read_only = (
+        {t.name for t in tools if t.annotations and t.annotations.read_only_hint}
+        - FLOW_TOOLS
+        - RESOURCE_TOOLS
+    )
+    assert read_only == {"extract", "outline", "network_body"}, (
+        "only these read the page"
+    )
 
 
 async def test_a_tool_that_can_act_on_the_page_admits_it(server):
@@ -243,7 +253,11 @@ async def test_resize_writes_the_new_size_back_to_the_workspace(server, monkeypa
     monkeypatch.setattr(
         server.actions,
         "resize",
-        lambda s, width, height: {"width": width, "height": height, "url": "about:blank"},
+        lambda s, width, height: {
+            "width": width,
+            "height": height,
+            "url": "about:blank",
+        },
     )
     server.workspaces.remember(NAMED_KEY, "abc", "", {"browser": "firefox"})
 
@@ -295,7 +309,9 @@ def test_only_a_key_that_can_submit_waits_for_a_navigation(
     from kubed.selenium_flow.core import actions as actions_module
 
     called = []
-    monkeypatch.setattr(actions_module.browser, "settled", lambda *a, **k: called.append(a))
+    monkeypatch.setattr(
+        actions_module.browser, "settled", lambda *a, **k: called.append(a)
+    )
     monkeypatch.setattr(actions, "_at", lambda *a, **k: KeyDriver())
 
     actions.press_key("abc", key)
@@ -305,14 +321,20 @@ def test_only_a_key_that_can_submit_waits_for_a_navigation(
 async def test_network_body_is_callable_by_the_app_and_listed_to_the_model(server):
     tool = {t.name: t for t in await server.mcp.server.list_tools()}["network_body"]
     assert tool.meta["ui"] == {"visibility": ["model", "app"]}
-    assert tool.annotations.read_only_hint is True and tool.annotations.destructive_hint is False
+    assert (
+        tool.annotations.read_only_hint is True
+        and tool.annotations.destructive_hint is False
+    )
 
 
 async def test_network_body_publishes_its_ids_limits(server):
     """Type hints are the schema: an id is 1 to 64 characters."""
     tool = await server.mcp.get_tool("network_body")
     assert tool.parameters["properties"]["id"] | {"type": "string"} == {
-        "type": "string", "minLength": 1, "maxLength": 64}
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+    }
 
 
 async def test_open_session_takes_version_and_raw_capabilities(server, monkeypatch):

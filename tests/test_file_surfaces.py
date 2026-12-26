@@ -25,16 +25,21 @@ def _run(coro):
     return asyncio.run(coro)
 
 
-def test_the_resources_are_files_with_two_sub_folders_and_the_session_downloads(data_server):
+def test_the_resources_are_files_with_two_sub_folders_and_the_session_downloads(
+    data_server,
+):
     async def go():
         async with Client(data_server.mcp.server) as c:
             listed = {str(r.uri) for r in await c.list_resources()}
             templated = {t.uri_template for t in await c.list_resource_templates()}
             return listed, templated
+
     listed, templated = _run(go())
     assert {
-        "workspace://files", "workspace://files/screenshots",
-        "workspace://files/recordings", "session://downloads",
+        "workspace://files",
+        "workspace://files/screenshots",
+        "workspace://files/recordings",
+        "session://downloads",
     } <= listed
     assert {
         "workspace://files/{name}",
@@ -48,6 +53,7 @@ def test_keep_file_takes_a_uri_and_is_not_idempotent(data_server):
     async def go():
         async with Client(data_server.mcp.server) as c:
             return {t.name: t for t in await c.list_tools()}["keep_file"]
+
     tool = _run(go())
     # `session`: which session's downloads a download's uri is read from.
     assert list(tool.input_schema["properties"]) == ["uri", "session"]
@@ -63,8 +69,13 @@ def test_the_rest_tree_mirrors_the_folders(http, data_server, tmp_path):
     data_server.flows.create_file(S, "shot.png", b"p", SCREENSHOTS_DIR)
     got = http.get("/files/screenshots").json()
     assert got["folder"] == "screenshots"
-    assert [f["uri"] for f in got["files"]] == ["workspace://files/screenshots/shot.png"]
-    assert http.get("/files").json()["folders"][0]["uri"] == "workspace://files/screenshots"
+    assert [f["uri"] for f in got["files"]] == [
+        "workspace://files/screenshots/shot.png"
+    ]
+    assert (
+        http.get("/files").json()["folders"][0]["uri"]
+        == "workspace://files/screenshots"
+    )
 
 
 def test_keeping_over_http_moves_a_screenshot(http, data_server):
@@ -82,11 +93,15 @@ def test_keeping_over_http_names_only_the_two_keepable_folders(http, folder):
 
 def test_reading_a_screenshot_resource_returns_its_bytes(data_server):
     from kubed.selenium_flow.workspace.workspaces import STDIO_NAME
+
     data_server.flows.create_file(STDIO_NAME, "shot.png", b"\x89PNG", SCREENSHOTS_DIR)
 
     async def go():
-        async with Client(data_server.mcp.server) as c:  # stdio-like: the workspace is `stdio`
+        async with Client(
+            data_server.mcp.server
+        ) as c:  # stdio-like: the workspace is `stdio`
             return await c.read_resource("workspace://files/screenshots/shot.png")
+
     got = _run(go())
     assert got[0].blob or got[0].text
 

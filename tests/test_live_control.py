@@ -114,7 +114,9 @@ async def test_reads_and_paste_are_never_refused(controls, t1):
     assert controls.refusal("g2", "navigate") is None  # another browser
 
 
-async def test_leaving_while_requested_ends_the_episode(controls, passed, t1):  # ruling 23
+async def test_leaving_while_requested_ends_the_episode(
+    controls, passed, t1
+):  # ruling 23
     passed.value = False
     controls.ask(t1)
     controls.withdraw(t1)
@@ -132,7 +134,9 @@ async def test_control_is_held_while_any_viewer_holds_it(controls, t1, t2):
     assert str(controls.refusal("g1", "navigate")).startswith("drk and kim has control")
     controls.withdraw(t1)
     assert str(controls.refusal("g1", "navigate")).startswith("kim has control")
-    assert not controls.controlling("w1", "oidc:drk") and controls.controlling("w1", "oidc:kim")
+    assert not controls.controlling("w1", "oidc:drk") and controls.controlling(
+        "w1", "oidc:kim"
+    )
     controls.withdraw(t2)
     assert controls.refusal("g1", "navigate") is None
     assert not controls.controlling("w1", "oidc:kim")
@@ -422,7 +426,9 @@ async def followed(passed, clock, monitor, pages):
     made.stop()
 
 
-async def test_the_grant_waits_for_the_pages_to_be_followed(followed, monitor, pages, t1):
+async def test_the_grant_waits_for_the_pages_to_be_followed(
+    followed, monitor, pages, t1
+):
     monitor.gate = asyncio.Event()
     assert followed.ask(t1) == "requested"
     await until(lambda: monitor.attached)
@@ -451,7 +457,9 @@ async def test_with_no_monitor_the_grant_lands_unfollowed(controls, t1):
     assert controls._episodes["w1"].followed is False
 
 
-async def test_the_release_lets_control_go_and_keeps_the_pages(followed, monitor, pages, t1):
+async def test_the_release_lets_control_go_and_keeps_the_pages(
+    followed, monitor, pages, t1
+):
     followed.ask(t1)
     await until(lambda: t1.granted)
     episode = followed._episodes["w1"]
@@ -461,7 +469,9 @@ async def test_the_release_lets_control_go_and_keeps_the_pages(followed, monitor
     assert episode.dropped == 3
 
 
-async def test_a_release_while_the_attach_is_under_way_cancels_it(followed, monitor, pages, t1):
+async def test_a_release_while_the_attach_is_under_way_cancels_it(
+    followed, monitor, pages, t1
+):
     monitor.gate = asyncio.Event()  # never set: the attach hangs
     followed.ask(t1)
     await until(lambda: monitor.attached)
@@ -483,8 +493,11 @@ async def test_every_release_cancels_the_pending_grant(controls, passed, t1, how
     task = episode.pending
     assert task is not None
     await asyncio.sleep(0.02)  # polling the mark
-    {"withdraw": lambda: controls.withdraw(t1), "ended": lambda: controls.ended("g1"),
-     "stop": controls.stop}[how]()
+    {
+        "withdraw": lambda: controls.withdraw(t1),
+        "ended": lambda: controls.ended("g1"),
+        "stop": controls.stop,
+    }[how]()
     async with asyncio.timeout(1):
         await asyncio.wait({task})
     assert task.cancelled() and episode.pending is None

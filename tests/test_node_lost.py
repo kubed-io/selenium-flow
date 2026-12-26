@@ -85,7 +85,11 @@ def check(exc):
 
 
 def test_execute_script_says_it(actions, monkeypatch):
-    check(lost_call(actions, monkeypatch, lambda: actions.execute_script("abc", "return 1")))
+    check(
+        lost_call(
+            actions, monkeypatch, lambda: actions.execute_script("abc", "return 1")
+        )
+    )
 
 
 def test_every_action_says_it_because_the_recipe_does(actions, monkeypatch):

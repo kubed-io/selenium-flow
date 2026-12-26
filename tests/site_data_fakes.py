@@ -15,9 +15,15 @@ NOW = 1_790_800_000.0
 def cookie(name, domain, value="v", http_only=False, expiry=None, secure=True):
     """A cookie as the snapshot stores it."""
     return {
-        "name": name, "value": value, "value_type": "string", "domain": domain,
-        "path": "/", "http_only": http_only, "secure": secure,
-        "same_site": "lax", "expiry": expiry,
+        "name": name,
+        "value": value,
+        "value_type": "string",
+        "domain": domain,
+        "path": "/",
+        "http_only": http_only,
+        "secure": secure,
+        "same_site": "lax",
+        "expiry": expiry,
     }
 
 
@@ -35,8 +41,13 @@ def snapshot(cookies=(), origins=None, session=None, saved_at=NOW):
 def bidi_cookie(name, domain, value="v", http_only=False):
     """A cookie as BiDi's storage.getCookies returns it."""
     return {
-        "name": name, "domain": domain, "path": "/", "httpOnly": http_only,
-        "secure": True, "sameSite": "lax", "size": len(name) + len(value),
+        "name": name,
+        "domain": domain,
+        "path": "/",
+        "httpOnly": http_only,
+        "secure": True,
+        "sameSite": "lax",
+        "size": len(name) + len(value),
         "value": {"type": "string", "value": value},
     }
 
@@ -103,6 +114,8 @@ class FakeSpare:
 def filled(expression):
     """What a `site_data.fill` expression sets, and in which store: it carries
     its items as JSON."""
-    store = "sessionStorage" if "sessionStorage.setItem" in expression else "localStorage"
+    store = (
+        "sessionStorage" if "sessionStorage.setItem" in expression else "localStorage"
+    )
     items = json.loads(expression.split("const items = ", 1)[1].split("; for ", 1)[0])
     return store, items

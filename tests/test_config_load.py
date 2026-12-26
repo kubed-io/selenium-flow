@@ -26,11 +26,18 @@ def test_nothing_set_is_every_default():
 
 
 def test_precedence_per_leaf(tmp_path):
-    path = _file(tmp_path, "server:\n  port: 1\nworkspace:\n  ttl: 1\nredis:\n  port: 1\n")
-    s, src = loaded(["--port", "3", "--config-file", path],
-                    {"PORT": "2", "WORKSPACE_TTL": "2", "REDIS_HOST": "h"})
+    path = _file(
+        tmp_path, "server:\n  port: 1\nworkspace:\n  ttl: 1\nredis:\n  port: 1\n"
+    )
+    s, src = loaded(
+        ["--port", "3", "--config-file", path],
+        {"PORT": "2", "WORKSPACE_TTL": "2", "REDIS_HOST": "h"},
+    )
     assert (s.server.port, src["server.port"]) == (3, Source("arg", "--port"))
-    assert (s.workspace.ttl, src["workspace.ttl"]) == (2, Source("env", "WORKSPACE_TTL"))
+    assert (s.workspace.ttl, src["workspace.ttl"]) == (
+        2,
+        Source("env", "WORKSPACE_TTL"),
+    )
     # A partial section survives another layer setting a sibling.
     assert (s.redis.port, src["redis.port"]) == (1, Source("file", path))
     assert (s.redis.host, src["redis.host"]) == ("h", Source("env", "REDIS_HOST"))
@@ -44,7 +51,9 @@ def test_a_malformed_section_in_the_file_is_refused_whatever_env_sets(tmp_path):
         loaded(["--config-file", str(path)], {"REDIS_HOST": "r.example.com"})
 
 
-def test_a_malformed_section_in_the_file_stops_the_boot_even_when_args_set_its_keys(tmp_path):
+def test_a_malformed_section_in_the_file_stops_the_boot_even_when_args_set_its_keys(
+    tmp_path,
+):
     path = _file(tmp_path, "workspace: 5\n")
     with pytest.raises(ValueError, match="workspace"):
         loaded(["--workspace-ttl", "3"], {"CONFIG_FILE": path})
@@ -74,9 +83,22 @@ def test_a_redis_host_alone_leaves_the_engine_memory():
     assert sources["store.engine"] == Source("default")
 
 
-@pytest.mark.parametrize("name", ["FLOW_UI_PORT", "MCP_KB_PORT", "SESSION_FOO_PORT", "BROWSER", "SELENIUM_FLOW_PORT", "SECRETS_ENTRIES"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "FLOW_UI_PORT",
+        "MCP_KB_PORT",
+        "SESSION_FOO_PORT",
+        "BROWSER",
+        "SELENIUM_FLOW_PORT",
+        "SECRETS_ENTRIES",
+    ],
+)
 def test_unknown_env_names_are_ignored(name):
-    assert loaded(environ={name: "tcp://10.0.0.1:80"})[0].model_dump() == configured().model_dump()
+    assert (
+        loaded(environ={name: "tcp://10.0.0.1:80"})[0].model_dump()
+        == configured().model_dump()
+    )
 
 
 def test_browser_is_not_read_from_the_unix_convention_env_var():
@@ -101,13 +123,19 @@ def test_browser_is_not_read_from_the_unix_convention_env_var():
             id="an-unusable-session-browser-stops-the-boot",
         ),
         pytest.param(
-            "WORKSPACE_TTL", {"WORKSPACE_TTL": "soon"}, id="a-bad-env-value-names-the-variable"
+            "WORKSPACE_TTL",
+            {"WORKSPACE_TTL": "soon"},
+            id="a-bad-env-value-names-the-variable",
         ),
         pytest.param(
-            r"logging\.level", {"LOG_LEVEL": "loud"}, id="a-bad-log-level-stops-the-boot"
+            r"logging\.level",
+            {"LOG_LEVEL": "loud"},
+            id="a-bad-log-level-stops-the-boot",
         ),
         pytest.param(
-            r"live\.grace", {"LIVE_GRACE": "10"}, id="a-live-grace-under-fifteen-is-refused"
+            r"live\.grace",
+            {"LIVE_GRACE": "10"},
+            id="a-live-grace-under-fifteen-is-refused",
         ),
     ],
 )
@@ -118,7 +146,9 @@ def test_an_unusable_value_stops_the_boot_naming_it(refusal, env):
 
 @pytest.mark.parametrize("name", [n for n in config.SECTION_ORDER if n != "server"])
 def test_a_bare_section_name_in_env_is_ignored_not_a_crash(name):
-    assert loaded(environ={name.upper(): "x"})[0].model_dump() == configured().model_dump()
+    assert (
+        loaded(environ={name.upper(): "x"})[0].model_dump() == configured().model_dump()
+    )
 
 
 def test_env_names_match_exactly():
@@ -126,12 +156,17 @@ def test_env_names_match_exactly():
 
 
 def test_secrets_dirs_from_env_and_args():
-    assert loaded(environ={"SECRETS_DIRS": f"/a{os.pathsep}/b"})[0].secrets.dirs == ["/a", "/b"]
+    assert loaded(environ={"SECRETS_DIRS": f"/a{os.pathsep}/b"})[0].secrets.dirs == [
+        "/a",
+        "/b",
+    ]
     assert loaded(["--secrets-dirs", "/c"])[0].secrets.dirs == ["/c"]
 
 
 def test_a_list_from_env_is_split_not_decoded():
-    cfg, _ = loaded(environ={"SECRETS_DIRS": f"/a{os.pathsep}/b", "OIDC_ROLES": "a, b,"})
+    cfg, _ = loaded(
+        environ={"SECRETS_DIRS": f"/a{os.pathsep}/b", "OIDC_ROLES": "a, b,"}
+    )
     assert (cfg.secrets.dirs, cfg.oidc.roles) == (["/a", "/b"], ["a", "b"])
 
 
@@ -148,22 +183,30 @@ def test_a_null_secrets_dirs_in_the_config_file_is_the_default(tmp_path):
     assert (cfg.secrets.dirs, sources["secrets.dirs"]) == ([], Source("default"))
 
 
-@pytest.mark.parametrize("body", [
-    "secrets:\n  dirs: 5\n",
-    "secrets:\n  dirs: [5]\n",
-])
+@pytest.mark.parametrize(
+    "body",
+    [
+        "secrets:\n  dirs: 5\n",
+        "secrets:\n  dirs: [5]\n",
+    ],
+)
 def test_a_malformed_secrets_dirs_is_a_config_error_not_a_crash(tmp_path, body):
     path = _file(tmp_path, body)
     with pytest.raises(ValueError, match=r"secrets\.dirs"):
         loaded(environ={"CONFIG_FILE": path})
 
 
-@pytest.mark.parametrize("body, field", [
-    ("data:\n  dir: 1\n", r"data\.dir"),
-    ("logging:\n  level: 5\n", r"logging\.level"),
-    ("session:\n  browser: 5\n", r"session\.browser"),
-])
-def test_a_wrong_typed_before_validated_setting_is_a_config_error_not_a_crash(tmp_path, body, field):
+@pytest.mark.parametrize(
+    "body, field",
+    [
+        ("data:\n  dir: 1\n", r"data\.dir"),
+        ("logging:\n  level: 5\n", r"logging\.level"),
+        ("session:\n  browser: 5\n", r"session\.browser"),
+    ],
+)
+def test_a_wrong_typed_before_validated_setting_is_a_config_error_not_a_crash(
+    tmp_path, body, field
+):
     """Every `mode="before"` validator in config.py must tolerate non-string
     input and hand it to pydantic's own type check, the same as `_split`
     (`dirs`) was fixed to. `dir`'s validator is `mode="after"`, so
@@ -195,20 +238,28 @@ def test_mcp_kb_env_vars_do_not_collide_with_the_mcp_section():
     """Kubernetes injects `MCP_KB_PORT` and `MCP_KB_SERVICE_HOST` for the
     sibling `mcp-kb` service. `mcp` is now a real section, but `kb_port` and
     `kb_service_host` are not leaves under it, so both are dropped."""
-    cfg, _ = loaded(environ={
-        "MCP_KB_PORT": "tcp://10.0.0.1:8000",
-        "MCP_KB_SERVICE_HOST": "10.0.0.1",
-    })
+    cfg, _ = loaded(
+        environ={
+            "MCP_KB_PORT": "tcp://10.0.0.1:8000",
+            "MCP_KB_SERVICE_HOST": "10.0.0.1",
+        }
+    )
     assert cfg.model_dump() == configured().model_dump()
 
 
-@pytest.mark.parametrize("text,needle", [
-    ("redis:\n  bogus: 1\n", "redis.bogus"),
-    ("- a\n- b\n", "mapping"),
-    ("session: [\n", "line"),
-    ("config_file: /x\n", "config_file"),
-    ("secrets:\n  entries:\n    d:\n      allowed_urls: [staging.internal]\n", "bare origin"),
-])
+@pytest.mark.parametrize(
+    "text,needle",
+    [
+        ("redis:\n  bogus: 1\n", "redis.bogus"),
+        ("- a\n- b\n", "mapping"),
+        ("session: [\n", "line"),
+        ("config_file: /x\n", "config_file"),
+        (
+            "secrets:\n  entries:\n    d:\n      allowed_urls: [staging.internal]\n",
+            "bare origin",
+        ),
+    ],
+)
 def test_a_bad_file_stops_the_boot_and_says_why(tmp_path, text, needle):
     with pytest.raises(ValueError, match=needle):
         loaded(["--config-file", _file(tmp_path, text)])
@@ -238,12 +289,20 @@ def test_a_validation_error_never_echoes_the_rejected_input():
 
 def test_a_load_error_names_the_path_and_the_layer_and_never_the_value():
     with pytest.raises(ValueError) as caught:
-        loaded(environ={"PORT": "hunter2", "SESSION_CAPABILITIES": "{hunter2",
-                        "REDIS_PASSWORD": "hunter2"})
+        loaded(
+            environ={
+                "PORT": "hunter2",
+                "SESSION_CAPABILITIES": "{hunter2",
+                "REDIS_PASSWORD": "hunter2",
+            }
+        )
     text = str(caught.value)
     assert text.startswith("the config did not load:\n")
     assert "  server.port (env PORT): " in text
-    assert "  session.capabilities (env SESSION_CAPABILITIES): must be a JSON object" in text
+    assert (
+        "  session.capabilities (env SESSION_CAPABILITIES): must be a JSON object"
+        in text
+    )
     assert "hunter2" not in text
 
 
@@ -260,7 +319,9 @@ def test_an_empty_auth_token_reads_as_not_set(tmp_path):
     cfg, sources = loaded(environ={"AUTH_TOKEN": ""})
     assert cfg.auth.token is None
     body = config.describe(cfg, sources)
-    row = next(r for s in body["sections"] for r in s["settings"] if r["key"] == "auth.token")
+    row = next(
+        r for s in body["sections"] for r in s["settings"] if r["key"] == "auth.token"
+    )
     assert row["set"] is False
 
 
@@ -307,7 +368,9 @@ def test_a_blank_log_level_in_the_config_file_is_the_default(tmp_path):
 
 
 def test_the_file_cannot_define_entries_through_env(tmp_path):
-    path = _file(tmp_path, "secrets:\n  entries:\n    d:\n      keys:\n        k: {env: X}\n")
+    path = _file(
+        tmp_path, "secrets:\n  entries:\n    d:\n      keys:\n        k: {env: X}\n"
+    )
     assert "d" in loaded(["--config-file", path])[0].secrets.entries
 
 
@@ -323,14 +386,19 @@ def test_a_retired_name_is_ignored_in_env_and_unknown_in_the_file(tmp_path):
     assert cfg.data.dir is None and cfg.store.engine == "memory"
     path = tmp_path / "c.yaml"
     path.write_text("session:\n  ttl: 5\n")
-    with pytest.raises(ValueError, match=re.escape(f"session.ttl (file {path}): Extra inputs")):
+    with pytest.raises(
+        ValueError, match=re.escape(f"session.ttl (file {path}): Extra inputs")
+    ):
         loaded(["--config-file", str(path)])
 
 
-@pytest.mark.parametrize("argv, says", [
-    (["--bogus", "1"], "the arguments (arg --bogus): no item takes this flag"),
-    (["--redis-h", "r"], "no item takes this flag"),
-])
+@pytest.mark.parametrize(
+    "argv, says",
+    [
+        (["--bogus", "1"], "the arguments (arg --bogus): no item takes this flag"),
+        (["--redis-h", "r"], "no item takes this flag"),
+    ],
+)
 def test_an_unknown_or_abbreviated_flag_is_refused(argv, says):
     with pytest.raises(ValueError, match=re.escape(says)):
         loaded(argv)
@@ -354,8 +422,22 @@ def test_describe_is_the_payload_the_tab_renders(tmp_path):
     body = config.describe(cfg, sources)
     assert [s["name"] for s in body["sections"]] == config.SECTION_ORDER
     rows = {r["key"]: r for s in body["sections"] for r in s["settings"]}
-    assert rows["redis.db"] == {"key": "redis.db", "name": "db", "description": "The database number.", "value": 2, "source": "config"}
-    assert rows["auth.token"] == {"key": "auth.token", "name": "token", "description": "Bearer token for every request. Unset is open.", "value": None, "source": "env", "sensitive": True, "set": True}
+    assert rows["redis.db"] == {
+        "key": "redis.db",
+        "name": "db",
+        "description": "The database number.",
+        "value": 2,
+        "source": "config",
+    }
+    assert rows["auth.token"] == {
+        "key": "auth.token",
+        "name": "token",
+        "description": "Bearer token for every request. Unset is open.",
+        "value": None,
+        "source": "env",
+        "sensitive": True,
+        "set": True,
+    }
     assert rows["redis.password"]["set"] is False
     assert "secrets.entries" not in rows
     assert "t0ken" not in str(body)
@@ -391,7 +473,9 @@ def test_security_frame_ancestors_from_env_and_args():
     assert loaded(args)[0].security.frame_ancestors == ["https://c.example"]
 
 
-@pytest.mark.parametrize("value", ["https://u:hunter2@x.example.com/", "https://u:hunter2@*"])
+@pytest.mark.parametrize(
+    "value", ["https://u:hunter2@x.example.com/", "https://u:hunter2@*"]
+)
 def test_a_refused_frame_ancestor_never_shows_its_userinfo(value):
     with pytest.raises(ValueError, match=r"security\.frame_ancestors") as caught:
         loaded(environ={"SECURITY_FRAME_ANCESTORS": value})
@@ -407,7 +491,11 @@ def test_data_dir_is_the_setting_and_reads_from_env():
 def test_recording_section_defaults_and_env():
     s = loaded(environ={"DATA_DIR": "/d", "RECORDING_ENABLED": "true"})[0]
     assert s.recording.enabled is True
-    assert (s.recording.wait, s.recording.watch, s.recording.poll) == (600, "auto", 1000)
+    assert (s.recording.wait, s.recording.watch, s.recording.poll) == (
+        600,
+        "auto",
+        1000,
+    )
     assert s.recording.settle == 10
 
 
@@ -423,7 +511,9 @@ def test_the_workspace_section_reads_from_env():
 
 
 def test_session_browser_is_still_a_session_setting():
-    assert loaded(environ={"SESSION_BROWSER": "firefox"})[0].session.browser == "firefox"
+    assert (
+        loaded(environ={"SESSION_BROWSER": "firefox"})[0].session.browser == "firefox"
+    )
 
 
 def test_a_session_file_section_with_only_browser_settings_loads(tmp_path):
@@ -436,10 +526,12 @@ def test_a_session_file_section_with_only_browser_settings_loads(tmp_path):
 
 
 def test_session_capabilities_and_version_come_from_env_as_json():
-    cfg, sources = loaded(environ={
-        "SESSION_CAPABILITIES": '{"kubed:pool": "default", "x:y": [1, {"z": null}]}',
-        "SESSION_VERSION": " 152 ",
-    })
+    cfg, sources = loaded(
+        environ={
+            "SESSION_CAPABILITIES": '{"kubed:pool": "default", "x:y": [1, {"z": null}]}',
+            "SESSION_VERSION": " 152 ",
+        }
+    )
     session = cfg.session
     assert session.capabilities == {"kubed:pool": "default", "x:y": [1, {"z": None}]}
     assert session.version == "152"
@@ -456,8 +548,10 @@ def test_session_capabilities_default_to_none_and_come_from_the_file(tmp_path):
 
 
 def test_a_session_capabilities_string_in_the_file_is_parsed(tmp_path):
-    path = _file(tmp_path, "session:\n  capabilities: '{\"kubed:pool\": \"default\"}'\n")
-    assert loaded(["--config-file", path])[0].session.capabilities == {"kubed:pool": "default"}
+    path = _file(tmp_path, 'session:\n  capabilities: \'{"kubed:pool": "default"}\'\n')
+    assert loaded(["--config-file", path])[0].session.capabilities == {
+        "kubed:pool": "default"
+    }
 
 
 def test_session_capabilities_come_from_the_command_line():
@@ -536,26 +630,40 @@ TELEMETRY = "http://pyroscope.example.com:4040"
 
 
 def test_telemetry_comes_from_env():
-    cfg, sources = loaded(environ={
-        "TELEMETRY_PROFILES": TELEMETRY,
-        "TELEMETRY_PROFILE_MEMORY": "false",
-        "TELEMETRY_OTEL": "true",
-        "TELEMETRY_TAGS": '{"cluster": "example"}',
-    })
+    cfg, sources = loaded(
+        environ={
+            "TELEMETRY_PROFILES": TELEMETRY,
+            "TELEMETRY_PROFILE_MEMORY": "false",
+            "TELEMETRY_OTEL": "true",
+            "TELEMETRY_TAGS": '{"cluster": "example"}',
+        }
+    )
     t = cfg.telemetry
     assert (t.profiles.get_secret_value(), t.profile_cpu, t.profile_memory, t.otel) == (
-        TELEMETRY, True, False, True)
+        TELEMETRY,
+        True,
+        False,
+        True,
+    )
     assert t.tags == {"cluster": "example"}
     assert sources["telemetry.tags"] == Source("env", "TELEMETRY_TAGS")
 
 
 def test_telemetry_comes_from_flags_and_the_file(tmp_path):
-    cfg, _ = loaded(["--telemetry-profiles", TELEMETRY, "--telemetry-tags", '{"a": "b"}'])
+    cfg, _ = loaded(
+        ["--telemetry-profiles", TELEMETRY, "--telemetry-tags", '{"a": "b"}']
+    )
     assert cfg.telemetry.profiles.get_secret_value() == TELEMETRY
     assert cfg.telemetry.tags == {"a": "b"}
-    path = _file(tmp_path, f"telemetry:\n  profiles: {TELEMETRY}\n  tags:\n    cluster: example\n")
+    path = _file(
+        tmp_path,
+        f"telemetry:\n  profiles: {TELEMETRY}\n  tags:\n    cluster: example\n",
+    )
     t = loaded(["--config-file", path])[0].telemetry
-    assert (t.profiles.get_secret_value(), t.tags) == (TELEMETRY, {"cluster": "example"})
+    assert (t.profiles.get_secret_value(), t.tags) == (
+        TELEMETRY,
+        {"cluster": "example"},
+    )
 
 
 def test_a_blank_telemetry_profiles_is_off():

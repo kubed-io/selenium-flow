@@ -63,9 +63,13 @@ NAMED = re.compile(r"`([a-z][a-z-]*)`")
 # Any file name a text gives, with whatever path is in front of it.
 FILE_NAME = re.compile(r"(?<![\w/.])((?:[\w.:-]+/)*[A-Z][A-Z0-9_]*\.md)")
 # A file in another skill, as the explorer and the prompts name it, with an optional section.
-IN_SKILL = re.compile(r"(?:\*([^*]+)\* in )?`([A-Z][A-Z0-9_]*\.md)` in the `([a-z-]+)` skill")
+IN_SKILL = re.compile(
+    r"(?:\*([^*]+)\* in )?`([A-Z][A-Z0-9_]*\.md)` in the `([a-z-]+)` skill"
+)
 # The three cross-skill forms (design §1), on whitespace-collapsed text.
-CROSS = re.compile(r"[Tt]he `([a-z-]+)` skill(?:'s)?(?:, row \"([^\"]+)\"|, \*([^*]+)\*)?")
+CROSS = re.compile(
+    r"[Tt]he `([a-z-]+)` skill(?:'s)?(?:, row \"([^\"]+)\"|, \*([^*]+)\*)?"
+)
 
 
 def root(name: str) -> str:
@@ -94,7 +98,11 @@ def unfenced(text: str) -> str:
 
 def skill_files() -> list[tuple[str, pathlib.Path]]:
     """(skill, path) for every markdown file under each skill."""
-    return [(name, path) for name in SKILLS for path in sorted((SKILLS_DIR / name).rglob("*.md"))]
+    return [
+        (name, path)
+        for name in SKILLS
+        for path in sorted((SKILLS_DIR / name).rglob("*.md"))
+    ]
 
 
 def rows(name: str) -> list[str]:
@@ -140,7 +148,9 @@ def bare_files(text: str) -> list[str]:
     return [
         match.group(1)
         for match in FILE_NAME.finditer(text)
-        if not any(start <= match.start() and match.end() <= end for start, end in named)
+        if not any(
+            start <= match.start() and match.end() <= end for start, end in named
+        )
     ]
 
 
@@ -159,7 +169,9 @@ def test_a_reference_file_name_is_unique_across_the_skills():
     seen: dict[str, str] = {}
     for name in SKILLS:
         for page in (SKILLS_DIR / name / "references").glob("*"):
-            assert page.name not in seen, f"{page.name} is in {seen.get(page.name)} and {name}"
+            assert page.name not in seen, (
+                f"{page.name} is in {seen.get(page.name)} and {name}"
+            )
             seen[page.name] = name
 
 
@@ -236,14 +248,18 @@ def linked(name: str) -> set[tuple[str, str]]:
 @pytest.mark.parametrize("name", SKILLS)
 def test_the_index_points_at_references_by_their_path(name):
     """The agent knows the exact path for whatever it needs right away."""
-    assert any(skill == name and path.startswith("references/") for skill, path in linked(name))
+    assert any(
+        skill == name and path.startswith("references/") for skill, path in linked(name)
+    )
 
 
 @pytest.mark.parametrize("name", SKILLS)
 def test_every_address_the_index_names_exists(name):
     """A dead link costs a wasted round trip and teaches nothing."""
     for skill, path in sorted(linked(name)):
-        assert (SKILLS_DIR / skill / path).is_file(), f"{name}/SKILL.md links to missing {skill}/{path}"
+        assert (SKILLS_DIR / skill / path).is_file(), (
+            f"{name}/SKILL.md links to missing {skill}/{path}"
+        )
 
 
 @pytest.mark.parametrize("name", SKILLS)
@@ -286,7 +302,9 @@ def test_the_admin_skill_states_its_rules():
     """An agent doing admin work asks first and never persists the token
     (#195, PLG-62)."""
     text = re.sub(
-        r"\s+", " ", (SKILLS_DIR / "using-the-admin-ui/references/AGENT_AS_ADMIN.md").read_text()
+        r"\s+",
+        " ",
+        (SKILLS_DIR / "using-the-admin-ui/references/AGENT_AS_ADMIN.md").read_text(),
     )
     rules = text.split("## The rules", 1)[1].split("## ", 1)[0]
     for rule in (
@@ -310,7 +328,12 @@ def test_a_quoted_row_is_whole_phrases_of_a_cell():
     cell = "A workspace's config (`workspace.yaml`, `flows.global`, `config_url`), an invalid config"
     for quote in ("an invalid config", "A workspace's config", cell, "`flows.global`"):
         assert whole_phrase(quote, cell), quote
-    for fragment in ("invalid config", "A workspace", "an invalid con", "config (`workspace.yaml`"):
+    for fragment in (
+        "invalid config",
+        "A workspace",
+        "an invalid con",
+        "config (`workspace.yaml`",
+    ):
         assert not whole_phrase(fragment, cell), fragment
 
 
@@ -329,18 +352,27 @@ def test_a_section_is_a_whole_heading_of_its_level():
 def test_a_file_named_without_its_skill_is_bare():
     assert bare_files("Read `SECRETS.md` first.") == ["SECRETS.md"]
     assert bare_files("Read SECRETS.md first.") == ["SECRETS.md"]
-    assert bare_files("Read `references/SECRETS.md` first.") == ["references/SECRETS.md"]
+    assert bare_files("Read `references/SECRETS.md` first.") == [
+        "references/SECRETS.md"
+    ]
     assert bare_files("Read `SECRETS.md` in the `signing-in` skill.") == []
-    assert bare_files("*When a flow fails* in `FLOWS.md` in the `building-flows` skill") == []
+    assert (
+        bare_files("*When a flow fails* in `FLOWS.md` in the `building-flows` skill")
+        == []
+    )
 
 
-@pytest.mark.parametrize("path", ruled_files(), ids=lambda p: p.relative_to(PLUGIN).as_posix())
+@pytest.mark.parametrize(
+    "path", ruled_files(), ids=lambda p: p.relative_to(PLUGIN).as_posix()
+)
 def test_no_skill_address_outside_fenced_code(path):
     """Where a skill lives is the client's to know (PLG-76)."""
     assert "skill://" not in unfenced(path.read_text())
 
 
-@pytest.mark.parametrize("name, path", skill_files(), ids=lambda v: getattr(v, "name", v))
+@pytest.mark.parametrize(
+    "name, path", skill_files(), ids=lambda v: getattr(v, "name", v)
+)
 def test_a_skill_names_its_own_files_from_its_root(name, path):
     """SEP-2640 resolves a path against the skill's root, from any file."""
     text = unfenced(path.read_text())
@@ -359,13 +391,19 @@ def test_every_cross_reference_names_what_is_there():
             found += 1
             assert skill in SKILLS, f"{path.name} names no skill `{skill}`"
             if row:
-                assert any(whole_phrase(row, cell) for cell in rows(skill)), f"{path.name}: {skill} has no row {row!r}"
+                assert any(whole_phrase(row, cell) for cell in rows(skill)), (
+                    f"{path.name}: {skill} has no row {row!r}"
+                )
             if section:
-                assert names_italic(body(skill), section), f"{path.name}: {skill} names no *{section}*"
+                assert names_italic(body(skill), section), (
+                    f"{path.name}: {skill} names no *{section}*"
+                )
     assert found >= 25
 
 
-@pytest.mark.parametrize("path", sorted((PLUGIN / "agents").glob("*.md")), ids=lambda p: p.name)
+@pytest.mark.parametrize(
+    "path", sorted((PLUGIN / "agents").glob("*.md")), ids=lambda p: p.name
+)
 def test_every_skill_an_agent_names_is_in_its_skills(path):
     """`_meta` skills are where a subagent finds an address (PLG-40, PLG-76)."""
     _, front, text = path.read_text().split("---", 2)
@@ -377,15 +415,22 @@ def test_every_skill_an_agent_names_is_in_its_skills(path):
 
 def test_a_file_named_in_another_skill_is_there():
     found = 0
-    for path in [*(PLUGIN / "agents").glob("*.md"), *(PLUGIN / "commands").glob("*.md")]:
+    for path in [
+        *(PLUGIN / "agents").glob("*.md"),
+        *(PLUGIN / "commands").glob("*.md"),
+    ]:
         text = " ".join(unfenced(path.read_text()).split())
-        assert not bare_files(text), f"{path.name} names {bare_files(text)} without its skill"
+        assert not bare_files(text), (
+            f"{path.name} names {bare_files(text)} without its skill"
+        )
         for section, page, skill in IN_SKILL.findall(text):
             found += 1
             file = SKILLS_DIR / skill / "references" / page
             assert file.is_file(), f"{path.name}: no {page} in {skill}"
             if section:
-                assert has_heading(file.read_text(), section), f"{path.name}: no *{section}* in {page}"
+                assert has_heading(file.read_text(), section), (
+                    f"{path.name}: no *{section}* in {page}"
+                )
     assert found >= 5
 
 
@@ -401,7 +446,8 @@ def addresses() -> list[tuple[str, str]]:
     from kubed.selenium_flow.core import guidance
 
     computed = {("guidance.ENTRY", guidance.ENTRY)} | {
-        (f"guidance.pointer({page!r})", guidance.pointer(page)) for page in guidance.PAGES
+        (f"guidance.pointer({page!r})", guidance.pointer(page))
+        for page in guidance.PAGES
     }
     files = [
         *(REPO / "plugin").rglob("*.md"),
@@ -414,7 +460,11 @@ def addresses() -> list[tuple[str, str]]:
     for path in files:
         for address in ADDRESS.findall(path.read_text()):
             # A template (`<skill>`, `{skill}`) or a bare prefix names no file.
-            if address.endswith((".md", MANIFEST)) and "<" not in address and "{" not in address:
+            if (
+                address.endswith((".md", MANIFEST))
+                and "<" not in address
+                and "{" not in address
+            ):
                 found.add((path.relative_to(REPO).as_posix(), address))
     for name, path in skill_files():
         for rel in OWN.findall(unfenced(path.read_text())):
@@ -453,7 +503,10 @@ async def test_the_listing_names_each_skill_once(server):
     rows = {str(r.uri): r for r in listed if str(r.uri).startswith("skill://")}
     assert set(rows) == {f"{root(name)}/{ENTRY}" for name in SKILLS}
     for name in SKILLS:
-        assert rows[f"{root(name)}/{ENTRY}"].description == frontmatter(name)["description"]
+        assert (
+            rows[f"{root(name)}/{ENTRY}"].description
+            == frontmatter(name)["description"]
+        )
 
 
 async def test_no_skill_template_is_listed(server):
@@ -494,13 +547,17 @@ async def test_the_old_single_skill_address_is_gone(server):
             await client.read_resource(f"{root('selenium-flow')}/{ENTRY}")
 
 
-@pytest.mark.parametrize("extensions", [[], [SkillsClientExtension()]], ids=["resources", "skills"])
+@pytest.mark.parametrize(
+    "extensions", [[], [SkillsClientExtension()]], ids=["resources", "skills"]
+)
 @pytest.mark.parametrize("name", SKILLS)
 async def test_a_fastmcp_client_reads_the_whole_skill(server, extensions, name):
     """Every file the manifest names, verified against its digest, with or
     without the Skills extension."""
     async with Client(server.mcp.server, extensions=extensions) as client:
-        manifest = json.loads((await client.read_resource(f"{root(name)}/{MANIFEST}"))[0].text)
+        manifest = json.loads(
+            (await client.read_resource(f"{root(name)}/{MANIFEST}"))[0].text
+        )
         read = await client.read_skill(f"{root(name)}/{ENTRY}")
     assert read.name == name
     assert set(read.files) == {f["path"] for f in manifest["files"]}
@@ -520,15 +577,22 @@ async def test_a_fastmcp_client_discovers_the_skills(server):
         listed = await client.list_skill_resources()
     assert sorted(s.frontmatter.name for s in found) == sorted(SKILLS)
     for skill in found:
-        assert skill.frontmatter.description == frontmatter(skill.frontmatter.name)["description"]
-    assert sorted(str(r.uri) for r in listed) == sorted(f"{root(n)}/{ENTRY}" for n in SKILLS)
+        assert (
+            skill.frontmatter.description
+            == frontmatter(skill.frontmatter.name)["description"]
+        )
+    assert sorted(str(r.uri) for r in listed) == sorted(
+        f"{root(n)}/{ENTRY}" for n in SKILLS
+    )
 
 
 @pytest.mark.parametrize("name", SKILLS)
 async def test_a_fastmcp_client_can_read_the_manifest(server, name):
     """What `read_skill` relies on without the extension."""
     async with Client(server.mcp.server) as client:
-        manifest = json.loads((await client.read_resource(f"{root(name)}/{MANIFEST}"))[0].text)
+        manifest = json.loads(
+            (await client.read_resource(f"{root(name)}/{MANIFEST}"))[0].text
+        )
     assert manifest["skill"] == name
     assert ENTRY in [f["path"] for f in manifest["files"]]
 
@@ -565,7 +629,9 @@ async def test_every_tool_and_resource_has_a_row(built_ui, server):
 
     entry = body(ENTRY_SKILL)
     tools = {t.name for t in await server.mcp.server.list_tools()} - RESOURCE_TOOLS
-    missing = sorted(t for t in tools if not re.search(rf"^\| `{t}` \|", entry, re.MULTILINE))
+    missing = sorted(
+        t for t in tools if not re.search(rf"^\| `{t}` \|", entry, re.MULTILINE)
+    )
     assert not missing, f"{ENTRY_SKILL}/SKILL.md's tool table has no row for {missing}"
 
     table = (SKILLS_DIR / ENTRY_SKILL / "references/RESOURCES.md").read_text()
@@ -573,11 +639,16 @@ async def test_every_tool_and_resource_has_a_row(built_ui, server):
     # index, since the folder itself is not found (SKL-18).
     async with Client(server.mcp.server) as client:
         listed = [(str(r.uri), r.mime_type) for r in await client.list_resources()] + [
-            (t.uri_template, t.mime_type) for t in await client.list_resource_templates()
+            (t.uri_template, t.mime_type)
+            for t in await client.list_resource_templates()
         ]
     reads = {f"{u}/_index.md" if kind == "inode/directory" else u for u, kind in listed}
     reads = {u for u in reads if not u.startswith(("ui://", "skill://"))}
-    missing = sorted(u for u in reads if not re.search(rf"^\| `{re.escape(u)}` \|", table, re.MULTILINE))
+    missing = sorted(
+        u
+        for u in reads
+        if not re.search(rf"^\| `{re.escape(u)}` \|", table, re.MULTILINE)
+    )
     assert not missing, f"RESOURCES.md's table has no row for {missing}"
 
 
@@ -699,7 +770,10 @@ def test_rule_one_says_a_join_ends_nothing():
     rules = body(ENTRY_SKILL).split("## Rules", 1)[1]
     rule = collapsed(rules.split("1. ", 1)[1].split("\n2. ", 1)[0])
     assert "Calling it again joins your live browser and ends nothing" in rule
-    assert "`fresh=true` is also how you get a clean browser or your saved site data back" in rule
+    assert (
+        "`fresh=true` is also how you get a clean browser or your saved site data back"
+        in rule
+    )
 
 
 def test_the_held_refusal_the_skill_quotes_is_the_servers():
@@ -718,7 +792,9 @@ def test_workspaces_lists_the_context_keys_b_built():
     from kubed.selenium_flow.core import capabilities
 
     page = (REFERENCES / "WORKSPACES.md").read_text()
-    section = page.split("## What `workspace://current` says", 1)[1].split("\n## ", 1)[0]
+    section = page.split("## What `workspace://current` says", 1)[1].split("\n## ", 1)[
+        0
+    ]
     for key in ("session", "main", "sessions", "yours"):
         assert f"`{key}`" in section, key
     assert has_heading(page, "A result says `main_moved`")
@@ -749,5 +825,7 @@ def test_rule_7_leaves_a_shared_session_open():
 
 def test_workspaces_page_does_not_say_the_name_is_enough_to_drive_a_browser():
     page = " ".join((REFERENCES / "WORKSPACES.md").read_text().split())
-    assert "anyone who can call this server and knows it drives your browser" not in page
+    assert (
+        "anyone who can call this server and knows it drives your browser" not in page
+    )
     assert "A caller with another subject gets a 403" in page

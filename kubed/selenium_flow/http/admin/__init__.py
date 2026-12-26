@@ -74,9 +74,7 @@ def register(
         each kept workspace's own, never a value."""
         flag = {"temp": temp.flag()} if temp is not None else {}
         if not catalogue.active:
-            return JSONResponse(
-                {"enabled": False, "count": 0, "secrets": [], **flag}
-            )
+            return JSONResponse({"enabled": False, "count": 0, "secrets": [], **flag})
 
         def listed() -> tuple[dict, bool]:
             # Both read store tokens: here, in the threadpool, not on the loop.
@@ -88,12 +86,14 @@ def register(
             found, enabled = await run_in_threadpool(listed)
         except Exception as exc:  # noqa: BLE001 - errors.py says what it means
             return answer.refused(exc, "secrets", log)
-        return JSONResponse({
-            "enabled": enabled,
-            "count": found["count"],
-            "secrets": found["secrets"],
-            **flag,
-        })
+        return JSONResponse(
+            {
+                "enabled": enabled,
+                "count": found["count"],
+                "secrets": found["secrets"],
+                **flag,
+            }
+        )
 
     @mcp.custom_route(
         f"{prefix}/admin/workspaces/{{key}}/secrets",
@@ -111,13 +111,15 @@ def register(
             listed = await run_in_threadpool(lambda: view.own() + view.shared())
         except Exception as exc:  # noqa: BLE001 - errors.py says what it means
             return answer.refused(exc, f"the secrets of {key}", log)
-        return JSONResponse({
-            "enabled": not view.off,
-            "count": len(listed),
-            "workspace": workspace,
-            "secrets": listed,
-            **({"temp": temp.flag()} if temp is not None else {}),
-        })
+        return JSONResponse(
+            {
+                "enabled": not view.off,
+                "count": len(listed),
+                "workspace": workspace,
+                "secrets": listed,
+                **({"temp": temp.flag()} if temp is not None else {}),
+            }
+        )
 
     @mcp.custom_route(
         f"{prefix}/admin/settings", methods=["GET"], name="admin_settings"
@@ -134,25 +136,47 @@ def register(
         return JSONResponse(settings_payload())
 
     broadcast = workspace_list.mount(
-        mcp, actions, workspaces, flow_store, token, prefix, guarded, door,
+        mcp,
+        actions,
+        workspaces,
+        flow_store,
+        token,
+        prefix,
+        guarded,
+        door,
         live_enabled=bool(live and live.enabled),
     )
     if catalogue is not None and temp is not None:
-        temp_secrets_tab.mount(
-            mcp, catalogue, temp, prefix, guarded, broadcast.changes
-        )
+        temp_secrets_tab.mount(mcp, catalogue, temp, prefix, guarded, broadcast.changes)
     site_data.mount(mcp, workspaces, catalogue, prefix, guarded, broadcast.changes)
     files.mount(
-        mcp, actions, workspaces, flow_store, token, prefix, link_ttl,
-        broadcast.compute, guarded, broadcast.changes,
+        mcp,
+        actions,
+        workspaces,
+        flow_store,
+        token,
+        prefix,
+        link_ttl,
+        broadcast.compute,
+        guarded,
+        broadcast.changes,
     )
     flows.mount(
-        mcp, flow_store, schemas, prefix, guarded, broadcast.changes,
+        mcp,
+        flow_store,
+        schemas,
+        prefix,
+        guarded,
+        broadcast.changes,
         configs=workspaces.configs if workspaces is not None else None,
     )
     if workspaces is not None:
         config_tab.mount(
-            mcp, workspaces.configs, prefix, guarded, broadcast.changes,
+            mcp,
+            workspaces.configs,
+            prefix,
+            guarded,
+            broadcast.changes,
             ttl=getattr(workspaces.store, "ttl", None),
         )
     if capture is not None:
