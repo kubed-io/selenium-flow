@@ -20,7 +20,7 @@ from starlette.requests import Request
 
 from kubed.selenium_flow.config import AuthSettings, ConfigError
 from kubed.selenium_flow.http import auth
-from kubed.selenium_flow.principal import ADMIN
+from kubed.selenium_flow.principal import TOKEN as TOKEN_PRINCIPAL
 
 from .conftest import TOKEN, configured
 from .jwks import AUDIENCE
@@ -86,7 +86,7 @@ def test_no_token_configured_means_the_server_is_open():
 async def test_the_server_token_verifier_accepts_only_the_exact_token():
     verifier = auth.ServerTokenVerifier(TOKEN)
     token = await verifier.verify_token(TOKEN)
-    assert token.principal == ADMIN and token.client_id == auth.CLIENT_ID
+    assert token.principal == TOKEN_PRINCIPAL and token.client_id == auth.CLIENT_ID
     for wrong in ("", TOKEN[:-1], TOKEN + "x", "Bearer " + TOKEN, "tökén"):
         assert await verifier.verify_token(wrong) is None
 
@@ -381,7 +381,7 @@ async def test_the_admin_door_on_an_open_server_admits_everyone():
 
 
 async def test_the_admin_door_admits_the_token_as_the_admin():
-    assert await auth.AdminDoor(TOKEN).admit(_bearer(TOKEN)) == ADMIN
+    assert await auth.AdminDoor(TOKEN).admit(_bearer(TOKEN)) == TOKEN_PRINCIPAL
 
 
 @pytest.mark.parametrize("headers", [{}, {"Authorization": "Bearer nope"}])
@@ -395,6 +395,12 @@ async def test_an_admin_ui_jwt_holding_an_admin_role_is_the_admin(issuer):
     """No `mcp` role needed: `oidc.roles` is `/mcp`'s gate, not this one's."""
     principal = await _admin_door(issuer).admit(_bearer(issuer.mint_admin()))
     assert (principal.kind, principal.username) == ("oidc", "drk")
+
+
+async def test_an_admin_ui_jwt_whose_sub_is_default_is_oidc_default(issuer):
+    bearer = _bearer(issuer.mint_admin(claims={"sub": "default"}))
+    principal = await _admin_door(issuer).admit(bearer)
+    assert principal.subject == "oidc:default"
 
 
 async def test_another_clients_jwt_is_a_401(issuer, caplog):

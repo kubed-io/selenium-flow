@@ -16,12 +16,12 @@ from urllib.parse import urlsplit
 import anyio
 from kubed.mcp import Middleware, ToolError
 from kubed.mcp import request as mcp_request
-from kubed.mcp.auth import get_access_token
+from kubed.mcp.auth import Principal, get_access_token
 from kubed.mcp.protocol import INVALID_PARAMS, MCPError
 from kubed.mcp.request import Values
 
 from .. import faults
-from ..principal import Principal
+from ..principal import ours
 from ..urls import without_userinfo
 from ..workspace.workspaces import Caller
 from .failures import nameless
@@ -39,7 +39,7 @@ def principal() -> Principal | None:
         token = get_access_token()
     except Exception:  # noqa: BLE001 - off a request there is no bearer
         return None
-    return getattr(token, "principal", None)
+    return ours(getattr(token, "principal", None))
 
 
 def caller() -> Caller:

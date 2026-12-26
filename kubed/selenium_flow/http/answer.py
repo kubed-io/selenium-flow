@@ -16,13 +16,14 @@ from collections.abc import Callable
 from dataclasses import replace
 from functools import wraps
 
+from kubed.mcp.auth import Principal
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from .. import errors, faults
 from ..faults import TooLarge
-from ..principal import ADMIN, Principal
+from ..principal import TOKEN
 from ..workspace.sessions import nameless
 from ..workspace.workspaces import Caller, values_of
 from . import auth, links
@@ -202,7 +203,7 @@ async def answer(
         caller = Caller.from_request(*values_of(request))
         if token:
             # Only a token holder gets this far, so the caller is the admin.
-            caller = replace(caller, principal=ADMIN)
+            caller = replace(caller, principal=TOKEN)
         if named:
             _ = caller.name  # its refusal, if it has one, before the call
         if configs is not None and configs.enabled and caller.named:

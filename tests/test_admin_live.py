@@ -428,7 +428,7 @@ def test_paste_needs_control(client, server, typing, mode):
 def test_an_oidc_user_named_admin_cannot_paste_while_the_token_holder_has_control(
     client, server, typing, monkeypatch
 ):
-    from kubed.selenium_flow.principal import Principal
+    from kubed.mcp.auth import Principal
 
     async def admit(_request):
         return Principal("oidc", subject="s9", username="admin")

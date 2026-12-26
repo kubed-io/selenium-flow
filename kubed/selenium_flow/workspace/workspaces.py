@@ -48,6 +48,8 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
+from kubed.mcp.auth import Principal
+
 from .. import faults
 from ..capture import NAMED_OFF as CAPTURE_NAMED_OFF
 from ..capture import NETWORK_LISTINGS
@@ -62,7 +64,8 @@ from ..core.coerce import as_bool
 from ..core.defaults import DEFAULT_BROWSER, normalize_browser
 from ..monitor.monitor import ATTACH_FAILED, DEFAULT_TIMEOUT, KEEPALIVE
 from ..names import GLOBAL_WORKSPACE, InvalidName, valid_name, valid_workspace_name
-from ..principal import Principal, subject_of
+from ..principal import opener, subject_of
+from ..principal import status as shown_status
 from ..redaction import Forms
 from ..site_data import snapshot as site_data_module
 from ..urls import (
@@ -679,7 +682,7 @@ class Workspaces:
                 workspace, own=session, subject=subject_of(caller.principal)
             ),
             "named_by": caller.named_by,
-            "principal": caller.principal.status() if caller.principal else None,
+            "principal": shown_status(caller.principal),
             "browser": None,
             "url": None,
             "live": False,
@@ -2255,7 +2258,7 @@ class Workspaces:
             set_by=resolved.set_by,
             replacing=ended,
             forget_site_data=forgotten is not None,
-            opened_by=caller.principal.opener() if caller.principal else None,
+            opened_by=opener(caller.principal),
             grid_timeout=timeout,
             window_seen=_measured(opened),
             sent=opened.get("sent"),

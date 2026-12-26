@@ -80,9 +80,9 @@ def test_a_token_with_neither_sub_nor_username_is_a_401(oidc_server, issuer):
     assert status_of(oidc_server, _claims(issuer, preferred_username="sam")) == 200
 
 
-@pytest.mark.parametrize("sub", ["admin", "default", "preferred_username:sam"])
+@pytest.mark.parametrize("sub", ["admin", "anonymous", "preferred_username:sam"])
 def test_a_token_whose_sub_is_reserved_is_a_401(oidc_server, issuer, sub, caplog):
-    """`admin` is the server token's subject, `default` no principal's, and a
+    """`admin` is the server token's subject, `anonymous` no JWT's, and a
     `preferred_username:` subject one a JWT with no `sub` is given: a `sub`
     that is one would share another caller's sessions (WS-82, AUTH-49)."""
     caplog.set_level("INFO", logger="kubed.selenium_flow.http.auth")

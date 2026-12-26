@@ -35,7 +35,7 @@ from .http import answer as answer_module
 from .http import wait as wait_module
 from .mcp import resources
 from .mcp.libraries import WorkspaceLibrary
-from .principal import ADMIN
+from .principal import TOKEN
 from .spec import build_spec
 from .workspace import settings
 from .workspace.workspaces import Workspaces
@@ -168,7 +168,7 @@ def register(
             # a token only its holder gets here, the admin; an open server has
             # none.
             caller = replace(
-                caller, named_by="request", principal=ADMIN if token else None
+                caller, named_by="request", principal=TOKEN if token else None
             )
             if wait is not None:
                 await _control_changed(workspaces, caller, wait, mcp.stopping)

@@ -10,12 +10,13 @@ from dataclasses import replace
 
 import pytest
 from fastmcp import Client
+from kubed.mcp.auth import Principal
 from starlette.testclient import TestClient
 
 from kubed.selenium_flow import faults, secrets
 from kubed.selenium_flow.core.capabilities import CAPABILITIES
 from kubed.selenium_flow.flows.document import step_schemas
-from kubed.selenium_flow.principal import NO_SUBJECT, Principal
+from kubed.selenium_flow.principal import NO_SUBJECT
 from kubed.selenium_flow.workspace import locks
 from kubed.selenium_flow.workspace.store import (
     MemoryStore,

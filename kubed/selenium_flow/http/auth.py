@@ -27,12 +27,13 @@ from kubed.mcp.auth import (
     AuthProvider,
     JWTVerifier,
     MultiAuth,
+    Principal,
     TokenVerifier,
 )
 from starlette.requests import Request
 
 from .. import config
-from ..principal import ADMIN, ADMIN_SUBJECT, FROM_USERNAME, NO_SUBJECT, Principal
+from ..principal import ADMIN_SUBJECT, FROM_USERNAME, TOKEN, ours, roles_in
 
 log = logging.getLogger(__name__)
 
@@ -116,7 +117,7 @@ class ServerTokenVerifier(TokenVerifier):
         if not _same(token, self._token):
             return None
         return PrincipalToken(
-            token=token, client_id=CLIENT_ID, scopes=[], principal=ADMIN
+            token=token, client_id=CLIENT_ID, scopes=[], principal=TOKEN
         )
 
 
@@ -186,15 +187,15 @@ class OidcVerifier(JWTVerifier):
         ):
             _log_refusal("nbf not numeric or in the future", claims)
             return None
-        principal = Principal.from_claims(claims, self._roles_claim)
-        if principal.subject is None:
+        if _reserved(claims.get("sub")):
+            # It would be the token's, an anonymous caller's or a username's
+            # subject, and pass the holder check on their sessions (WS-84).
+            _log_refusal("sub is reserved", claims)
+            return None
+        principal = _principal(claims, self._roles_claim)
+        if principal is None:
             # A session is held by its subject: a token with none is nobody's.
             _log_refusal("no sub or preferred_username", claims)
-            return None
-        if _reserved(claims.get("sub")):
-            # It would be the token's, no principal's or a username's subject,
-            # and pass the holder check on their sessions (WS-84).
-            _log_refusal("sub is reserved", claims)
             return None
         return PrincipalToken(**verified.model_dump(), principal=principal)
 
@@ -209,11 +210,33 @@ class OidcVerifier(JWTVerifier):
 
 
 def _reserved(sub) -> bool:
-    """Whether a JWT's ``sub`` is a subject the server gives another caller:
-    the token's, no principal's, or one made from a username
-    (`principal.subject_of`)."""
+    """Whether a JWT's ``sub`` is a subject the server gives another caller, or
+    kubed-mcp refuses: the token's, an anonymous caller's, or one made from a
+    username (AUTH-57). A `default` is not: `principal.ours` maps it."""
     return isinstance(sub, str) and (
-        sub in (ADMIN_SUBJECT, NO_SUBJECT) or sub.startswith(FROM_USERNAME)
+        sub in ("anonymous", ADMIN_SUBJECT) or sub.startswith(FROM_USERNAME)
+    )
+
+
+def _principal(claims: dict, roles_claim: str) -> Principal | None:
+    """The principal a JWT's claims make, in selenium-flow's words: its `sub`,
+    else `FROM_USERNAME` and its `preferred_username`, else None. The caller
+    has refused a reserved `sub`."""
+    sub = claims.get("sub")
+    name = claims.get("preferred_username")
+    if isinstance(sub, str) and sub:
+        subject = sub
+    elif isinstance(name, str) and name:
+        subject = FROM_USERNAME + name
+    else:
+        return None
+    return ours(
+        Principal(
+            "oidc",
+            subject,
+            name if isinstance(name, str) else None,
+            roles_in(claims, roles_claim),
+        )
     )
 
 
@@ -265,7 +288,7 @@ class AdminDoor:
             return None
         bearer = presented(request)
         if _same(bearer, self._token):
-            return ADMIN
+            return TOKEN
         # No client to match is no JWT door: a JWT without `azp` must not match None.
         if self._jwt is None or not self._client_id or not bearer:
             raise Refused(401, UNAUTHORIZED)

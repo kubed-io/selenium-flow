@@ -21,7 +21,7 @@ from starlette.routing import Route
 from starlette.testclient import TestClient
 
 from kubed.selenium_flow.http import answer
-from kubed.selenium_flow.principal import ADMIN
+from kubed.selenium_flow.principal import TOKEN as TOKEN_PRINCIPAL
 
 from .conftest import TOKEN
 
@@ -137,7 +137,9 @@ def _probe(token, seen):
     return Starlette(routes=[Route("/p", route, methods=["POST"])])
 
 
-@pytest.mark.parametrize(("token", "principal"), [(TOKEN, ADMIN), (None, None)])
+@pytest.mark.parametrize(
+    ("token", "principal"), [(TOKEN, TOKEN_PRINCIPAL), (None, None)]
+)
 def test_a_rest_caller_is_the_admin_when_there_is_a_token(token, principal):
     """Only a token holder gets past the check, so that is who is calling."""
     seen = []

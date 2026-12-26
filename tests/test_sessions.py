@@ -9,8 +9,9 @@ import time
 from dataclasses import dataclass
 
 import pytest
+from kubed.mcp.auth import Principal
 
-from kubed.selenium_flow.principal import ADMIN, Principal
+from kubed.selenium_flow.principal import TOKEN
 from kubed.selenium_flow.workspace import sessions
 from kubed.selenium_flow.workspace.keepers import Keep, Keepers
 from kubed.selenium_flow.workspace.store import (
@@ -528,7 +529,7 @@ def test_an_own_name_nothing_valid_names_is_refused():
 
 
 def test_the_token_and_no_principal_are_admin_and_default():
-    assert sessions.own_name(ADMIN) == "admin"
+    assert sessions.own_name(TOKEN) == "admin"
     assert sessions.own_name(None) == "default"
 
 
