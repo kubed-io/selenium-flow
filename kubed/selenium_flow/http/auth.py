@@ -27,7 +27,14 @@ from kubed.mcp.auth import JWTVerifier, Principal
 from starlette.requests import Request
 
 from .. import config
-from ..principal import ADMIN_SUBJECT, FROM_USERNAME, TOKEN, ours, roles_in
+from ..principal import (
+    ADMIN_SUBJECT,
+    ANONYMOUS_SUBJECT,
+    FROM_USERNAME,
+    TOKEN,
+    ours,
+    roles_in,
+)
 
 log = logging.getLogger(__name__)
 
@@ -165,10 +172,6 @@ class OidcVerifier(JWTVerifier):
             _log_refusal("no sub or preferred_username", claims)
             return None
         return Verified(claims, principal)
-
-
-# The subject kubed-mcp gives a caller on a server that checks none.
-ANONYMOUS_SUBJECT = "anonymous"
 
 
 def _reserved(sub) -> bool:

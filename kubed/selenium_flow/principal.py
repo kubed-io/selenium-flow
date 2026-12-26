@@ -42,6 +42,8 @@ ADMIN_SUBJECT = "admin"
 NO_SUBJECT = "default"
 # What a JWT with no `sub` has in front of its `preferred_username` as a subject.
 FROM_USERNAME = "preferred_username:"
+# The subject kubed-mcp gives a caller on a server that checks none.
+ANONYMOUS_SUBJECT = "anonymous"
 
 
 # The subject of a JWT whose `sub` is `default`, so it is not no principal's.

@@ -399,6 +399,22 @@ async def test_an_admin_ui_jwt_with_no_subject_of_its_own_is_a_401(
     assert [r.getMessage().rpartition(": ")[2] for r in ours] == [reason]
 
 
+async def test_an_admin_ui_jwt_with_only_a_username_gets_a_subject_made_from_it(issuer):
+    """No `sub` but a `preferred_username` is admitted as `preferred_username:<name>`."""
+    base = {
+        "iss": issuer.issuer,
+        "aud": AUDIENCE,
+        "exp": int(time.time()) + 300,
+        "azp": ADMIN_CLIENT,
+        "roles": ["admin"],
+    }
+    bearer = _bearer(issuer.mint_raw(base | {"preferred_username": "sam"}))
+    principal = await _admin_door(issuer).admit(bearer)
+    assert principal.kind == "oidc"
+    assert principal.subject == "preferred_username:sam"
+    assert principal.username == "sam"
+
+
 async def test_another_clients_jwt_is_a_401(issuer, caplog):
     """Claude Code's token may hold `admin` too; it was not minted for this UI."""
     bearer = issuer.mint_admin(azp="claude-code")
