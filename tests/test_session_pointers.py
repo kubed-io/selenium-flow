@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
+from kubed.mcp.auth import Principal
 from mcp.shared.exceptions import MCPError
 from selenium.common.exceptions import TimeoutException
 from starlette.testclient import TestClient
@@ -25,7 +26,6 @@ from kubed.selenium_flow.capture.store import Capture
 from kubed.selenium_flow.flows import api as flowapi
 from kubed.selenium_flow.flows import store as flow_store
 from kubed.selenium_flow.mcp import clients as clients_module
-from kubed.selenium_flow.principal import Principal
 from kubed.selenium_flow.secrets import perform_write
 from kubed.selenium_flow.workspace import sessions
 from kubed.selenium_flow.workspace.workspaces import (

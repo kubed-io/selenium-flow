@@ -1,33 +1,56 @@
-"""Who a verified caller is: the server token's admin, or an OIDC subject."""
+"""Who a verified caller is, in selenium-flow's words (AUTH-57)."""
 
 import pytest
+from kubed.mcp.auth import Principal
 
-from kubed.selenium_flow.principal import ADMIN, Principal, roles_in, subject_of
+from kubed.selenium_flow.principal import (
+    TOKEN,
+    opener,
+    ours,
+    roles_in,
+    status,
+    subject_of,
+)
 
 pytestmark = pytest.mark.unit
 
-
-def test_the_server_token_is_the_admin():
-    assert ADMIN.admin and ADMIN.kind == "admin"
-    assert ADMIN.status() == {"kind": "admin"}
+ANONYMOUS = Principal("anonymous", "anonymous")
 
 
-def test_a_jwt_is_an_oidc_principal_with_its_subject_and_username():
-    claims = {"sub": "6b0f", "preferred_username": "drk", "roles": ["mcp", "admin"]}
-    who = Principal.from_claims(claims, "roles")
-    assert (who.kind, who.subject, who.username, who.roles) == (
-        "oidc",
-        "6b0f",
-        "drk",
-        ("mcp", "admin"),
-    )
-    # A JWT role named admin is not the admin this round (spec, The principal).
-    assert not who.admin
-    assert who.status() == {"kind": "oidc", "subject": "6b0f", "username": "drk"}
+def test_the_anonymous_caller_is_no_principal():
+    assert ours(ANONYMOUS) is None
+    assert subject_of(None) == "default"
+    assert status(None) is None
+    assert opener(None) is None
 
 
-def test_a_jwt_without_a_username_says_none():
-    assert Principal.from_claims({"sub": "x"}, "roles").username is None
+def test_an_unmapped_anonymous_caller_has_no_subject():
+    with pytest.raises(ValueError):
+        subject_of(ANONYMOUS)
+
+
+def test_the_token_is_admin_as_before():
+    assert ours(TOKEN) is TOKEN
+    assert subject_of(TOKEN) == "admin"
+    assert status(TOKEN) == {"kind": "admin"}
+    assert opener(TOKEN) == {"kind": "admin", "username": None}
+
+
+def test_a_sub_of_default_is_oidc_default():
+    p = ours(Principal("oidc", "default"))
+    assert subject_of(p) == "oidc:default"
+    assert status(p) == {"kind": "oidc", "subject": "oidc:default", "username": None}
+    assert ours(p) == p
+
+
+@pytest.mark.parametrize(
+    ("subject", "username"), [("auth0|1", None), ("preferred_username:sam", "sam")]
+)
+def test_any_other_jwt_keeps_its_subject(subject, username):
+    p = Principal("oidc", subject, username)
+    assert ours(p) == p
+    assert subject_of(p) == subject
+    assert opener(p) == {"kind": "oidc", "username": username}
 
 
 @pytest.mark.parametrize(
@@ -43,37 +66,3 @@ def test_a_jwt_without_a_username_says_none():
 )
 def test_roles_in_reads_a_dotted_path_and_nothing_else(claims, path, held):
     assert roles_in(claims, path) == held
-
-
-def test_the_token_is_the_subject_admin():
-    assert subject_of(ADMIN) == "admin"
-
-
-def test_no_principal_is_the_subject_default():
-    assert subject_of(None) == "default"
-
-
-def test_a_jwt_is_its_sub():
-    who = Principal.from_claims(
-        {"sub": "3f2a-77", "preferred_username": "sam"}, "roles"
-    )
-    assert who.subject == "3f2a-77" and subject_of(who) == "3f2a-77"
-
-
-def test_a_jwt_without_sub_is_its_prefixed_username():
-    sam = Principal.from_claims({"preferred_username": "sam"}, "roles")
-    kim = Principal.from_claims({"preferred_username": "kim"}, "roles")
-    assert sam.subject == "preferred_username:sam"
-    assert subject_of(sam) == "preferred_username:sam"
-    assert subject_of(sam) != subject_of(kim)
-    assert "default" not in (subject_of(sam), subject_of(kim))
-    # An empty sub counts as absent.
-    empty = Principal.from_claims({"sub": "", "preferred_username": "sam"}, "roles")
-    assert empty.subject == "preferred_username:sam"
-
-
-def test_a_jwt_without_sub_or_username_is_refused():
-    for claims in ({}, {"sub": "", "preferred_username": ""}):
-        assert Principal.from_claims(claims, "roles").subject is None
-    with pytest.raises(ValueError):
-        subject_of(Principal("oidc"))

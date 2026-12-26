@@ -23,6 +23,7 @@ import pytest
 from _pytest.logging import LogCaptureHandler
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
+from kubed.mcp import auth as mcp_auth
 from kubed.mcp.logs import HELD_LOGGERS, LIBRARY_LOGGERS, LOGS, TRAFFIC_LOGGERS
 from starlette.testclient import TestClient
 
@@ -228,6 +229,25 @@ def calling_as(monkeypatch, name):
         "request_values",
         lambda: http({"workspace": name} if name is not None else None),
     )
+    no_bearer(monkeypatch)
+
+
+def no_bearer(monkeypatch):
+    """Make a faked request one no bearer signed in to, as an open server's.
+
+    The other half of faking a request through ``clients.request_values``: a
+    test that calls a tool's body itself is in no request kubed-mcp can read a
+    caller from, and its ``principal()`` raises there. Inside a real request
+    the caller is read as ever."""
+    read = mcp_auth.principal
+
+    def principal():
+        try:
+            return read()
+        except RuntimeError:  # outside any request: the test called the body
+            return None
+
+    monkeypatch.setattr(mcp_auth, "principal", principal)
 
 
 @pytest.fixture
@@ -240,6 +260,7 @@ def named_caller(monkeypatch):
     monkeypatch.setattr(
         clients_module, "request_values", lambda: http({"workspace": NAMED})
     )
+    no_bearer(monkeypatch)
     return NAMED
 
 
@@ -251,6 +272,7 @@ def unnamed_caller(monkeypatch):
     call is refused with the message that says how to name yourself.
     """
     monkeypatch.setattr(clients_module, "request_values", lambda: http())
+    no_bearer(monkeypatch)
     return
 
 

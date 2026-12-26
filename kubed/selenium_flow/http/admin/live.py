@@ -352,6 +352,11 @@ def mount(
         finally:
             tunnels.discard(grid_id, tunnel)
 
+    # Public to kubed-mcp's sign-in: the admin door checks the handshake itself
+    # (AUTH-59).
     mcp.websocket_route(
-        f"{prefix}{SOCKET_PATH}", admin_live_socket, name="admin_live_socket"
+        f"{prefix}{SOCKET_PATH}",
+        admin_live_socket,
+        name="admin_live_socket",
+        public=True,
     )

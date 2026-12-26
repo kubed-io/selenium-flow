@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import re
 
+from kubed.mcp.auth import Principal
+
 from ..names import valid_name
-from ..principal import ADMIN_SUBJECT, NO_SUBJECT, Principal, subject_of
+from ..principal import ADMIN_SUBJECT, NO_SUBJECT, subject_of
 
 # The name of the session a caller with no principal (auth off, stdio) has as
 # its own (WS-82). An ordinary name: it says nothing of a place in the list.
@@ -127,7 +129,7 @@ def own_name(principal: Principal | None) -> str:
     own session, else ``ValueError(OWN_UNNAMED)``."""
     if principal is None:
         return DEFAULT
-    if principal.admin:
+    if principal.kind == "token":
         return ADMIN_SUBJECT
     for candidate in (principal.username, subject_of(principal)):
         try:

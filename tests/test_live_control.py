@@ -257,15 +257,17 @@ def test_said_names_people():
 
 
 async def test_an_oidc_user_named_admin_never_holds_the_token_holders_control():
+    from kubed.mcp.auth import Principal
+
     from kubed.selenium_flow.live.audit import viewer_of
-    from kubed.selenium_flow.principal import ADMIN, Principal
+    from kubed.selenium_flow.principal import TOKEN
 
     controls = Controls(behind=Behind(), clock=Clock(T))
-    holder = FakeTunnel(viewer_of(ADMIN))
+    holder = FakeTunnel(viewer_of(TOKEN))
     controls.ask(holder)
     await until(lambda: holder.granted)
     impostor = viewer_of(Principal("oidc", subject="s9", username="admin"))
-    assert controls.controlling("w1", viewer_of(ADMIN))
+    assert controls.controlling("w1", viewer_of(TOKEN))
     assert not controls.controlling("w1", impostor)
 
 

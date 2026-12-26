@@ -12,13 +12,13 @@ import time
 from types import SimpleNamespace
 
 import pytest
+from kubed.mcp.auth import Principal
 
 from kubed.selenium_flow import faults
 from kubed.selenium_flow.config import WorkspaceSettings
 from kubed.selenium_flow.core import pointer
 from kubed.selenium_flow.mcp import clients as clients_module
 from kubed.selenium_flow.names import GLOBAL_WORKSPACE
-from kubed.selenium_flow.principal import Principal
 from kubed.selenium_flow.workspace import store as store_module
 from kubed.selenium_flow.workspace.store import (
     DEFAULT_PREFIX,

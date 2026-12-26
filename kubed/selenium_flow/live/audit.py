@@ -11,7 +11,8 @@ from __future__ import annotations
 import logging
 import time
 
-from ..principal import Principal
+from kubed.mcp.auth import Principal
+
 from ..workspace import sessions
 
 log = logging.getLogger("kubed.selenium_flow.live")
@@ -41,10 +42,9 @@ def viewer_of(principal: Principal | None) -> str:
     """
     if principal is None:
         return "open"
-    if principal.admin:
+    if principal.kind == "token":
         return "admin"
-    name = principal.username or principal.subject
-    return clean(f"{OIDC}{name}" if name else "oidc")
+    return clean(f"{OIDC}{principal.username or principal.subject}")
 
 
 def shown(who: str) -> str:

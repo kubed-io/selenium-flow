@@ -1,18 +1,23 @@
-"""Who a verified caller is.
+"""Who a verified caller is, in selenium-flow's words (AUTH-57).
 
-Two kinds, from the two credentials `/mcp` accepts: the server token, which is
-the operator and so the admin, and a JWT from the configured OIDC issuer, which
-is a subject. Built by the verifiers in ``http/auth.py`` and carried on
-``Caller``. A principal decides two things only: the caller's own session,
-which a call that names none acts in (`sessions.own_name`), and who holds a
-session, which no other subject may use (`subject_of`, `Workspaces._holds`).
+The principal is kubed-mcp's `Principal`. Two kinds reach a caller, from the two
+credentials `/mcp` accepts: the server token, which is the operator and so the
+admin (`TOKEN`), and a JWT from the configured OIDC issuer, which is a subject.
+Built by kubed-mcp's sign-in on `/mcp` (read by ``mcp/clients.py``) and by
+the admin door in ``http/auth.py``, and carried on ``Caller``. A
+principal decides two things only: the caller's own session, which a call that
+names none acts in (`sessions.own_name`), and who holds a session, which no
+other subject may use (`subject_of`, `Workspaces._holds`). `ours` is the one
+place kubed-mcp's reading of a caller becomes selenium-flow's.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
-from typing import Any, Literal
+from dataclasses import replace
+from typing import Any
+
+from kubed.mcp.auth import Principal
 
 
 def roles_in(claims: Mapping[str, Any], roles_claim: str) -> tuple[str, ...]:
@@ -37,62 +42,63 @@ ADMIN_SUBJECT = "admin"
 NO_SUBJECT = "default"
 # What a JWT with no `sub` has in front of its `preferred_username` as a subject.
 FROM_USERNAME = "preferred_username:"
+# The subject kubed-mcp gives a caller on a server that checks none.
+ANONYMOUS_SUBJECT = "anonymous"
 
 
-@dataclass(frozen=True)
-class Principal:
-    kind: Literal["admin", "oidc"]
-    subject: str | None = None
-    username: str | None = None
-    roles: tuple[str, ...] = ()
+# The subject of a JWT whose `sub` is `default`, so it is not no principal's.
+OIDC_DEFAULT = f"oidc:{NO_SUBJECT}"
 
-    @property
-    def admin(self) -> bool:
-        return self.kind == "admin"
-
-    def status(self) -> dict:
-        """What `workspace://current` shows. Roles are an input, not news."""
-        if self.admin:
-            return {"kind": "admin"}
-        return {"kind": "oidc", "subject": self.subject, "username": self.username}
-
-    def opener(self) -> dict:
-        """What a workspace keeps about who opened its browser. Shown, never
-        consulted."""
-        return {"kind": self.kind, "username": self.username}
-
-    @classmethod
-    def from_claims(cls, claims: Mapping[str, Any], roles_claim: str) -> Principal:
-        sub = claims.get("sub")
-        name = claims.get("preferred_username")
-        if isinstance(sub, str) and sub:
-            subject = sub
-        elif isinstance(name, str) and name:
-            subject = FROM_USERNAME + name
-        else:
-            subject = None
-        return cls(
-            "oidc",
-            subject=subject,
-            username=name if isinstance(name, str) else None,
-            roles=roles_in(claims, roles_claim),
-        )
+# The server token, on every door.
+TOKEN: Principal = Principal("token", ADMIN_SUBJECT)
 
 
-ADMIN = Principal("admin")
+def ours(found: Principal | None) -> Principal | None:
+    """``found`` as selenium-flow reads it: an anonymous caller is no principal
+    (None), and a JWT whose `sub` is `default` is `OIDC_DEFAULT`, so it never
+    shares the sessions of a call with no principal (WS-84). Anything else is
+    returned as it is, and so is a principal already mapped."""
+    if found is None or found.kind == "anonymous":
+        return None
+    if found.kind == "oidc" and found.subject == NO_SUBJECT:
+        return replace(found, subject=OIDC_DEFAULT)
+    return found
 
 
 def subject_of(principal: Principal | None) -> str:
     """Who a call is, for deciding which session is whose.
 
     `NO_SUBJECT` for no principal, `ADMIN_SUBJECT` for the token, else the
-    JWT's subject. The door admits no JWT without one, so a principal that has
-    none was built by hand: it is refused, never read as `NO_SUBJECT`.
+    JWT's subject. An anonymous principal was not mapped by `ours`: it is
+    refused, never read as `NO_SUBJECT`.
     """
     if principal is None:
         return NO_SUBJECT
-    if principal.admin:
+    if principal.kind == "token":
         return ADMIN_SUBJECT
-    if not principal.subject:
-        raise ValueError("a JWT principal with no subject")
+    if principal.kind == "anonymous":
+        raise ValueError("an anonymous principal, not mapped by `ours`")
     return principal.subject
+
+
+def status(principal: Principal | None) -> dict | None:
+    """What `workspace://current` shows (AUTH-19). Roles are an input, not
+    news."""
+    if principal is None:
+        return None
+    if principal.kind == "token":
+        return {"kind": "admin"}
+    return {
+        "kind": "oidc",
+        "subject": subject_of(principal),
+        "username": principal.username,
+    }
+
+
+def opener(principal: Principal | None) -> dict | None:
+    """What a workspace keeps about who opened its browser (AUTH-20). Shown,
+    never consulted."""
+    if principal is None:
+        return None
+    kind = "admin" if principal.kind == "token" else "oidc"
+    return {"kind": kind, "username": principal.username}

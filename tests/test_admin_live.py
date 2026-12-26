@@ -393,7 +393,7 @@ def test_a_failure_after_accept_closes_1011_and_logs_its_type(
         async def admit(_request):
             raise RuntimeError("https://secret-host/jwks blew up")
 
-        monkeypatch.setattr(server.doors.admin, "admit", admit)
+        monkeypatch.setattr(server.admin_door, "admit", admit)
         url, headers = SOCKET + "?session=default", AUTH
     with caplog.at_level(logging.INFO, logger="kubed.selenium_flow.live"):
         gone = closed_with(client, url, headers=headers)
@@ -428,13 +428,13 @@ def test_paste_needs_control(client, server, typing, mode):
 def test_an_oidc_user_named_admin_cannot_paste_while_the_token_holder_has_control(
     client, server, typing, monkeypatch
 ):
-    from kubed.selenium_flow.principal import Principal
+    from kubed.mcp.auth import Principal
 
     async def admit(_request):
         return Principal("oidc", subject="s9", username="admin")
 
     held(server.tunnels, W1, "admin", "control", GRID_ID)
-    monkeypatch.setattr(server.doors.admin, "admit", admit)
+    monkeypatch.setattr(server.admin_door, "admit", admit)
     answered = client.post(PASTE, json={"text": "hello"}, headers=AUTH)
     assert answered.status_code == 409
     assert ("element", "send_keys", "hello") not in typing.log

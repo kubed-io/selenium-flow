@@ -82,7 +82,7 @@ def test_a_server_built_from_argv_reads_them_and_the_environ_given():
 
 def test_the_auth_is_set_after_the_config_loads():
     server = SeleniumMCP({"grid": GRID, "auth": {"token": "t"}})
-    assert server.mcp.auth is server.doors.mcp is not None
+    assert server.mcp.auth is not None
 
 
 def test_a_config_kubed_mcp_refuses_is_a_config_error():

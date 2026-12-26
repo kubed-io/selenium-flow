@@ -177,6 +177,11 @@ def test_a_blank_secrets_dir_in_the_config_file_is_dropped(tmp_path):
     assert loaded(environ={"CONFIG_FILE": path})[0].secrets.dirs == []
 
 
+def test_a_blank_token_in_the_file_leaves_the_server_open(tmp_path):
+    path = _file(tmp_path, 'auth:\n  token: ""\n')
+    assert loaded(environ={"CONFIG_FILE": path})[0].auth.token is None
+
+
 def test_a_null_secrets_dirs_in_the_config_file_is_the_default(tmp_path):
     path = _file(tmp_path, "secrets:\n  dirs:\n")
     cfg, sources = loaded(environ={"CONFIG_FILE": path})
@@ -432,7 +437,7 @@ def test_describe_is_the_payload_the_tab_renders(tmp_path):
     assert rows["auth.token"] == {
         "key": "auth.token",
         "name": "token",
-        "description": "Bearer token for every request. Unset is open.",
+        "description": "The bearer token an admin caller sends; none leaves the server open.",
         "value": None,
         "source": "env",
         "sensitive": True,

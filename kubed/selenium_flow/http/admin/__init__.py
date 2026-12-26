@@ -61,7 +61,7 @@ def register(
     ``flow_store`` is the flows and files store under ``DATA_DIR``, named apart
     from ``Workspaces.store``, which holds workspace records.
     """
-    # The server passes the door `auth.doors` built; without one, the token's.
+    # The server passes the door `auth.admin_door` built; without one, the token's.
     door = door or auth.AdminDoor(token)
     guarded = answer.guarded(door)
 

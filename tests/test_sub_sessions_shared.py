@@ -21,7 +21,7 @@ from kubed.selenium_flow.workspace.store import (
 )
 from kubed.selenium_flow.workspace.workspaces import _acting_in, acting
 
-from .conftest import NAMED, TOKEN, http, manager
+from .conftest import NAMED, TOKEN, http, manager, no_bearer
 from .fakes import (
     TOKEN_SESSION,
     FakeRedis,
@@ -389,6 +389,7 @@ async def test_keep_file_reads_the_callers_sessions_downloads(data_server, monke
     monkeypatch.setattr(
         clients_module, "request_values", lambda: http({"workspace": NAMED})
     )
+    no_bearer(monkeypatch)
     client = TestClient(data_server.mcp.server.http_app(), headers=AUTH)
     with (
         patch.object(browser.Grid, "is_alive", return_value=True),

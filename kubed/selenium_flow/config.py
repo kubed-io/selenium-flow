@@ -22,6 +22,7 @@ from typing import Annotated, Any, Literal
 
 import kubed.mcp
 from kubed.mcp import Config, Field, NoDecode, Source, config, config_schema
+from kubed.mcp import auth as mcp_auth
 from pydantic import (
     AfterValidator,
     BaseModel,
@@ -163,51 +164,22 @@ class TempSettings(Section):
     key: TempKeyFile | TempKeyEnv | None = None
 
 
+# Both sections are kubed-mcp's, extended where this server adds to them (AUTH-60).
+# The same extras and hidden input as Section: a rejected issuer can carry a
+# credential in its userinfo.
 @config("auth")
-class AuthSettings(Section):
-    token: SecretStr | None = Field(
-        None,
-        doc="Bearer token for every request. Unset is open.",
-        env="AUTH_TOKEN",
-        arg="--auth-token",
-    )
+class AuthSettings(mcp_auth.AuthSettings):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
 
 @config("oidc")
-class OidcSettings(Section):
-    # Every cross-field rule lives in oidc_problem(), not a model validator: it
-    # is checked when the server is built, so its message is its own, where a
-    # root validator's would name whichever layer was highest.
-    issuer: str | None = Field(
-        None,
-        doc="The issuer a JWT must name; setting it turns OIDC on.",
-        env="OIDC_ISSUER",
-        arg="--oidc-issuer",
-    )
-    audience: str | None = Field(
-        None,
-        doc="The audience a JWT must include.",
-        env="OIDC_AUDIENCE",
-        arg="--oidc-audience",
-    )
-    jwks_uri: str | None = Field(
-        None,
-        doc="Where the issuer publishes its signing keys.",
-        env="OIDC_JWKS_URI",
-        arg="--oidc-jwks-uri",
-    )
-    roles: CommaList = Field(
-        default_factory=list,
-        doc="A JWT must hold one of these roles; empty checks none.",
-        env="OIDC_ROLES",
-        arg="--oidc-roles",
-    )
-    roles_claim: str = Field(
-        "roles",
-        doc="The claim holding the roles; dots walk into objects.",
-        env="OIDC_ROLES_CLAIM",
-        arg="--oidc-roles-claim",
-    )
+class OidcSettings(mcp_auth.OidcSettings):
+    # The issuer, audience and jwks_uri are refused together at load, by
+    # kubed-mcp's model validator (AUTH-60). The rules that read the token or
+    # the admin UI's settings stay in oidc_problem(), checked when the server
+    # is built (AUTH-48).
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
     client_id: str | None = Field(
         None,
         doc="The admin UI's public client; setting it offers Sign in with OIDC.",
@@ -220,13 +192,6 @@ class OidcSettings(Section):
         env="OIDC_ADMIN_ROLES",
         arg="--oidc-admin-roles",
     )
-
-    @field_validator("issuer", "jwks_uri")
-    @classmethod
-    def _http(cls, value):
-        if value is not None and not value.startswith(("https://", "http://")):
-            raise ValueError("must be an http(s) URL")
-        return value
 
 
 @config("grid")
@@ -764,20 +729,13 @@ def oidc_problem(settings: Config) -> str | None:
     if bool(oidc.client_id) != bool(oidc.admin_roles):
         # An empty list would let nobody in or, read the other way, everybody.
         return "oidc.client_id and oidc.admin_roles are set together or not at all"
-    named = [oidc.issuer, oidc.audience, oidc.jwks_uri]
-    if not any(named):
+    if not oidc.issuer:
         if oidc.client_id:
             return (
                 "oidc.client_id needs oidc.issuer, oidc.audience and "
                 "oidc.jwks_uri: the admin UI signs in with the issuer /mcp trusts"
             )
         return None
-    if not all(named):
-        # An issuer without an audience accepts any token that issuer ever minted.
-        return (
-            "oidc.issuer, oidc.audience and oidc.jwks_uri "
-            "are set together or not at all"
-        )
     if not (settings.auth.token and settings.auth.token.get_secret_value()):
         # The token is the admin login and the signing key; without it the REST
         # and admin routes are open, and OIDC must not be a way to get there.
