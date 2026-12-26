@@ -46,7 +46,7 @@
 
 <div class="row">
   <button onclick={() => go(hashes.network(key))}>← Requests</button>
-  {#if d}<strong class="grow">{d.method} {d.url}</strong><span class="pill" class:warn={isFailed(d)}>{statusText(d)}</span>{/if}
+  {#if d}<strong class="grow">{d.method} {d.url}</strong><span class={['pill', { warn: isFailed(d) }]}>{statusText(d)}</span>{/if}
 </div>
 {#if d}
   <div class="rcard">
@@ -64,7 +64,7 @@
       {#if body?.binary}
         <span class="muted">{body.mime} · {kb(body.size)} · not shown</span>
       {:else if body}
-        <pre class:warn={isFailed(d)}>{body.text}</pre>
+        <pre class={{ warn: isFailed(d) }}>{body.text}</pre>
         <span class="muted">{body.size} bytes · {body.truncated ? 'truncated at 100 kB' : 'complete'} · fetched {fetched}</span>
       {/if}
     </div>

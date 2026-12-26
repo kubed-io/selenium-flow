@@ -25,7 +25,7 @@
 {#if !files.length}
   <div class="empty">{empty}</div>
 {:else}
-  <div class="files" class:strip={layout === 'row'}>
+  <div class={['files', { strip: layout === 'row' }]}>
     {#each files as f, i (f.name)}
       <div class="file" animate:flip={{ duration: ms(150) }} out:fade|local={{ duration: ms(120) }}>
         <FileTile {f} {base} {action} {onkeep} {ondelete}

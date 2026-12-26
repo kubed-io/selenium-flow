@@ -40,7 +40,7 @@
     <div class="label small muted" style="margin-top:12px">steps</div>
     <ol class="list steps">
       {#each shown as raw, i (i)}
-        {@const s = step(raw)}
+        {const s = $derived(step(raw))}
         <li class="step">
           {#if s}
             <span>{i + 1}. <code>{text(s.tool)}</code>{#if stepSummary(s.args)}{' — ' + stepSummary(s.args)}{/if}</span>

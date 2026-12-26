@@ -12,9 +12,9 @@
   <div class="empty">No workspaces yet.</div>
 {:else}
   {#each workspaces as s (s.key)}
-    {@const state = workspaceState(s)}
-    {@const sessions = s.sessions ?? []}
-    {@const dormant = s.state === 'dormant'}
+    {const state = $derived(workspaceState(s))}
+    {const sessions = $derived(s.sessions ?? [])}
+    {const dormant = $derived(s.state === 'dormant')}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions (today's card is mouse-only; changing that is new behaviour) -->
     <div class={['card', onpick && 'click']} data-state={dormant ? 'dormant' : undefined} onclick={onpick ? () => onpick(s.key) : undefined}>
       <div class="row">

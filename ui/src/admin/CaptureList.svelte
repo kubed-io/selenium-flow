@@ -31,11 +31,11 @@
 {:else if m.data && 'how' in m.data}
   <p class="small muted">{CAPTURE_OFF}</p>
 {:else}
-  {@const none = m.mode === 'captured' && !m.visible.length}
+  {const none = $derived(m.mode === 'captured' && !m.visible.length)}
   {#if m.visible.length || m.clearedAt !== null}
     <div class="clist">
       {#each m.visible as r (m.key(r))}
-        {@const go = opens(r)}
+        {const go = $derived(opens(r))}
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions (mouse-only, like the workspace cards) -->
         <div class={['crow', go && 'click']} onclick={go}>
           {#each cells(r as never) as [t, c], i (i)}<span class={c}>{t}</span>{/each}

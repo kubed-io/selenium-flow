@@ -217,7 +217,7 @@
       {/if}
       <span class="grow"></span>
       {#if toggles}
-        {@const label = expanded ? 'Exit fullscreen' : 'Fullscreen'}
+        {const label = $derived(expanded ? 'Exit fullscreen' : 'Fullscreen')}
         <button type="button" aria-label={label} title={label} onclick={toggle}>{expanded ? '⤡' : '⤢'}</button>
       {/if}
     </div>

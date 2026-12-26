@@ -48,8 +48,8 @@
         <strong class="section-name">{section.name}</strong>
         <div class="small muted">{SECTIONS[section.name] ?? ''}</div>
         {#each section.rows as [path, row] (path)}
-          {@const rows = filter(row.value)}
-          {@const mappings = path === 'secrets.entries' && row.value ? Object.entries(row.value as Record<string, SecretMapping>) : null}
+          {const rows = $derived(filter(row.value))}
+          {const mappings = $derived(path === 'secrets.entries' && row.value ? Object.entries(row.value as Record<string, SecretMapping>) : null)}
           <div class="setting" data-key={path}>
             <span class="info" role="button" tabindex="0" aria-label={ABOUT[path] ?? path} data-tip={ABOUT[path] ?? path}>i</span>
             <code class="key">{path}</code>
