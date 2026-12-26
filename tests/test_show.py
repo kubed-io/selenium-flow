@@ -25,7 +25,9 @@ GOOD = [{"tool": "navigate", "args": {"url": "https://example.test/"}}]
 @pytest.fixture
 def flow_server(data_server, named_caller):
     """A server with a flow library and a caller who has named their workspace."""
-    data_server.flows.save(named_caller, "login", {"steps": GOOD, "description": "Log in"})
+    data_server.flows.save(
+        named_caller, "login", {"steps": GOOD, "description": "Log in"}
+    )
     return data_server
 
 
@@ -54,11 +56,13 @@ def secrets_server(tmp_path, named_caller):
     demo.mkdir(parents=True)
     (demo / "username").write_text("user-7f3a")
     (demo / "password").write_text("pass-9c1e")
-    return SeleniumMCP({
-        "grid": {"url": "http://grid.invalid:4444"},
-        "auth": {"token": TOKEN},
-        "secrets": {"dirs": str(tmp_path / "secrets")},
-    })
+    return SeleniumMCP(
+        {
+            "grid": {"url": "http://grid.invalid:4444"},
+            "auth": {"token": TOKEN},
+            "secrets": {"dirs": str(tmp_path / "secrets")},
+        }
+    )
 
 
 @pytest.mark.parametrize(
@@ -103,7 +107,8 @@ async def test_capture_off_still_draws(flow_server):
     async with Client(flow_server.mcp.server) as c:
         result = await c.call_tool("show", {"uri": "workspace://console"})
     assert result.structured_content["data"] == {
-        "capture": False, "how": "open_session(capture=true)"
+        "capture": False,
+        "how": "open_session(capture=true)",
     }
 
 
@@ -133,10 +138,15 @@ def test_every_row_matches_its_own_display_form():
 
 @pytest.mark.parametrize(
     "uri",
-    ["flow://flows/", "workspace://current/x/y", "secret://secrets/demo",
-     "skill://other/SKILL.md", "skill://other/selenium-flow/SKILL.md",
-     "workspace://files/screenshots/a/b",
-     "workspace://site-data/a/b"],
+    [
+        "flow://flows/",
+        "workspace://current/x/y",
+        "secret://secrets/demo",
+        "skill://other/SKILL.md",
+        "skill://other/selenium-flow/SKILL.md",
+        "workspace://files/screenshots/a/b",
+        "workspace://site-data/a/b",
+    ],
 )
 def test_anything_else_is_refused_naming_what_can_be_shown(uri):
     with pytest.raises(ValueError) as refused:
@@ -156,7 +166,9 @@ def test_anything_else_is_refused_naming_what_can_be_shown(uri):
         ("workspace://files/recordings", "folder"),
     ],
 )
-async def test_show_returns_the_resources_own_json(flow_server, uri, component, monkeypatch):
+async def test_show_returns_the_resources_own_json(
+    flow_server, uri, component, monkeypatch
+):
     # A session is open: without one, session://downloads is refused.
     monkeypatch.setattr(flow_server.workspaces, "browser", lambda name: "abc")
     monkeypatch.setattr(flow_server.actions.grid, "files", lambda session_id: [])
@@ -169,12 +181,19 @@ async def test_show_returns_the_resources_own_json(flow_server, uri, component, 
 async def test_a_kept_file_shows_as_the_resource_lists_it(flow_server, named_caller):
     flow_server.flows.write_file(named_caller, "report.pdf", b"%PDF-1.4")
     async with Client(flow_server.mcp.server) as c:
-        shown = (await c.call_tool("show", {"uri": "workspace://files"})).structured_content
+        shown = (
+            await c.call_tool("show", {"uri": "workspace://files"})
+        ).structured_content
         read = await listed(flow_server, c, "workspace://files")
 
     def unsigned(data):
         # The signed url carries an expiry that can cross a second between calls.
-        return {**data, "files": [{k: v for k, v in f.items() if k != "url"} for f in data["files"]]}
+        return {
+            **data,
+            "files": [
+                {k: v for k, v in f.items() if k != "url"} for f in data["files"]
+            ],
+        }
 
     assert [f["name"] for f in shown["data"]["files"]] == ["report.pdf"]
     assert unsigned(shown["data"]) == unsigned(read)
@@ -184,7 +203,9 @@ async def test_a_result_claude_would_drop_is_refused(flow_server, monkeypatch):
     """Claude never hands an app a result over ~150k characters, so the view
     would wait forever; a flow may be 1 MiB of YAML."""
     async with Client(flow_server.mcp.server) as c:
-        assert (await c.call_tool("show", {"uri": "flow://flows/login"})).structured_content
+        assert (
+            await c.call_tool("show", {"uri": "flow://flows/login"})
+        ).structured_content
         monkeypatch.setattr(show, "MAX_SHOWN", 50)
         with pytest.raises(ToolError) as refused:
             await c.call_tool("show", {"uri": "flow://flows/login"})
@@ -199,10 +220,15 @@ async def test_a_result_claude_would_drop_is_refused(flow_server, monkeypatch):
         ("flow://flows/login", "Showing flow://flows/login to the person (flow)."),
         ("workspace://current", "Showing workspace://current to the person (context)."),
         ("workspace://files", "Showing workspace://files to the person: 0 kept files."),
-        ("workspace://files/screenshots", "Showing workspace://files/screenshots to the person: 0 files."),
+        (
+            "workspace://files/screenshots",
+            "Showing workspace://files/screenshots to the person: 0 files.",
+        ),
     ],
 )
-async def test_the_payload_goes_once_and_the_model_gets_one_line(flow_server, uri, summary):
+async def test_the_payload_goes_once_and_the_model_gets_one_line(
+    flow_server, uri, summary
+):
     """A plain dict would also go out as a JSON text block, doubling it. The
     model reads resources to think; the text is a line saying what was shown."""
     async with Client(flow_server.mcp.server) as c:
@@ -217,11 +243,17 @@ async def test_the_limit_counts_the_whole_result_as_sent(flow_server, monkeypatc
     """Structured payload and summary line together: what Claude would drop."""
     async with Client(flow_server.mcp.server) as c:
         result = await c.call_tool("show", {"uri": "flow://flows/login"})
-        sent = len(json.dumps({
-            "content": [{"type": "text", "text": result.content[0].text}],
-            "structuredContent": result.structured_content,
-        }))
-        assert sent > len(json.dumps(result.structured_content)) + len(result.content[0].text)
+        sent = len(
+            json.dumps(
+                {
+                    "content": [{"type": "text", "text": result.content[0].text}],
+                    "structuredContent": result.structured_content,
+                }
+            )
+        )
+        assert sent > len(json.dumps(result.structured_content)) + len(
+            result.content[0].text
+        )
         monkeypatch.setattr(show, "MAX_SHOWN", sent)
         await c.call_tool("show", {"uri": "flow://flows/login"})
         monkeypatch.setattr(show, "MAX_SHOWN", sent - 1)
@@ -234,7 +266,9 @@ async def test_the_limit_counts_the_whole_result_as_sent(flow_server, monkeypatc
     ("uri", "said"),
     [
         pytest.param(
-            {"uri": "flow://flows/nope"}, "flow://flows/nope", id="a-missing-flow-is-refused"
+            {"uri": "flow://flows/nope"},
+            "flow://flows/nope",
+            id="a-missing-flow-is-refused",
         ),
         pytest.param(
             {"uri": "secret://secrets/demo"},
@@ -268,7 +302,9 @@ async def test_showing_the_files_never_opens_a_browser(flow_server, monkeypatch)
     monkeypatch.setattr(flow_server.workspaces, "resolve", never)
     monkeypatch.setattr(flow_server.workspaces, "resolved", never)
     async with Client(flow_server.mcp.server) as c:
-        files = (await c.call_tool("show", {"uri": "workspace://files"})).structured_content
+        files = (
+            await c.call_tool("show", {"uri": "workspace://files"})
+        ).structured_content
         folder = await c.call_tool(
             "show", {"uri": "session://downloads"}, raise_on_error=False
         )
@@ -307,10 +343,13 @@ async def test_the_app_may_call_show_itself(built_ui, server):
 async def test_the_app_may_frame_its_own_files(built_ui):
     """The Lightbox previews a PDF in an <iframe>: without frameDomains the
     host's CSP refuses it."""
-    server = SeleniumMCP({
-        "grid": {"url": "http://grid.invalid:4444"}, "auth": {"token": TOKEN},
-        "server": {"public_base_url": "https://flow.example.com/base"},
-    })
+    server = SeleniumMCP(
+        {
+            "grid": {"url": "http://grid.invalid:4444"},
+            "auth": {"token": TOKEN},
+            "server": {"public_base_url": "https://flow.example.com/base"},
+        }
+    )
     with patch.object(apps, "supported", return_value=True):
         async with Client(server.mcp.server) as c:
             tool = next(t for t in await c.list_tools() if t.name == "show")
@@ -320,7 +359,9 @@ async def test_the_app_may_frame_its_own_files(built_ui):
 
 async def test_the_session_status_shows_through_the_client(flow_server):
     async with Client(flow_server.mcp.server) as c:
-        shown = (await c.call_tool("show", {"uri": "workspace://current"})).structured_content
+        shown = (
+            await c.call_tool("show", {"uri": "workspace://current"})
+        ).structured_content
         read = json.loads((await c.read_resource("workspace://current"))[0].text)
     assert shown["component"] == "context"
     assert shown["uri"] == "workspace://current"
@@ -331,6 +372,7 @@ async def test_the_session_status_shows_through_the_client(flow_server):
 
 def reading(server, content, mime_type=None):
     """Make every resource read as ``content``, under ``mime_type``."""
+
     class Item:
         pass
 
@@ -381,7 +423,9 @@ async def test_the_secrets_show_as_the_resource_lists_them(secrets_server):
         result = await c.call_tool("show", {"uri": "secret://secrets"})
         read = json.loads((await c.read_resource("secret://secrets"))[0].text)
     assert result.structured_content == {
-        "component": "secrets", "uri": "secret://secrets", "data": read,
+        "component": "secrets",
+        "uri": "secret://secrets",
+        "data": read,
     }
     assert [s["name"] for s in read["secrets"]] == ["demo"]
     assert result.content[0].text == "Showing secret://secrets to the person: 1 secret."
@@ -446,9 +490,9 @@ async def test_a_download_is_drawn_from_the_grids_listing(flow_server, monkeypat
     )
     monkeypatch.setattr(flow_server.actions.grid, "read_file", never)
     async with Client(flow_server.mcp.server) as c:
-        shown = (await c.call_tool(
-            "show", {"uri": "session://downloads/report.csv"}
-        )).structured_content
+        shown = (
+            await c.call_tool("show", {"uri": "session://downloads/report.csv"})
+        ).structured_content
     assert shown["component"] == "file"
     assert shown["data"]["name"] == "report.csv"
     assert shown["data"]["keep_with"].startswith("keep_file(")
@@ -457,7 +501,9 @@ async def test_a_download_is_drawn_from_the_grids_listing(flow_server, monkeypat
 async def test_a_moved_download_uri_is_refused_naming_where_it_went(flow_server):
     async with Client(flow_server.mcp.server) as c:
         result = await c.call_tool(
-            "show", {"uri": "workspace://files/downloads/report.csv"}, raise_on_error=False
+            "show",
+            {"uri": "workspace://files/downloads/report.csv"},
+            raise_on_error=False,
         )
     assert result.is_error
     assert "is now `session://downloads/report.csv`" in result.content[0].text
@@ -468,14 +514,20 @@ async def test_a_skill_page_is_drawn_from_its_text(flow_server):
     async with Client(flow_server.mcp.server) as c:
         result = await c.call_tool("show", {"uri": uri})
         read = (await c.read_resource(uri))[0].text
-    assert result.structured_content == {"component": "document", "uri": uri, "data": read}
+    assert result.structured_content == {
+        "component": "document",
+        "uri": uri,
+        "data": read,
+    }
     assert read.startswith("# When something goes wrong")
     assert [b.text for b in result.content] == [
         f"Showing {uri} to the person (document)."
     ]
 
 
-@pytest.mark.parametrize("uri", ["flow://schema", "skill://selenium-flow/driving-a-browser/_manifest"])
+@pytest.mark.parametrize(
+    "uri", ["flow://schema", "skill://selenium-flow/driving-a-browser/_manifest"]
+)
 async def test_a_json_document_is_drawn_from_its_json(flow_server, uri):
     async with Client(flow_server.mcp.server) as c:
         shown = (await c.call_tool("show", {"uri": uri})).structured_content
@@ -485,22 +537,38 @@ async def test_a_json_document_is_drawn_from_its_json(flow_server, uri):
 
 async def test_the_site_data_pair_draws_with_httponly_masked(flow_server, named_caller):
     site = "app.example.com"
-    seated(flow_server.workspaces.store, named_caller, record=Session(site_data={
-        "cookies": [
-            {"name": "sid", "value": "s3cret", "domain": site, "http_only": True},
-            {"name": "theme", "value": "dark", "domain": site},
-        ],
-        "origins": {f"https://{site}": {"local": {"k": "v"}}},
-        "session": {"origin": f"https://{site}", "items": {}},
-        "saved_at": 1000.0,
-    }), history=visits(f"https://{site}/x"))
+    seated(
+        flow_server.workspaces.store,
+        named_caller,
+        record=Session(
+            site_data={
+                "cookies": [
+                    {
+                        "name": "sid",
+                        "value": "s3cret",
+                        "domain": site,
+                        "http_only": True,
+                    },
+                    {"name": "theme", "value": "dark", "domain": site},
+                ],
+                "origins": {f"https://{site}": {"local": {"k": "v"}}},
+                "session": {"origin": f"https://{site}", "items": {}},
+                "saved_at": 1000.0,
+            }
+        ),
+        history=visits(f"https://{site}/x"),
+    )
     async with Client(flow_server.mcp.server) as c:
-        listing = (await c.call_tool("show", {"uri": "workspace://site-data"})).structured_content
-        one = (await c.call_tool(
-            "show", {"uri": f"workspace://site-data/{site}"}
-        )).structured_content
+        listing = (
+            await c.call_tool("show", {"uri": "workspace://site-data"})
+        ).structured_content
+        one = (
+            await c.call_tool("show", {"uri": f"workspace://site-data/{site}"})
+        ).structured_content
     assert listing["component"] == "sites"
-    assert [r["uri"] for r in listing["data"]["sites"]] == [f"workspace://site-data/{site}"]
+    assert [r["uri"] for r in listing["data"]["sites"]] == [
+        f"workspace://site-data/{site}"
+    ]
     assert one["component"] == "site"
     sent = json.dumps(one, ensure_ascii=False)
     assert "\u2022\u2022\u2022" in sent
@@ -544,30 +612,44 @@ def chatty(server, name, entries=1000, text="x" * 300, requests=0, url_tail=""):
     # synchronously; the hold's bounds are test_capture_store's.
     server.capture.heard = None
     events = [nav_started("https://a.test/")]
-    events += [log(f"{i} {text}", level="error" if i % 2 else "info", ts=1000.0 + i)
-               for i in range(entries)]
+    events += [
+        log(f"{i} {text}", level="error" if i % 2 else "info", ts=1000.0 + i)
+        for i in range(entries)
+    ]
     for i in range(requests):
-        events += [req(f"r{i}", f"https://a.test/api/{i}?{url_tail}", initiator="fetch"),
-                   done(f"r{i}", 500)]
+        events += [
+            req(f"r{i}", f"https://a.test/api/{i}?{url_tail}", initiator="fetch"),
+            done(f"r{i}", 500),
+        ]
     for method, params in events:
         server.capture.ingest(key, "s1", method, params)
 
 
 @pytest.mark.parametrize("text", ["x" * 300, "y" * 4000])
-async def test_a_chatty_console_is_drawn_from_its_newest_entries(flow_server, named_caller, text):
+async def test_a_chatty_console_is_drawn_from_its_newest_entries(
+    flow_server, named_caller, text
+):
     chatty(flow_server, named_caller, text=text)
     async with Client(flow_server.mcp.server) as c:
-        shown = (await c.call_tool("show", {"uri": "workspace://console"})).structured_content
+        shown = (
+            await c.call_tool("show", {"uri": "workspace://console"})
+        ).structured_content
     data = shown["data"]
     assert data["count"] == 1000 and 0 < len(data["entries"]) <= show.SHOWN_ROWS
-    assert data["entries"][0]["text"].startswith("999 ")          # the newest first
+    assert data["entries"][0]["text"].startswith("999 ")  # the newest first
     assert len(json.dumps(shown)) < show.MAX_SHOWN
 
 
-async def test_a_chatty_network_is_drawn_from_its_newest_requests(flow_server, named_caller):
-    chatty(flow_server, named_caller, entries=0, requests=600, url_tail="q=" + "z" * 3000)
+async def test_a_chatty_network_is_drawn_from_its_newest_requests(
+    flow_server, named_caller
+):
+    chatty(
+        flow_server, named_caller, entries=0, requests=600, url_tail="q=" + "z" * 3000
+    )
     async with Client(flow_server.mcp.server) as c:
-        shown = (await c.call_tool("show", {"uri": "workspace://network"})).structured_content
+        shown = (
+            await c.call_tool("show", {"uri": "workspace://network"})
+        ).structured_content
     data = shown["data"]
     assert data["count"] == 600 and 0 < len(data["requests"]) <= show.SHOWN_ROWS
     assert data["requests"][0]["id"] == "1.600"
@@ -577,7 +659,9 @@ async def test_show_draws_a_narrowed_console(flow_server, named_caller):
     """Its errors drill-down is drawn too, by path; a query is no view."""
     chatty(flow_server, named_caller)
     async with Client(flow_server.mcp.server) as c:
-        shown = (await c.call_tool("show", {"uri": "workspace://console/error"})).structured_content
+        shown = (
+            await c.call_tool("show", {"uri": "workspace://console/error"})
+        ).structured_content
         queried = await c.call_tool(
             "show", {"uri": "workspace://console?level=error"}, raise_on_error=False
         )

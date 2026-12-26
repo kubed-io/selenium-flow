@@ -1,6 +1,7 @@
 import logging
 
 import pytest
+from kubed.mcp.auth import Principal
 
 from kubed.selenium_flow.live.audit import (
     clean,
@@ -14,7 +15,7 @@ from kubed.selenium_flow.live.audit import (
     switched,
     viewer_of,
 )
-from kubed.selenium_flow.principal import ADMIN, Principal
+from kubed.selenium_flow.principal import TOKEN, ours
 
 pytestmark = pytest.mark.unit
 
@@ -34,14 +35,13 @@ def test_durations(seconds, said):
 
 def test_who_the_viewer_is():
     """Compared as `oidc:<name>`, shown as the plain name."""
-    assert viewer_of(None) == "open" and viewer_of(ADMIN) == "admin"
+    assert viewer_of(None) == "open" and viewer_of(TOKEN) == "admin"
     drk = viewer_of(Principal("oidc", subject="s1", username="drk"))
     assert drk == "oidc:drk" and shown(drk) == "drk"
     assert shown(viewer_of(Principal("oidc", subject="s1"))) == "s1"
-    assert viewer_of(Principal("oidc")) == "oidc"
     assert shown("admin") == "admin" and shown("open") == "open"
     assert (
-        shown(viewer_of(Principal("oidc", username="dr\nk" + "x" * 80)))
+        shown(viewer_of(Principal("oidc", "s1", "dr\nk" + "x" * 80)))
         == ("dr?k" + "x" * 80)[:59]
     )
 
@@ -49,7 +49,7 @@ def test_who_the_viewer_is():
 @pytest.mark.parametrize("name", ["admin", "open", "oidc"])
 def test_no_oidc_username_reads_as_the_admin_or_an_open_server(name):
     person = Principal("oidc", subject="s1", username=name)
-    assert viewer_of(person) not in (viewer_of(ADMIN), viewer_of(None), "oidc")
+    assert viewer_of(person) not in (viewer_of(TOKEN), viewer_of(None), "oidc")
 
 
 def test_clean_turns_control_characters_into_question_marks():
@@ -90,4 +90,13 @@ def test_a_switch_and_a_refusal(caplog):
         "live: refused drk the live view of w1: the link expired",
     ]
     assert [r.levelno for r in caplog.records] == [
-        logging.INFO, logging.WARNING, logging.WARNING]
+        logging.INFO,
+        logging.WARNING,
+        logging.WARNING,
+    ]
+
+
+def test_a_sub_of_default_is_not_a_person_named_default():
+    assert viewer_of(ours(Principal("oidc", "default"))) != viewer_of(
+        Principal("oidc", "s1", "default")
+    )

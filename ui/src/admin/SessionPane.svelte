@@ -90,7 +90,7 @@
       <div class="group" id="gridCard">
         <div class="label">grid session</div>
         {#each grid as [k, v] (k)}
-          <div class="fact"><div class="k">{k}</div><div class="v" class:mono={k === 'id' || k === 'node'}>{v}</div></div>
+          <div class="fact"><div class="k">{k}</div><div class={['v', { mono: k === 'id' || k === 'node' }]}>{v}</div></div>
         {/each}
       </div>
     {/if}

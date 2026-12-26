@@ -61,14 +61,23 @@ class _Page:
     [
         ("hidden", {"detail": "ul.menu-content"}, "ul.menu-content is hidden"),
         ("covered", {"detail": "div#modal"}, "div#modal is on top of it at its centre"),
-        ("covered", {"detail": "div#cookie-banner", "overlay": True},
-         "like a cookie banner or an overlay"),
-        ("unpainted", {"detail": "rect.frame-background"},
-         "paints nothing at its centre, so the click goes through to rect.frame-background"),
-        ("invisible_cover", {"detail": "rect#hot", "selector": {"css": "#hot"}},
-         "an invisible element, rect#hot, is on top of it at its centre and takes "
-         "the click there. Clicking that, or something inside it, may be what you "
-         'want: try selector={"css": "#hot"}'),
+        (
+            "covered",
+            {"detail": "div#cookie-banner", "overlay": True},
+            "like a cookie banner or an overlay",
+        ),
+        (
+            "unpainted",
+            {"detail": "rect.frame-background"},
+            "paints nothing at its centre, so the click goes through to rect.frame-background",
+        ),
+        (
+            "invisible_cover",
+            {"detail": "rect#hot", "selector": {"css": "#hot"}},
+            "an invisible element, rect#hot, is on top of it at its centre and takes "
+            "the click there. Clicking that, or something inside it, may be what you "
+            'want: try selector={"css": "#hot"}',
+        ),
         ("zero_size", {"detail": "a.link"}, "has no size"),
         ("offscreen", {"detail": "button.save"}, "outside the viewport"),
         ("disabled", {"detail": "button.submit"}, "is disabled"),
@@ -129,53 +138,77 @@ def test_a_hidden_element_names_what_would_reveal_it():
 T = (By.CSS_SELECTOR, "a")
 
 
-def test_a_plain_cover_is_not_called_a_cookie_banner():          # brief 2
-    assert "cookie" not in probe.explain(_Page({"reason": "covered", "detail": "rect.bg"}), T)
+def test_a_plain_cover_is_not_called_a_cookie_banner():  # brief 2
+    assert "cookie" not in probe.explain(
+        _Page({"reason": "covered", "detail": "rect.bg"}), T
+    )
 
 
-def test_a_hidden_element_with_nothing_visible_above_it_says_less():   # ruling 12
-    assert probe.explain(_Page({"reason": "hidden", "detail": "html"}), T) == "It exists, but html is hidden."
+def test_a_hidden_element_with_nothing_visible_above_it_says_less():  # ruling 12
+    assert (
+        probe.explain(_Page({"reason": "hidden", "detail": "html"}), T)
+        == "It exists, but html is hidden."
+    )
 
 
-def test_an_unread_stylesheet_is_admitted_not_hidden():              # ruling 12, Dr K's wording
-    page = _Page({"reason": "hidden", "detail": "ul.menu", "trigger": None, "unread": True})
+def test_an_unread_stylesheet_is_admitted_not_hidden():  # ruling 12, Dr K's wording
+    page = _Page(
+        {"reason": "hidden", "detail": "ul.menu", "trigger": None, "unread": True}
+    )
     assert probe.explain(page, T) == (
         "It exists, but ul.menu is hidden. A stylesheet on this page couldn't be read, "
-        "so if ul.menu opens on mouse-over, hover what opens it.")
+        "so if ul.menu opens on mouse-over, hover what opens it."
+    )
 
 
 def test_a_found_trigger_outranks_an_unread_sheet():
-    page = _Page({"reason": "hidden", "detail": "ul", "trigger": "#dd", "gesture": "hover", "unread": True})
+    page = _Page(
+        {
+            "reason": "hidden",
+            "detail": "ul",
+            "trigger": "#dd",
+            "gesture": "hover",
+            "unread": True,
+        }
+    )
     assert "couldn't be read" not in probe.explain(page, T)
 
 
-def test_nothing_matching_says_so():                               # ruling 8
+def test_nothing_matching_says_so():  # ruling 8
     assert probe.explain(_Page({}, found=False), T) == "Nothing on the page matches it."
 
 
-def test_several_matches_are_listed_with_why():                    # ruling 1, brief 1
+def test_several_matches_are_listed_with_why():  # ruling 1, brief 1
     page = _Page({"reason": "hidden", "detail": "section.thumbs"}, count=2)
     assert probe.explain(page, T) == (
         "2 elements match it, and none could be used: "
-        "[0] section.thumbs is hidden; [1] section.thumbs is hidden.")
+        "[0] section.thumbs is hidden; [1] section.thumbs is hidden."
+    )
 
 
 def test_more_than_listed_says_how_many_more():
     page = _Page({"reason": "offscreen", "detail": "a"}, count=7)
-    assert probe.explain(page, T).endswith("[4] it is outside the viewport; and 2 more.")
+    assert probe.explain(page, T).endswith(
+        "[4] it is outside the viewport; and 2 more."
+    )
 
 
-def test_more_than_candidates_says_to_narrow():                    # Review Focus 2
+def test_more_than_candidates_says_to_narrow():  # Review Focus 2
     page = _Page({"reason": "hidden", "detail": "li"}, count=probe.CANDIDATES + 10)
     assert "Only the first 50 are tried; narrow the selector." in probe.explain(page, T)
 
 
 def test_the_list_carries_the_first_move():
-    page = _Page({"reason": "hidden", "detail": "ul", "trigger": "#toggle", "gesture": "click"}, count=2)
-    assert " [0]: #toggle opens it and says so with aria-expanded" in probe.explain(page, T)
+    page = _Page(
+        {"reason": "hidden", "detail": "ul", "trigger": "#toggle", "gesture": "click"},
+        count=2,
+    )
+    assert " [0]: #toggle opens it and says so with aria-expanded" in probe.explain(
+        page, T
+    )
 
 
-def test_explain_asks_about_the_element_it_is_given():             # ruling 9, brief 4
+def test_explain_asks_about_the_element_it_is_given():  # ruling 9, brief 4
     page = _Page({"reason": "unpainted", "detail": "rect.bg"})
     page.find_elements = lambda *_: pytest.fail("re-queried")
     assert "rect.bg" in probe.explain(page, T, element="<clicked>")
@@ -190,7 +223,9 @@ def test_a_wait_with_nothing_matching_says_so():
 
 def test_an_offscreen_element_is_told_to_scroll_to_it():
     driver = _Page({"reason": "offscreen", "detail": "button.save"})
-    assert 'interact(action="scroll_to")' in probe.explain(driver, (By.CSS_SELECTOR, "a"))
+    assert 'interact(action="scroll_to")' in probe.explain(
+        driver, (By.CSS_SELECTOR, "a")
+    )
 
 
 @pytest.mark.parametrize(
@@ -248,9 +283,14 @@ def test_the_failure_and_the_map_read_the_same_answer():
 def test_a_short_answer_list_still_counts_what_was_asked():
     page = _Page({"reason": "offscreen", "detail": "a"}, count=7)
     full = page.execute_script
-    page.execute_script = lambda script, *args: full(script, *args)[:2] if script is probe.USABLES_JS else full(script, *args)
+    page.execute_script = lambda script, *args: (
+        full(script, *args)[:2] if script is probe.USABLES_JS else full(script, *args)
+    )
     text = probe.explain(page, T)
-    assert "[1] it is outside the viewport; [2] the page reports nothing wrong with it" in text
+    assert (
+        "[1] it is outside the viewport; [2] the page reports nothing wrong with it"
+        in text
+    )
     assert "[4] the page reports nothing wrong with it; and 2 more." in text
     assert text.endswith("and 2 more.")
 
@@ -261,7 +301,8 @@ def test_a_none_entry_does_not_lose_the_others():
     assert probe.explain(page, T) == (
         "3 elements match it, and none could be used: "
         "[0] the page reports nothing wrong with it; [1] it is disabled; "
-        "[2] the page reports nothing wrong with it.")
+        "[2] the page reports nothing wrong with it."
+    )
 
 
 @pytest.mark.parametrize("answer", [None, {"reason": None}, "x", {}])
@@ -272,10 +313,24 @@ def test_short_takes_any_answer(answer):
 
 # ---- what received a click (spec 2026-11-13, rulings 13 and 14) ----------
 
-HIT = {"element": "div.spacer", "inside": True, "under": True, "painted": False,
-       "interactive": False, "overlay": False, "reason": None, "selector": None}
-OUT = {**HIT, "element": "rect#hot", "inside": False, "depth": None,
-       "reason": "invisible_cover", "selector": {"css": "#hot"}}
+HIT = {
+    "element": "div.spacer",
+    "inside": True,
+    "under": True,
+    "painted": False,
+    "interactive": False,
+    "overlay": False,
+    "reason": None,
+    "selector": None,
+}
+OUT = {
+    **HIT,
+    "element": "rect#hot",
+    "inside": False,
+    "depth": None,
+    "reason": "invisible_cover",
+    "selector": {"css": "#hot"},
+}
 
 
 def test_a_receiver_unknown_or_outside_a_click_reports_nothing():
@@ -286,38 +341,53 @@ def test_a_receiver_unknown_or_outside_a_click_reports_nothing():
 def test_a_double_click_that_went_elsewhere_says_where_and_why():  # ruling 14
     assert probe.receiver_report(OUT, "double_click") == {
         "received_by": {"element": "rect#hot", "depth": None, "painted": False},
-        "warning": ("The double-click went to rect#hot, not to the element you selected, "
-                    "because an invisible rect#hot on top of it takes the pointer there. "
-                    "If that is what you "
-                    'meant, it is selector={"css": "#hot"}.')}
+        "warning": (
+            "The double-click went to rect#hot, not to the element you selected, "
+            "because an invisible rect#hot on top of it takes the pointer there. "
+            "If that is what you "
+            'meant, it is selector={"css": "#hot"}.'
+        ),
+    }
 
 
 def test_a_right_click_on_a_plain_cover_has_no_selector_clause():
-    plain = {**OUT, "element": "div.card", "painted": True, "reason": "covered", "selector": None}
+    plain = {
+        **OUT,
+        "element": "div.card",
+        "painted": True,
+        "reason": "covered",
+        "selector": None,
+    }
     assert probe.receiver_report(plain, "right_click")["warning"] == (
         "The right-click went to div.card, not to the element you selected, "
-        "because div.card is on top of it.")
+        "because div.card is on top of it."
+    )
 
 
 def test_the_inside_warning_names_the_gesture():
-    warning = probe.receiver_report({**HIT, "depth": 10, "painted": True}, "double_click")["warning"]
+    warning = probe.receiver_report(
+        {**HIT, "depth": 10, "painted": True}, "double_click"
+    )["warning"]
     assert warning.startswith("The double-click landed on div.spacer, 10 levels inside")
     assert "sees the double-click." in warning
 
 
 def test_the_target_itself_is_reported_without_a_warning():
-    assert probe.receiver_report({**HIT, "element": "button#go", "depth": 0, "painted": True}) == {
-        "received_by": {"element": "button#go", "depth": 0, "painted": True}}
+    assert probe.receiver_report(
+        {**HIT, "element": "button#go", "depth": 0, "painted": True}
+    ) == {"received_by": {"element": "button#go", "depth": 0, "painted": True}}
 
 
 @pytest.mark.parametrize(
     "hit",
     [
         pytest.param(
-            {**HIT, "depth": 1, "painted": True}, id="a-shallow-painted-hit-is-no-warning"
+            {**HIT, "depth": 1, "painted": True},
+            id="a-shallow-painted-hit-is-no-warning",
         ),
         pytest.param(
-            {**HIT, "depth": 10, "interactive": True}, id="a-control-in-between-is-no-warning"
+            {**HIT, "depth": 10, "interactive": True},
+            id="a-control-in-between-is-no-warning",
         ),
     ],
 )
@@ -325,17 +395,22 @@ def test_a_hit_that_needs_no_warning_has_none(hit):
     assert "warning" not in probe.receiver_report(hit)
 
 
-def test_an_unpainted_hit_warns():                                  # ruling 13
+def test_an_unpainted_hit_warns():  # ruling 13
     assert probe.receiver_report({**HIT, "depth": 1})["warning"] == (
         "The click landed on div.spacer, 1 level inside the element you selected, which "
         "paints nothing there, and nothing in between is a control: only a handler on the "
         "selected element, or above it, sees the click. If you meant something inside it, "
-        "select that instead.")
+        "select that instead."
+    )
 
 
-def test_a_deep_hit_warns():                                        # brief 3
-    warning = probe.receiver_report({**HIT, "element": "rect.frame-background", "depth": 10, "painted": True})["warning"]
-    assert warning.startswith("The click landed on rect.frame-background, 10 levels inside the element you selected, and nothing")
+def test_a_deep_hit_warns():  # brief 3
+    warning = probe.receiver_report(
+        {**HIT, "element": "rect.frame-background", "depth": 10, "painted": True}
+    )["warning"]
+    assert warning.startswith(
+        "The click landed on rect.frame-background, 10 levels inside the element you selected, and nothing"
+    )
 
 
 def test_received_never_fails_a_gesture():

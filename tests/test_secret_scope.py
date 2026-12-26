@@ -655,9 +655,7 @@ def test_an_error_that_cannot_be_scrubbed_fails_closed(caplog, built):
 
 def test_a_resource_is_scrubbed_with_every_leashed_secret(make, cat):  # ruling 16
     s = make(cat)
-    assert s.resource("w", "site data: alpha-11") == (
-        "site data: [secret:a/password]"
-    )
+    assert s.resource("w", "site data: alpha-11") == ("site data: [secret:a/password]")
     assert cat.calls == {"forms_for": [], "leashed": 1}
 
 
@@ -1045,8 +1043,12 @@ def test_a_multi_line_value_in_extracts_text_comes_back_as_its_marker():
     pem = "-----BEGIN KEY-----\nMIIEabc123\n-----END KEY-----"
     ws = scoped(BindingCatalogue({A: {("a", "key"): pem}}))
     try:
-        ws.actions.result = {"url": f"{A}/", "title": "t", "html": f"<pre>{pem}</pre>",
-                             "text": "key: " + " ".join(pem.split()) + " done"}
+        ws.actions.result = {
+            "url": f"{A}/",
+            "title": "t",
+            "html": f"<pre>{pem}</pre>",
+            "text": "key: " + " ".join(pem.split()) + " done",
+        }
         got = act(ws)
         assert got["text"] == "key: [secret:a/key] done"
         assert got["html"] == "<pre>[secret:a/key]</pre>"
@@ -1054,7 +1056,9 @@ def test_a_multi_line_value_in_extracts_text_comes_back_as_its_marker():
         ws.scrubber.close()
 
 
-def test_no_catalogue_leaves_every_result_as_it_was(ws_without_secrets, monkeypatch):  # Review Focus 1
+def test_no_catalogue_leaves_every_result_as_it_was(
+    ws_without_secrets, monkeypatch
+):  # Review Focus 1
     result = {"url": f"{A}/", "title": "alpha-11"}
     ws_without_secrets.actions.result = dict(result)
     monkeypatch.setattr(scrub_module, "scrub_values", lambda *a: pytest.fail("scanned"))
@@ -1066,7 +1070,9 @@ def test_no_secret_allowed_here_returns_the_very_object(monkeypatch):  # Review 
     try:
         returned = {"url": f"{A}/", "title": "alpha-11"}
         ws.actions.do = lambda session_id: returned
-        monkeypatch.setattr(scrub_module, "scrub_values", lambda *a: pytest.fail("scanned"))
+        monkeypatch.setattr(
+            scrub_module, "scrub_values", lambda *a: pytest.fail("scanned")
+        )
         assert act(ws) is returned
     finally:
         ws.scrubber.close()
@@ -1078,7 +1084,9 @@ def test_a_scrub_that_fails_answers_the_fixed_sentence(ws, monkeypatch):  # ruli
 
     monkeypatch.setattr(ws.scrubber._catalogue, "revision", boom)
     ws.actions.result = {"url": f"{A}/", "title": "alpha-11"}
-    with pytest.raises(faults.ScrubFailed, match="could not be checked for secrets") as raised:
+    with pytest.raises(
+        faults.ScrubFailed, match="could not be checked for secrets"
+    ) as raised:
         act(ws)
     assert errors.status_for(raised.value) == 500
     assert faults.message(raised.value) == faults.SCRUB_FAILED
@@ -1114,7 +1122,10 @@ def test_the_event_fires_for_open_reopen_and_a_withheld_bound_write(ws):
     # A bound write that lands on B with the value in its URL: withheld, and heard.
     ws.actions.written = {"url": f"{B}/?q=alpha-11", "title": "t", "value": None}
     shown = secrets.perform_write(
-        ws.scrubber._catalogue, ws.actions, ws, W,
+        ws.scrubber._catalogue,
+        ws.actions,
+        ws,
+        W,
         {"selector": {"css": "#p"}, "secret": {"name": "a", "key": "password"}},
     )
     assert "alpha-11" not in json.dumps(shown)
@@ -1152,9 +1163,12 @@ def test_an_open_that_lost_its_race_is_scrubbed_and_gives_no_slot(ws, monkeypatc
     """The browser that lost is quit, and the one that won is given its slot by
     its own open: this one describes the record, scrubbed, and takes nothing."""
     monkeypatch.setattr(ws, "remember", lambda *a, **k: "won-elsewhere")
-    ws.store.update("w", lambda r: replace(r, history=[
-        {"origin": A, "url": f"{A}/?q=alpha-11", "at": time.time()}
-    ]))
+    ws.store.update(
+        "w",
+        lambda r: replace(
+            r, history=[{"origin": A, "url": f"{A}/?q=alpha-11", "at": time.time()}]
+        ),
+    )
     told = ws.open_browser(CALLER, url=f"{A}/", fresh=True)
     assert told["url"] == f"{A}/?q=[secret:a/password]"
     assert W not in ws.scrubber._entries
@@ -1162,12 +1176,17 @@ def test_an_open_that_lost_its_race_is_scrubbed_and_gives_no_slot(ws, monkeypatc
 
 
 def test_a_bound_writes_url_carrying_another_value_in_scope_is_withheld():
-    cat = BindingCatalogue({A: {("a", "password"): "alpha-11", ("a", "token"): "tok-123456"}})
+    cat = BindingCatalogue(
+        {A: {("a", "password"): "alpha-11", ("a", "token"): "tok-123456"}}
+    )
     ws = scoped(cat)
     try:
         ws.actions.written = {"url": f"{A}/?t=tok-123456", "title": "t", "value": None}
         shown = secrets.perform_write(
-            cat, ws.actions, ws, W,
+            cat,
+            ws.actions,
+            ws,
+            W,
             {"selector": {"css": "#p"}, "secret": {"name": "a", "key": "password"}},
         )
         assert shown["url"] == f"{A}/?t=[secret:a/token]"
@@ -1179,10 +1198,15 @@ def test_a_bound_writes_url_carrying_another_value_in_scope_is_withheld():
 def test_a_bound_writes_error_is_scrubbed_by_scope_too(ws):
     ws.scrubber._catalogue.scopes[A][("a", "token")] = "tok-123456"
     ws.scrubber._catalogue.rotate(ws.scrubber._catalogue.scopes)
-    ws.actions.raises = InvalidSessionIdException("gone on ?t=tok-123456 typing alpha-11")
+    ws.actions.raises = InvalidSessionIdException(
+        "gone on ?t=tok-123456 typing alpha-11"
+    )
     with pytest.raises(InvalidSessionIdException) as raised:
         secrets.perform_write(
-            ws.scrubber._catalogue, ws.actions, ws, W,
+            ws.scrubber._catalogue,
+            ws.actions,
+            ws,
+            W,
             {"selector": {"css": "#p"}, "secret": {"name": "a", "key": "password"}},
         )
     said = faults.message(raised.value)
@@ -1198,8 +1222,11 @@ def on_ldap(root, **keys):
     directory's username and password."""
     directory = root / "ldap"
     directory.mkdir()
-    for key, value in {"username": "drk-user", "password": "alpha-11",
-                       "_allowed_urls": A}.items():
+    for key, value in {
+        "username": "drk-user",
+        "password": "alpha-11",
+        "_allowed_urls": A,
+    }.items():
         (directory / key).write_text(value)
     conf = secrets.ConfigEntries({"ldap": SecretEntry(keys=keys)}, None)
     return scoped(secrets.Catalogue([secrets.FilesystemSource(root)], config=conf))
@@ -1213,7 +1240,11 @@ def unmasked(tmp_path):
 
 
 def test_a_key_not_masked_survives_a_tool_result_and_a_masked_one_does_not(unmasked):
-    unmasked.actions.result = {"url": f"{A}/", "title": "t", "text": "drk-user alpha-11"}
+    unmasked.actions.result = {
+        "url": f"{A}/",
+        "title": "t",
+        "text": "drk-user alpha-11",
+    }
     assert act(unmasked)["text"] == "drk-user [secret:ldap/password]"
 
 
@@ -1235,9 +1266,15 @@ def test_a_key_not_masked_survives_a_resource_read(unmasked):
 
 def test_a_key_not_masked_is_bound_and_its_write_leaves_it_on_the_page(unmasked):
     unmasked.actions.written = {
-        "url": f"{A}/?u=drk-user", "title": "signed in as drk-user", "value": None}
+        "url": f"{A}/?u=drk-user",
+        "title": "signed in as drk-user",
+        "value": None,
+    }
     shown = secrets.perform_write(
-        unmasked.scrubber._catalogue, unmasked.actions, unmasked, W,
+        unmasked.scrubber._catalogue,
+        unmasked.actions,
+        unmasked,
+        W,
         {"selector": {"css": "#u"}, "secret": {"name": "ldap", "key": "username"}},
     )
     assert shown["title"] == "signed in as drk-user"
@@ -1298,9 +1335,12 @@ def test_the_event_is_never_emitted_inside_a_store_fn(ws, monkeypatch):
 
 
 def test_describe_and_captured_are_scrubbed(ws):
-    ws.store.update("w", lambda r: replace(r, history=[
-        {"origin": A, "url": f"{A}/?q=alpha-11", "at": time.time()}
-    ]))
+    ws.store.update(
+        "w",
+        lambda r: replace(
+            r, history=[{"origin": A, "url": f"{A}/?q=alpha-11", "at": time.time()}]
+        ),
+    )
     assert "alpha-11" not in json.dumps(ws.describe(CALLER))
     assert "[secret:a/password]" in json.dumps(ws.describe(CALLER))
 
@@ -1317,7 +1357,10 @@ def test_the_tabs_in_the_context_are_scrubbed(ws):
 
 def test_a_hand_back_scrubs_the_tab_moves_it_keeps(ws):
     ws.actions.outline = lambda sid, **kw: {
-        "url": f"{A}/?q=alpha-11", "title": "alpha-11", "count": 0, "total": 0,
+        "url": f"{A}/?q=alpha-11",
+        "title": "alpha-11",
+        "count": 0,
+        "total": 0,
         "elements": [],
         "tab": "t2",
         "opened": [{"tab": "t2", "url": f"{B}/?q=alpha-11"}],
@@ -1339,8 +1382,14 @@ def test_captured_is_scrubbed_and_its_off_answer_is_not():
         assert ws.captured(W, "console") == OFF  # the constant, unread
         assert ws.scrubber._catalogue.calls["leashed"] == 0
         ws.capture = FakeCaptureViews({"entries": [{"text": "pw alpha-11"}]})
-        ws.store.update(W, lambda r: replace(r, settings={**r.settings, "capture": True},
-                                               set_by={**r.set_by, "capture": "caller"}))
+        ws.store.update(
+            W,
+            lambda r: replace(
+                r,
+                settings={**r.settings, "capture": True},
+                set_by={**r.set_by, "capture": "caller"},
+            ),
+        )
         view = ws.captured(W, "console")
         assert view["entries"] == [{"text": "pw [secret:a/password]"}]
     finally:
@@ -1366,8 +1415,11 @@ def test_a_captured_site_data_save_is_stored_raw(ws, monkeypatch):
     from kubed.selenium_flow.site_data import snapshot
 
     stored = []
-    monkeypatch.setattr(ws, "_save_site_data",
-                        lambda name, result, captured, producer=None: stored.append(captured))
+    monkeypatch.setattr(
+        ws,
+        "_save_site_data",
+        lambda name, result, captured, producer=None: stored.append(captured),
+    )
     ws.actions.result = {"url": f"{A}/", snapshot.CAPTURED: {"cookies": ["alpha-11"]}}
     result = act(ws, tool="save_site_data")
     assert stored == [{"cookies": ["alpha-11"]}]
@@ -1384,7 +1436,9 @@ def test_a_captured_site_data_save_is_stored_raw(ws, monkeypatch):
 def test_capture_heard_builds_and_hands_the_forms_for_its_url(ws, url):
     got: list = []
     done = threading.Event()
-    ws.capture_heard(W, sid(ws), url, False, lambda forms: (got.append(forms), done.set()))
+    ws.capture_heard(
+        W, sid(ws), url, False, lambda forms: (got.append(forms), done.set())
+    )
     assert done.wait(WAIT)
     assert "alpha-11" in got[0]
 
@@ -1426,12 +1480,18 @@ def test_the_server_hands_its_catalogue_to_the_workspaces(tmp_path, monkeypatch)
     (tmp_path / "a").mkdir()
     (tmp_path / "a" / "password").write_text("alpha-11")
     (tmp_path / "a" / "_allowed_urls").write_text(f"{A}\n")
-    server = SeleniumMCP({
-        "grid": {"url": "http://grid.invalid:4444"}, "secrets": {"dirs": str(tmp_path)},
-    })
+    server = SeleniumMCP(
+        {
+            "grid": {"url": "http://grid.invalid:4444"},
+            "secrets": {"dirs": str(tmp_path)},
+        }
+    )
     try:
         assert server.workspaces.scrubber._catalogue is server.secrets
-        assert server.workspaces.scrubber.resource("w", "alpha-11") == "[secret:a/password]"
+        assert (
+            server.workspaces.scrubber.resource("w", "alpha-11")
+            == "[secret:a/password]"
+        )
     finally:
         server.workspaces.scrubber.close()
 
@@ -1548,7 +1608,9 @@ def test_the_reopen_report_is_scrubbed_when_handed_over(ws, monkeypatch):  # fix
         ws, "_touch", lambda *a, **k: ({"cause": "lost", "report": report}, None, None)
     )
     result = act(ws)
-    assert result["site_data"]["skipped"][0]["reason"] == "page said [secret:a/password]"
+    assert (
+        result["site_data"]["skipped"][0]["reason"] == "page said [secret:a/password]"
+    )
     assert result["reopened"]["cause"] == "lost"
 
 
@@ -1627,9 +1689,16 @@ def on_a():
 
 def body(text, **more):
     """`network_body`'s answer: the whole masked body, never cut by the action."""
-    return {"id": "3.7", "uri": "workspace://network/3.7", "mime": "text/plain",
-            "size": len(text.encode()), "binary": False, "text": text,
-            "truncated": False, **more}
+    return {
+        "id": "3.7",
+        "uri": "workspace://network/3.7",
+        "mime": "text/plain",
+        "size": len(text.encode()),
+        "binary": False,
+        "text": text,
+        "truncated": False,
+        **more,
+    }
 
 
 def test_a_body_is_scrubbed_with_every_leashed_secret(on_b):
@@ -1644,8 +1713,12 @@ def prefixes(value):
     guesses = []
     for n in range(4, len(value)):
         part = value[:n]
-        for guess in (part, part.upper(), part.encode().hex(),
-                      base64.b64encode(part.encode()).decode()):
+        for guess in (
+            part,
+            part.upper(),
+            part.encode().hex(),
+            base64.b64encode(part.encode()).decode(),
+        ):
             guesses += [guess, guess + "…"]
     return guesses
 
@@ -1690,15 +1763,24 @@ def test_a_body_is_cut_at_its_cap_with_secrets_off(ws_without_secrets):
 
 def test_another_action_is_never_cut(ws_without_secrets):
     long = "x" * (BODY_CAP + 10)
-    ws_without_secrets.actions.result = {"url": f"{A}/", "title": "t", "text": long,
-                                         "elements": [{"name": long}]}
+    ws_without_secrets.actions.result = {
+        "url": f"{A}/",
+        "title": "t",
+        "text": long,
+        "elements": [{"name": long}],
+    }
     got = act(ws_without_secrets, "extract")
     assert got["text"] == long and got["elements"][0]["name"] == long
 
 
 def outlined(*names):
-    return {"url": f"{A}/", "title": "t", "count": len(names), "total": len(names),
-            "elements": [{"role": "button", "name": name} for name in names]}
+    return {
+        "url": f"{A}/",
+        "title": "t",
+        "count": len(names),
+        "total": len(names),
+        "elements": [{"role": "button", "name": name} for name in names],
+    }
 
 
 def test_an_outline_name_the_cap_cuts_through_keeps_its_marker(on_a):
@@ -1744,15 +1826,23 @@ def test_the_hand_backs_outline_is_scrubbed_before_it_is_cut(on_a):
 
 # --- flows_here: a flow's own words are scrubbed (final review 10) ----------
 
-HINTED = [{"name": "login", "uri": "flow://flows/login",
-           "description": "signs in as alpha-11"}]
+HINTED = [
+    {
+        "name": "login",
+        "uri": "flow://flows/login",
+        "description": "signs in as alpha-11",
+    }
+]
 
 
 @pytest.fixture
 def hinted():
-    made = Workspaces(ScopeActions(), MemoryStore(),
-                      catalogue=BindingCatalogue(SECRET_A),
-                      hints=lambda name, url: [dict(h) for h in HINTED])
+    made = Workspaces(
+        ScopeActions(),
+        MemoryStore(),
+        catalogue=BindingCatalogue(SECRET_A),
+        hints=lambda name, url: [dict(h) for h in HINTED],
+    )
     yield made
     made.scrubber.close()
 

@@ -38,13 +38,18 @@ def test_a_call_has_a_span_named_by_its_tool():
     assert span.name == "call navigate"
     assert span.attributes["selenium_flow.workspace"] == "ws"
     assert span.attributes["selenium_flow.sub_session"] is False
-    assert (span.attributes["selenium_flow.surface"], span.attributes["selenium_flow.outcome"]) == ("http", "ok")
+    assert (
+        span.attributes["selenium_flow.surface"],
+        span.attributes["selenium_flow.outcome"],
+    ) == ("http", "ok")
     assert "grid-abc123" not in repr((span.name, dict(span.attributes)))
 
 
 def test_a_sub_session_span_names_its_workspace_never_the_session():
     calls, rec = calls_with_spans()
-    begun = calls.begin("ws/alice@example.com", "grid-1", browser="firefox", tool="extract")
+    begun = calls.begin(
+        "ws/alice@example.com", "grid-1", browser="firefox", tool="extract"
+    )
     calls.end(begun, tool="extract", surface="mcp", browser="firefox")
     [span] = rec.spans.get_finished_spans()
     assert span.attributes["selenium_flow.workspace"] == "ws"
@@ -55,8 +60,12 @@ def test_a_sub_session_span_names_its_workspace_never_the_session():
 def test_a_span_says_whether_its_session_heads_its_list():
     calls, rec = calls_with_spans()
     for key in ("ws/default", "ws/alice"):
-        calls.end(calls.begin(key, "g", browser="chrome", tool="extract"),
-                  tool="extract", surface="mcp", browser="chrome")
+        calls.end(
+            calls.begin(key, "g", browser="chrome", tool="extract"),
+            tool="extract",
+            surface="mcp",
+            browser="chrome",
+        )
     head, other = rec.spans.get_finished_spans()
     assert head.attributes["selenium_flow.sub_session"] is False
     assert other.attributes["selenium_flow.sub_session"] is True
@@ -69,8 +78,12 @@ def test_a_span_whose_place_cannot_be_read_is_the_heads():
         raise ConnectionError("redis down")
 
     calls.is_head = down
-    calls.end(calls.begin("ws/alice", "g", browser="chrome", tool="extract"),
-              tool="extract", surface="mcp", browser="chrome")
+    calls.end(
+        calls.begin("ws/alice", "g", browser="chrome", tool="extract"),
+        tool="extract",
+        surface="mcp",
+        browser="chrome",
+    )
     [span] = rec.spans.get_finished_spans()
     assert span.attributes["selenium_flow.sub_session"] is False
 
@@ -152,12 +165,25 @@ def test_a_timed_call_has_one_span_and_one_finished_call():
     assert span.attributes["selenium_flow.workspace"] == "ws"
     assert span.attributes["selenium_flow.sub_session"] is True
     assert span.attributes["selenium_flow.browser"] == "firefox"
-    assert (span.attributes["selenium_flow.surface"], span.attributes["selenium_flow.outcome"]) == ("mcp", "ok")
+    assert (
+        span.attributes["selenium_flow.surface"],
+        span.attributes["selenium_flow.outcome"],
+    ) == ("mcp", "ok")
     assert span.start_time == 100_000_000_000
     [event] = monitor.published
     assert event.kind == "call.finished"
-    assert (event.workspace, event.session_id, event.browser, event.tool) == ("ws/alice", "", "firefox", "open_session")
-    assert (event.surface, event.outcome, event.started, event.duration) == ("mcp", "ok", 100.0, 2.5)
+    assert (event.workspace, event.session_id, event.browser, event.tool) == (
+        "ws/alice",
+        "",
+        "firefox",
+        "open_session",
+    )
+    assert (event.surface, event.outcome, event.started, event.duration) == (
+        "mcp",
+        "ok",
+        100.0,
+        2.5,
+    )
     # Never a keep-alive, a touch, a resume or a mark: the bus alone.
     assert monitor.asked == []
 
@@ -176,7 +202,10 @@ def test_a_failed_timed_call_carries_its_outcome_and_type_and_still_raises():
     monitor = FakeMonitor()
     calls, rec = calls_with_spans(monitor=monitor)
     error = ValueError("no such browser at https://example.com/?token=hunter2")
-    with pytest.raises(ValueError) as raised, calls.timed("ws", tool="open_session", surface="mcp"):
+    with (
+        pytest.raises(ValueError) as raised,
+        calls.timed("ws", tool="open_session", surface="mcp"),
+    ):
         raise error
     assert raised.value is error
     [span] = rec.spans.get_finished_spans()
@@ -190,7 +219,10 @@ def test_a_failed_timed_call_carries_its_outcome_and_type_and_still_raises():
 def test_a_refused_timed_call_records_nothing():
     monitor = FakeMonitor()
     calls, rec = calls_with_spans(monitor=monitor)
-    with pytest.raises(faults.Controlled), calls.timed("ws", tool="end_browser", surface="mcp"):
+    with (
+        pytest.raises(faults.Controlled),
+        calls.timed("ws", tool="end_browser", surface="mcp"),
+    ):
         raise faults.Controlled("a person has control of this browser")
     assert rec.spans.get_finished_spans() == ()
     assert monitor.published == []

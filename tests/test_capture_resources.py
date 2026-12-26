@@ -86,8 +86,12 @@ async def test_the_path_forms_are_served(server):
 
 
 async def test_each_answers_off_when_capture_is_not_on(server):
-    for uri in ("workspace://console", "workspace://console/error",
-                "workspace://network", "workspace://network/failed"):
+    for uri in (
+        "workspace://console",
+        "workspace://console/error",
+        "workspace://network",
+        "workspace://network/failed",
+    ):
         assert await read(server, uri) == OFF, uri
     assert await read(server, "workspace://network/1.1") == OFF
 
@@ -95,7 +99,9 @@ async def test_each_answers_off_when_capture_is_not_on(server):
 async def test_the_console_passes_level_and_pages_through(server):
     capturing(server)
     await settled(server.capture, "s1")
-    assert [e["text"] for e in (await read(server, "workspace://console"))["entries"]] == ["boom"]
+    assert [
+        e["text"] for e in (await read(server, "workspace://console"))["entries"]
+    ] == ["boom"]
     narrowed = await read(server, "workspace://console/error/2")
     assert [e["text"] for e in narrowed["entries"]] == ["boom"]
     assert (await read(server, "workspace://console/warn"))["entries"] == []
@@ -120,7 +126,9 @@ BAD_READS = [
 
 
 @pytest.mark.parametrize(("uri", "says"), BAD_READS)
-async def test_a_bad_argument_is_invalid_params_not_an_internal_error(server, uri, says):
+async def test_a_bad_argument_is_invalid_params_not_an_internal_error(
+    server, uri, says
+):
     """The caller's mistake, like every other bad argument: -32602, never
     -32603, which tells a client the server broke (spotless 3)."""
     from mcp_types import INVALID_PARAMS
@@ -161,8 +169,11 @@ async def test_an_unknown_request_names_the_listing(server):
 async def test_reading_asks_the_grid_nothing(server):
     capturing(server)
     await settled(server.capture, "s1")
-    for uri in ("workspace://console", "workspace://network",
-                "workspace://network/1.1"):
+    for uri in (
+        "workspace://console",
+        "workspace://network",
+        "workspace://network/1.1",
+    ):
         await read(server, uri)
     assert server.workspaces.actions.grid.calls == []
 
@@ -183,7 +194,10 @@ async def test_the_capture_listings_say_they_outlive_the_browser(server):  # rul
 
 async def test_reading_the_old_console_uri_directly_names_where_it_went(server):
     async with Client(server.mcp.server) as c:
-        with pytest.raises(Exception, match="`session://console/error` is now `workspace://console/error`"):
+        with pytest.raises(
+            Exception,
+            match="`session://console/error` is now `workspace://console/error`",
+        ):
             await c.read_resource("session://console/error")
 
 
@@ -197,8 +211,13 @@ def narrowable(server, key=NAMED_KEY, name=sessions.DEFAULT, session_id="s1"):
     the second logged an error, a warning and an info line, and fetched three
     things: an API call that failed, an XHR poll that worked and a document
     that was not found."""
-    seated(server.workspaces.store, NAMED, name, session_id=session_id,
-           settings={"capture": True})
+    seated(
+        server.workspaces.store,
+        NAMED,
+        name,
+        session_id=session_id,
+        settings={"capture": True},
+    )
     capture = server.capture
     capture.attached(key, session_id, "chrome", "top-1", again=False)
     for method, params in (
@@ -231,16 +250,26 @@ async def test_the_console_narrows_by_a_segment(server):
     await settled(server.capture, "s1")
     assert texts(await read(server, "workspace://console/error")) == ["boom"]
     assert texts(await read(server, "workspace://console/warn")) == ["careful"]
-    assert texts(await read(server, "workspace://console/all")) == ["hello", "careful", "boom"]
+    assert texts(await read(server, "workspace://console/all")) == [
+        "hello",
+        "careful",
+        "boom",
+    ]
 
 
 async def test_pages_are_a_second_segment(server):
     narrowable(server)
     await settled(server.capture, "s1")
     assert texts(await read(server, "workspace://console/all/2")) == [
-        "hello", "careful", "boom", "earlier",
+        "hello",
+        "careful",
+        "boom",
+        "earlier",
     ]
-    assert texts(await read(server, "workspace://console/error/2")) == ["boom", "earlier"]
+    assert texts(await read(server, "workspace://console/error/2")) == [
+        "boom",
+        "earlier",
+    ]
     assert texts(await read(server, "workspace://console/error/1")) == ["boom"]
 
 
@@ -248,12 +277,14 @@ async def test_the_network_narrows_by_failed_and_xhr(server):
     narrowable(server)
     await settled(server.capture, "s1")
     assert urls(await read(server, "workspace://network/failed")) == [
-        "https://a.test/page", "https://a.test/api",
+        "https://a.test/page",
+        "https://a.test/api",
     ]
     xhr = urls(await read(server, "workspace://network/xhr"))
     assert "https://a.test/page" not in xhr and "https://a.test/api" in xhr
     assert urls(await read(server, "workspace://network/failed/2")) == [
-        "https://a.test/page", "https://a.test/api",
+        "https://a.test/page",
+        "https://a.test/api",
     ]
     assert len(urls(await read(server, "workspace://network/all/1"))) == 3
 
@@ -273,7 +304,8 @@ async def test_a_session_narrows_the_same(server):
     assert texts(await read(server, "session://tester/console/error")) == ["boom"]
     assert texts(await read(server, "session://tester/console/all/2"))[-1] == "earlier"
     assert urls(await read(server, "session://tester/network/failed")) == [
-        "https://a.test/page", "https://a.test/api",
+        "https://a.test/page",
+        "https://a.test/api",
     ]
     assert "https://a.test/page" not in urls(
         await read(server, "session://tester/network/xhr")

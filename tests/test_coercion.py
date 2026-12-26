@@ -79,9 +79,7 @@ def test_png_size_reads_the_ihdr_header():
     # A 1x1 PNG. The header is the only part png_size looks at.
     import base64
 
-    one_px = (
-        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
-    )
+    one_px = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
     assert png_size(one_px) == (1, 1)
     assert base64.b64decode(one_px)[:8] == b"\x89PNG\r\n\x1a\n"
 

@@ -46,9 +46,13 @@ WAITED = "workspace://current/control?wait=60s"
 
 
 def make(tmp_path):
-    server = SeleniumMCP({"grid": {"url": "http://grid.invalid:4444"}, "data": {"dir": str(tmp_path)}})
+    server = SeleniumMCP(
+        {"grid": {"url": "http://grid.invalid:4444"}, "data": {"dir": str(tmp_path)}}
+    )
     for name in ("w1", "w2"):
-        server.flows.write_file(name, "rec-20261008-1403.mp4", b"\x00" * 64, RECORDINGS_DIR)
+        server.flows.write_file(
+            name, "rec-20261008-1403.mp4", b"\x00" * 64, RECORDINGS_DIR
+        )
     return server
 
 
@@ -61,6 +65,7 @@ def keep(server, uri=URI):
     async def go():
         async with Client(server.mcp.server) as c:
             return await c.call_tool("keep_file", {"uri": uri})
+
     return asyncio.run(go())
 
 
@@ -118,7 +123,9 @@ def test_a_failed_call_carries_it_after_its_own_sentence(server):
     async def go():
         async with Client(server.mcp.server) as c:
             with pytest.raises(ToolError) as caught:
-                await c.call_tool("keep_file", {"uri": "workspace://files/recordings/nope.mp4"})
+                await c.call_tool(
+                    "keep_file", {"uri": "workspace://files/recordings/nope.mp4"}
+                )
             return str(caught.value), server.controls.notice(W1, ADDRESS)
 
     said, notice = asyncio.run(go())
@@ -162,7 +169,9 @@ def test_the_http_surface_is_unchanged(server):
     assert server.controls.notice(W1, ADDRESS) is not None
 
 
-async def test_an_in_flight_call_carries_control_in_structured_content(server, monkeypatch):
+async def test_an_in_flight_call_carries_control_in_structured_content(
+    server, monkeypatch
+):
     """Asked mid-call: the call before the request still holds its turn, so the
     grant waits, and the call's result says ``requested``."""
     tunnel = Tunnel(FakePeer(), who="alex", workspace=W1, session="s", grace=1)
@@ -226,9 +235,13 @@ async def test_a_refusal_carries_no_second_notice(server, monkeypatch):
     assert said.endswith(f" UTC. Read {WAITED} for the hand-back.")
 
 
-async def test_a_screenshot_image_gains_structured_content_with_only_control(server, monkeypatch):
+async def test_a_screenshot_image_gains_structured_content_with_only_control(
+    server, monkeypatch
+):
     await asyncio.to_thread(held, server.tunnels, W1, "drk", "control")
-    monkeypatch.setattr(server.workspaces, "act", lambda name, call, **kw: {"image": PNG})
+    monkeypatch.setattr(
+        server.workspaces, "act", lambda name, call, **kw: {"image": PNG}
+    )
     async with Client(server.mcp.server) as c:
         result = await c.call_tool("screenshot", {})
         notice = server.controls.notice(W1, ADDRESS)
@@ -314,9 +327,15 @@ async def test_a_refusal_names_the_session_it_refused(live, monkeypatch, call, n
     `workspace://current/control`."""
 
     refused_extract(live, monkeypatch)
-    live.flows.save("w1", "trip", {"steps": [
-        {"tool": "navigate", "args": {"url": "https://example.test/a"}},
-    ]})
+    live.flows.save(
+        "w1",
+        "trip",
+        {
+            "steps": [
+                {"tool": "navigate", "args": {"url": "https://example.test/a"}},
+            ]
+        },
+    )
     if named:
         await reading.tester(live)
         address = "session://tester/control?wait=60s"
@@ -354,7 +373,9 @@ async def test_the_first_result_after_a_hand_back_says_the_summary_once(live):
     assert control["visited"] == VISITED and control["dropped"] == 0
     assert control["page"] == {"url": OUTLINE["url"], "title": "Home"}
     assert control["outline"] == {
-        "count": 1, "total": 1, "elements": OUTLINE["elements"],
+        "count": 1,
+        "total": 1,
+        "elements": OUTLINE["elements"],
     }
     assert re.fullmatch(
         r"alex handed back at \d\d:\d\d UTC after \d+s; visited lists the 2 pages "
@@ -393,7 +414,9 @@ async def test_a_withdrawn_request_and_an_ended_browser_are_said_without_look(
     ), withdrawn["hint"]
     ended = ended["control"]
     assert ended["ended"] is True
-    assert ended["hint"] == "the browser ended while alex had control: call open_session."
+    assert (
+        ended["hint"] == "the browser ended while alex had control: call open_session."
+    )
     assert "page" not in ended and "outline" not in ended
     assert live.browser.opened == 0
 
@@ -419,7 +442,8 @@ async def test_a_failed_call_says_the_hint_and_spends_it(live):
     hand_back(await hold(live))
     async with asyncio.timeout(5), Client(live.mcp.server) as c:
         failed = await c.call_tool(
-            "keep_file", {"uri": "workspace://files/recordings/nope.mp4"},
+            "keep_file",
+            {"uri": "workspace://files/recordings/nope.mp4"},
             raise_on_error=False,
         )
         after = await c.call_tool("keep_file", {"uri": URI})
@@ -490,7 +514,10 @@ def store_fails(server, monkeypatch):
     monkeypatch.setattr(server.workspaces, "_live", down)
 
 
-SUMMARY_FAILS = {"scrub": (scrub_fails, "ScrubFailed"), "store": (store_fails, "StoreDown")}
+SUMMARY_FAILS = {
+    "scrub": (scrub_fails, "ScrubFailed"),
+    "store": (store_fails, "StoreDown"),
+}
 SUCCEEDS = {
     "keep_file": ("keep_file", {"uri": URI}),
     "navigate": ("navigate", {"url": "https://example.test/next"}),
@@ -505,7 +532,8 @@ async def test_a_summary_that_cannot_be_read_never_fails_the_call(
     """Final review I1: the call succeeded, so it answers its own result, and
     the hand-back is said on the next one."""
     monkeypatch.setattr(
-        live.actions, "navigate",
+        live.actions,
+        "navigate",
         lambda sid, **kw: {"url": kw["url"], "title": "Next"},
     )
     hand_back(await hold(live))
@@ -525,7 +553,9 @@ async def test_a_summary_that_cannot_be_read_never_fails_the_call(
     assert "control" not in (result.structured_content or {})
     assert all("handed back" not in t for t in texts(result))
     assert after.structured_content["control"]["state"] == "handed_back"
-    assert after.structured_content["control"]["hint"].startswith("alex handed back at ")
+    assert after.structured_content["control"]["hint"].startswith(
+        "alex handed back at "
+    )
     said = [r.getMessage() for r in caplog.records if "hand-back" in r.getMessage()]
     assert len(said) == 1 and named in said[0], said
     assert all("store.invalid" not in r.getMessage() for r in caplog.records)
@@ -542,7 +572,8 @@ async def test_a_failed_call_whose_summary_cannot_be_read_keeps_its_own_error(
     SUMMARY_FAILS[fails][0](live, monkeypatch)
     async with asyncio.timeout(5), Client(live.mcp.server) as c:
         failed = await c.call_tool(
-            "keep_file", {"uri": "workspace://files/recordings/nope.mp4"},
+            "keep_file",
+            {"uri": "workspace://files/recordings/nope.mp4"},
             raise_on_error=False,
         )
         monkeypatch.setattr(live.workspaces, "handed_back", summary)
@@ -559,16 +590,31 @@ async def test_the_summary_is_scrubbed(live, monkeypatch):
     secret = "hunter22-zz"
     origin = "https://app.example"
     monkeypatch.setattr(
-        live.workspaces.scrubber, "_catalogue",
+        live.workspaces.scrubber,
+        "_catalogue",
         FakeCatalogue({origin: {("app", "token"): secret}}),
     )
-    monkeypatch.setattr(live.pages, "listed", lambda _gid: ([
-        {"url": f"{origin}/home?token={secret}", "title": "Home"},
-    ], 0))
-    monkeypatch.setattr(live.actions, "outline", lambda sid, **_kw: {
-        "url": f"{origin}/home", "title": "Home", "count": 1, "total": 1,
-        "elements": [{"role": "button", "name": f"Copy {secret}", "css": "#go"}],
-    })
+    monkeypatch.setattr(
+        live.pages,
+        "listed",
+        lambda _gid: (
+            [
+                {"url": f"{origin}/home?token={secret}", "title": "Home"},
+            ],
+            0,
+        ),
+    )
+    monkeypatch.setattr(
+        live.actions,
+        "outline",
+        lambda sid, **_kw: {
+            "url": f"{origin}/home",
+            "title": "Home",
+            "count": 1,
+            "total": 1,
+            "elements": [{"role": "button", "name": f"Copy {secret}", "css": "#go"}],
+        },
+    )
     hand_back(await hold(live))
     async with asyncio.timeout(5), Client(live.mcp.server) as c:
         result = await c.call_tool("keep_file", {"uri": URI})
@@ -594,17 +640,19 @@ async def test_a_page_that_cannot_be_read_is_said_as_page_error(live, monkeypatc
 
 
 async def test_a_hand_back_keeps_the_tab_moves_its_read_followed(live, monkeypatch):
-    follows = iter([
-        {},
-        {
-            "opened": [{"tab": "t2", "url": "https://pay.example.test/?k=1"}],
-            "closed": ["t3"],
-            "tab": "t2",
-            "url": OUTLINE["url"],
-            "title": "Home",
-            "in_frame": False,
-        },
-    ])
+    follows = iter(
+        [
+            {},
+            {
+                "opened": [{"tab": "t2", "url": "https://pay.example.test/?k=1"}],
+                "closed": ["t3"],
+                "tab": "t2",
+                "url": OUTLINE["url"],
+                "title": "Home",
+                "in_frame": False,
+            },
+        ]
+    )
     monkeypatch.setattr(live.actions, "check_tabs", lambda sid: next(follows, {}))
     hand_back(await hold(live))
     async with asyncio.timeout(5), Client(live.mcp.server) as c:
@@ -636,7 +684,8 @@ async def test_behind_a_prefix_the_refusal_and_the_notice_name_a_reading_address
             "navigate", {"url": "https://example.test/"}, raise_on_error=False
         )
         failed = await c.call_tool(
-            "keep_file", {"uri": "workspace://files/recordings/nope.mp4"},
+            "keep_file",
+            {"uri": "workspace://files/recordings/nope.mp4"},
             raise_on_error=False,
         )
         noticed = await c.call_tool("keep_file", {"uri": URI})

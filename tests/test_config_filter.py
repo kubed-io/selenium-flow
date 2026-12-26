@@ -29,18 +29,22 @@ def configure(server, text, name=NAMED):
 @pytest.fixture
 def server(tmp_path, monkeypatch):
     monkeypatch.delenv("DATA_DIR", raising=False)
-    built = SeleniumMCP({
-        "grid": {"url": "http://grid.invalid:4444"},
-        "auth": {"token": TOKEN},
-        "data": {"dir": str(tmp_path)},
-    })
+    built = SeleniumMCP(
+        {
+            "grid": {"url": "http://grid.invalid:4444"},
+            "auth": {"token": TOKEN},
+            "data": {"dir": str(tmp_path)},
+        }
+    )
     calling_as(monkeypatch, NAMED)
     return built
 
 
 @pytest.fixture
 def library(server):
-    server.flows.save(GLOBAL_WORKSPACE, "shop-login", flow("shop", "login", paths=["/**"]))
+    server.flows.save(
+        GLOBAL_WORKSPACE, "shop-login", flow("shop", "login", paths=["/**"])
+    )
     server.flows.save(GLOBAL_WORKSPACE, "shop-buy", flow("shop", paths=["/**"]))
     server.flows.save(GLOBAL_WORKSPACE, "nightly", flow("reports", paths=["/**"]))
     server.flows.save(GLOBAL_WORKSPACE, "plain", flow(paths=["/**"]))
@@ -123,7 +127,10 @@ def test_the_admin_sees_every_global_flow_and_which_are_offered(library):
     entries = {e["name"]: e for e in client.get(admin()).json()["flows"]}
     assert sorted(entries) == ["nightly", "plain", "shop-buy", "shop-login"]
     assert {n: e["offered"] for n, e in entries.items()} == {
-        "nightly": True, "plain": False, "shop-buy": False, "shop-login": False,
+        "nightly": True,
+        "plain": False,
+        "shop-buy": False,
+        "shop-login": False,
     }
     assert client.get(admin("shop-buy")).status_code == 200
 

@@ -86,38 +86,77 @@ def admin_client(admin_app):
 
 
 def test_captured_console_reads_the_buffer_and_mints_a_signed_tail(admin_client, fed):
-    r = admin_client.get("/admin/workspaces/ws/console?level=error&session=default", headers=AUTH)
-    assert r.status_code == 200 and r.json()["entries"][0]["text"] == "Uncaught TypeError"
+    r = admin_client.get(
+        "/admin/workspaces/ws/console?level=error&session=default", headers=AUTH
+    )
+    assert (
+        r.status_code == 200 and r.json()["entries"][0]["text"] == "Uncaught TypeError"
+    )
     tail = r.json()["tail_url"]
     # Always naming its session, so it opens that one whichever heads the list.
-    assert tail.startswith("/admin/workspaces/ws/tail?session=default&exp=") and "&sig=" in tail
+    assert (
+        tail.startswith("/admin/workspaces/ws/tail?session=default&exp=")
+        and "&sig=" in tail
+    )
 
 
 def test_network_lists_one_request_and_opens_it(admin_client, fed):
-    listing = admin_client.get("/admin/workspaces/ws/network?filter=failed&session=default", headers=AUTH).json()
+    listing = admin_client.get(
+        "/admin/workspaces/ws/network?filter=failed&session=default", headers=AUTH
+    ).json()
     assert [r["id"] for r in listing["requests"]] == ["1.1"] and "tail_url" in listing
-    one = admin_client.get("/admin/workspaces/ws/network/1.1?session=default", headers=AUTH)
+    one = admin_client.get(
+        "/admin/workspaces/ws/network/1.1?session=default", headers=AUTH
+    )
     assert one.status_code == 200 and one.json()["id"] == "1.1"
 
 
-@pytest.mark.parametrize("path", [
-    "console?pages=9", "console?pages=x", "console?level=bogus",
-    "network?pages=0", "network?filter=bogus", "network/9.9",
-])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "console?pages=9",
+        "console?pages=x",
+        "console?level=bogus",
+        "network?pages=0",
+        "network?filter=bogus",
+        "network/9.9",
+    ],
+)
 def test_a_bad_query_or_unknown_id_is_400(admin_client, fed, path):
-    assert admin_client.get(f"/admin/workspaces/ws/{path}{'&' if '?' in path else '?'}session=default", headers=AUTH).status_code == 400
+    assert (
+        admin_client.get(
+            f"/admin/workspaces/ws/{path}{'&' if '?' in path else '?'}session=default",
+            headers=AUTH,
+        ).status_code
+        == 400
+    )
 
 
 def test_every_captured_route_is_behind_the_admin_door(admin_client, fed):
-    for path in ("/admin/workspaces/ws/console", "/admin/workspaces/ws/network",
-                 "/admin/workspaces/ws/network/1.1?session=default"):
+    for path in (
+        "/admin/workspaces/ws/console",
+        "/admin/workspaces/ws/network",
+        "/admin/workspaces/ws/network/1.1?session=default",
+    ):
         assert admin_client.get(path).status_code == 401
-    assert admin_client.post("/admin/workspaces/ws/network/1.1/body?session=default").status_code == 401
-    assert admin_client.get("/admin/workspaces/ws/tail?kind=console&session=default").status_code == 401
+    assert (
+        admin_client.post(
+            "/admin/workspaces/ws/network/1.1/body?session=default"
+        ).status_code
+        == 401
+    )
+    assert (
+        admin_client.get(
+            "/admin/workspaces/ws/tail?kind=console&session=default"
+        ).status_code
+        == 401
+    )
 
 
 def test_a_tail_link_for_one_workspace_does_not_open_another(admin_client, fed):
-    signed = admin_client.get("/admin/workspaces/ws/console?session=default", headers=AUTH).json()["tail_url"]
+    signed = admin_client.get(
+        "/admin/workspaces/ws/console?session=default", headers=AUTH
+    ).json()["tail_url"]
     other = signed.replace("/workspaces/ws/", "/workspaces/them/")
     assert admin_client.get(other).status_code == 401
 
@@ -127,24 +166,45 @@ def test_a_tail_path_quotes_the_key():
 
 
 def test_a_bad_kind_is_400(admin_client, fed):
-    assert admin_client.get("/admin/workspaces/ws/tail?kind=all&session=default", headers=AUTH).status_code == 400
+    assert (
+        admin_client.get(
+            "/admin/workspaces/ws/tail?kind=all&session=default", headers=AUTH
+        ).status_code
+        == 400
+    )
 
 
 def test_a_body_with_no_live_browser_is_404_and_opens_nothing(admin_client, fed):
-    r = admin_client.post("/admin/workspaces/ws/network/1.1/body?session=default", headers=AUTH)
+    r = admin_client.post(
+        "/admin/workspaces/ws/network/1.1/body?session=default", headers=AUTH
+    )
     assert r.status_code == 404 and "no session is open" in r.json()["error"]
 
 
-def test_the_no_session_and_bad_kind_statuses_are_errors_pys(admin_client, fed, monkeypatch):
+def test_the_no_session_and_bad_kind_statuses_are_errors_pys(
+    admin_client, fed, monkeypatch
+):
     """AGENTS: one place decides what a failure means, so neither route
     writes its own status."""
     from kubed.selenium_flow import errors
     from kubed.selenium_flow.faults import NotFound
 
     asked, real = [], errors.status_for
-    monkeypatch.setattr(errors, "status_for", lambda exc: asked.append(exc) or real(exc))
-    assert admin_client.post("/admin/workspaces/ws/network/1.1/body?session=default", headers=AUTH).status_code == 404
-    assert admin_client.get("/admin/workspaces/ws/tail?kind=all&session=default", headers=AUTH).status_code == 400
+    monkeypatch.setattr(
+        errors, "status_for", lambda exc: asked.append(exc) or real(exc)
+    )
+    assert (
+        admin_client.post(
+            "/admin/workspaces/ws/network/1.1/body?session=default", headers=AUTH
+        ).status_code
+        == 404
+    )
+    assert (
+        admin_client.get(
+            "/admin/workspaces/ws/tail?kind=all&session=default", headers=AUTH
+        ).status_code
+        == 400
+    )
     assert [type(exc) for exc in asked] == [NotFound, ValueError]
 
 
@@ -152,10 +212,16 @@ def test_a_body_is_asked_of_the_live_browser(admin_client, fed, monkeypatch):
     asked = []
     monkeypatch.setattr(fed.workspaces, "browser", lambda key: "s1")
     monkeypatch.setattr(
-        fed.actions, "network_body", lambda sid, id: asked.append((sid, id)) or {"body": "{}"}
+        fed.actions,
+        "network_body",
+        lambda sid, id: asked.append((sid, id)) or {"body": "{}"},
     )
-    r = admin_client.post("/admin/workspaces/ws/network/1.1/body?session=default", headers=AUTH)
-    assert r.status_code == 200 and r.json() == {"body": "{}"} and asked == [("s1", "1.1")]
+    r = admin_client.post(
+        "/admin/workspaces/ws/network/1.1/body?session=default", headers=AUTH
+    )
+    assert (
+        r.status_code == 200 and r.json() == {"body": "{}"} and asked == [("s1", "1.1")]
+    )
 
 
 def test_a_body_is_cut_at_its_cap_for_the_admin_too(admin_client, fed, monkeypatch):
@@ -163,20 +229,26 @@ def test_a_body_is_cut_at_its_cap_for_the_admin_too(admin_client, fed, monkeypat
     monkeypatch.setattr(fed.workspaces, "browser", lambda key: "s1")
     whole = {"text": "x" * (BODY_CAP + 10), "truncated": False}
     monkeypatch.setattr(fed.actions, "network_body", lambda sid, id: dict(whole))
-    got = admin_client.post("/admin/workspaces/ws/network/1.1/body?session=default", headers=AUTH).json()
+    got = admin_client.post(
+        "/admin/workspaces/ws/network/1.1/body?session=default", headers=AUTH
+    ).json()
     assert got == {"text": "x" * BODY_CAP, "truncated": True}
 
 
 def test_an_unknown_body_id_is_400(admin_client, fed, monkeypatch):
     monkeypatch.setattr(fed.workspaces, "browser", lambda key: "s1")
-    r = admin_client.post("/admin/workspaces/ws/network/9.9/body?session=default", headers=AUTH)
+    r = admin_client.post(
+        "/admin/workspaces/ws/network/9.9/body?session=default", headers=AUTH
+    )
     assert r.status_code == 400 and "s1" not in r.text
 
 
 # ---- the capability, once the browser has ended (spotless 1) -------------------
 
 
-BODY_CLOSED = "no session is open in this workspace; a body lives only as long as its browser"
+BODY_CLOSED = (
+    "no session is open in this workspace; a body lives only as long as its browser"
+)
 
 
 def test_a_known_body_after_end_browser_is_404_over_http(admin_client, fed):
@@ -186,15 +258,21 @@ def test_a_known_body_after_end_browser_is_404_over_http(admin_client, fed):
     seated(fed.workspaces.store, "ws", TOKEN_SESSION, settings={"capture": True})
     if (token_key := sessions.key_of("ws", TOKEN_SESSION)) != "ws":
         fail_in(fed, token_key)
-    r = admin_client.post("/browser/network-body", json={"id": "1.1"},
-                          headers={**AUTH, "Sf-Workspace": "ws"})
+    r = admin_client.post(
+        "/browser/network-body",
+        json={"id": "1.1"},
+        headers={**AUTH, "Sf-Workspace": "ws"},
+    )
     assert r.status_code == 404 and r.json()["error"] == BODY_CLOSED
 
 
 def test_an_unknown_body_id_with_no_session_stays_400_over_http(admin_client, fed):
     seated(fed.workspaces.store, "ws", TOKEN_SESSION, settings={"capture": True})
-    r = admin_client.post("/browser/network-body", json={"id": "9.9"},
-                          headers={**AUTH, "Sf-Workspace": "ws"})
+    r = admin_client.post(
+        "/browser/network-body",
+        json={"id": "9.9"},
+        headers={**AUTH, "Sf-Workspace": "ws"},
+    )
     assert r.status_code == 400 and "open_session" in r.json()["error"]
 
 
@@ -208,20 +286,30 @@ async def test_a_known_body_after_end_browser_names_why_over_mcp(fed, monkeypatc
     async with Client(fed.mcp.server) as client:
         with pytest.raises(ToolError) as caught:
             await client.call_tool("network_body", {"id": "1.1"})
-    assert BODY_CLOSED in str(caught.value) and "call open_session" not in str(caught.value)
+    assert BODY_CLOSED in str(caught.value) and "call open_session" not in str(
+        caught.value
+    )
 
 
-def test_the_captured_view_and_the_row_say_how_many_events_were_dropped(admin_client, fed):
+def test_the_captured_view_and_the_row_say_how_many_events_were_dropped(
+    admin_client, fed
+):
     fed.capture.lost(WS, "s1")
     for kind in ("console", "network"):
-        assert admin_client.get(f"/admin/workspaces/ws/{kind}?session=default", headers=AUTH).json()["dropped"] == 1
+        assert (
+            admin_client.get(
+                f"/admin/workspaces/ws/{kind}?session=default", headers=AUTH
+            ).json()["dropped"]
+            == 1
+        )
     [row] = admin_client.get("/admin/workspaces", headers=AUTH).json()["workspaces"]
     assert row["captured"]["dropped"] == 1
 
 
 def test_capture_off_reads_as_off(admin_client, plain):
-    assert admin_client.get("/admin/workspaces/plain/network?session=default", headers=AUTH).json() == {
-        "capture": False, "how": "open_session(capture=true)"}
+    assert admin_client.get(
+        "/admin/workspaces/plain/network?session=default", headers=AUTH
+    ).json() == {"capture": False, "how": "open_session(capture=true)"}
 
 
 def test_the_row_carries_capture_capturing_counts_and_ttl(admin_client, fed):
@@ -266,15 +354,30 @@ async def stream(app, target, headers=None):
             for line in message.get("body", b"").decode().splitlines():
                 if line.startswith("data: "):
                     events.lines.append(line)
-                    events.queue.put_nowait(line[len("data: "):])
+                    events.queue.put_nowait(line[len("data: ") :])
 
-    task = asyncio.ensure_future(app({
-        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
-        "method": "GET", "scheme": "http", "path": path, "raw_path": path.encode(),
-        "root_path": "", "query_string": query.encode(),
-        "headers": [(k.lower().encode(), v.encode()) for k, v in (headers or {}).items()],
-        "client": ("127.0.0.1", 1), "server": ("test", 80),
-    }, receive, send))
+    task = asyncio.ensure_future(
+        app(
+            {
+                "type": "http",
+                "asgi": {"version": "3.0"},
+                "http_version": "1.1",
+                "method": "GET",
+                "scheme": "http",
+                "path": path,
+                "raw_path": path.encode(),
+                "root_path": "",
+                "query_string": query.encode(),
+                "headers": [
+                    (k.lower().encode(), v.encode()) for k, v in (headers or {}).items()
+                ],
+                "client": ("127.0.0.1", 1),
+                "server": ("test", 80),
+            },
+            receive,
+            send,
+        )
+    )
     try:
         yield events
     finally:
@@ -291,23 +394,34 @@ async def until(condition, seconds=5.0):
 
 
 async def test_the_tail_streams_rows(admin_app, fed):
-    async with stream(admin_app, "/admin/workspaces/ws/tail?kind=network&session=default", AUTH) as events:
+    async with stream(
+        admin_app, "/admin/workspaces/ws/tail?kind=network&session=default", AUTH
+    ) as events:
         await until(lambda: fed.capture._tails)
-        feed(fed.capture, req("r2", "https://a.test/api2", initiator="fetch"), done("r2", 500))
+        feed(
+            fed.capture,
+            req("r2", "https://a.test/api2", initiator="fetch"),
+            done("r2", 500),
+        )
         first = await anext(events)
         assert first["url"] == "https://a.test/api2" and first["kept"] is True
 
 
 async def test_a_signed_link_opens_the_tail_without_a_header(admin_app, fed):
-    signed = TestClient(admin_app).get(
-        "/admin/workspaces/ws/console?session=default", headers=AUTH).json()["tail_url"]
+    signed = (
+        TestClient(admin_app)
+        .get("/admin/workspaces/ws/console?session=default", headers=AUTH)
+        .json()["tail_url"]
+    )
     async with stream(admin_app, signed + "&kind=console") as events:
         await until(lambda: fed.capture._tails)
         assert events.status == 200
 
 
 async def test_the_tail_reports_drops(admin_app, fed):
-    async with stream(admin_app, "/admin/workspaces/ws/tail?kind=console&session=default", AUTH) as events:
+    async with stream(
+        admin_app, "/admin/workspaces/ws/tail?kind=console&session=default", AUTH
+    ) as events:
         await until(lambda: fed.capture._tails)
         [sub] = fed.capture._tails[WS]
         sub.dropped = 3
@@ -318,7 +432,9 @@ async def test_the_tail_reports_drops(admin_app, fed):
 
 async def test_a_value_cannot_forge_a_frame(admin_app, fed):
     text = "x\n\ndata: forged"
-    async with stream(admin_app, "/admin/workspaces/ws/tail?kind=console&session=default", AUTH) as events:
+    async with stream(
+        admin_app, "/admin/workspaces/ws/tail?kind=console&session=default", AUTH
+    ) as events:
         await until(lambda: fed.capture._tails)
         feed(fed.capture, log(text, level="error"))
         row = await anext(events)
@@ -328,7 +444,9 @@ async def test_a_value_cannot_forge_a_frame(admin_app, fed):
 
 
 async def test_a_client_that_goes_leaves_no_subscription(admin_app, fed):
-    async with stream(admin_app, "/admin/workspaces/ws/tail?kind=console&session=default", AUTH):
+    async with stream(
+        admin_app, "/admin/workspaces/ws/tail?kind=console&session=default", AUTH
+    ):
         await until(lambda: fed.capture._tails)
     assert fed.capture._tails == {}
     assert not [t for t in asyncio.all_tasks() if "stream" in repr(t.get_coro())]
@@ -340,8 +458,9 @@ def test_a_raising_monitor_does_not_fail_the_list(admin_client, fed, monkeypatch
 
     seated(fed.workspaces.store, "ws", session_id="s1", settings={"capture": True})
     monkeypatch.setattr(fed.workspaces.monitor, "capturing", broken)
-    monkeypatch.setattr(fed.actions.grid, "sessions", lambda: [{"session_id": "s1"}], raising=False)
+    monkeypatch.setattr(
+        fed.actions.grid, "sessions", lambda: [{"session_id": "s1"}], raising=False
+    )
     monkeypatch.setattr(fed.actions.grid, "files", lambda sid: [], raising=False)
     [row] = admin_client.get("/admin/workspaces", headers=AUTH).json()["workspaces"]
     assert row["live"] is True and row["capturing"] is False
-

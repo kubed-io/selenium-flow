@@ -9,10 +9,12 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
+from kubed.mcp.auth import Principal
 from starlette.testclient import TestClient
 
 from kubed.selenium_flow import errors, faults
-from kubed.selenium_flow.principal import ADMIN, Principal
+from kubed.selenium_flow.principal import TOKEN as TOKEN_PRINCIPAL
+from kubed.selenium_flow.principal import ours
 from kubed.selenium_flow.workspace import locks, sessions
 from kubed.selenium_flow.workspace import workspaces as workspaces_module
 from kubed.selenium_flow.workspace.store import MemoryStore, RedisStore
@@ -46,7 +48,11 @@ def built(store=None, actions=None):
 
 def test_an_unnamed_call_acts_in_the_callers_own_session():
     workspaces, _, _ = built()
-    for principal, own in ((FIRST, "first"), (ADMIN, "admin"), (None, "default")):
+    for principal, own in (
+        (FIRST, "first"),
+        (TOKEN_PRINCIPAL, "admin"),
+        (None, "default"),
+    ):
         key = sessions.key_of("shop", own)
         assert workspaces.session_of(as_(principal)) == key
         assert workspaces.reading(as_(principal)) == key
@@ -80,7 +86,9 @@ def test_an_unnamed_read_with_no_session_answers_empty_and_makes_nothing():
     before = {**store.records(), **store.sessions_of("shop")}
     context = workspaces.describe(as_(FIRST))
     assert (context["session"], context["main"], context["live"]) == (
-        "first", False, False,
+        "first",
+        False,
+        False,
     )
     assert context["url"] is None
     assert {**store.records(), **store.sessions_of("shop")} == before
@@ -185,9 +193,14 @@ def test_an_admin_route_is_not_held():
     server = build()
     store = server.workspaces.store
     seated(
-        store, "w1", "first", holder="sub-a", session_id="g-first",
+        store,
+        "w1",
+        "first",
+        holder="sub-a",
+        session_id="g-first",
         ran={"live_view": True},
-        settings={"capture": True}, set_by={"capture": "caller"},
+        settings={"capture": True},
+        set_by={"capture": "caller"},
     )
     client = TestClient(server.mcp.server.http_app(), headers=AUTH)
     base = "/admin/workspaces/w1"
@@ -227,7 +240,7 @@ def test_an_invalid_own_name_is_refused_with_a_400():
 
 def test_a_name_another_holds_is_refused():
     workspaces, store, actions = built()
-    assert workspaces.open_browser(as_(ADMIN))["session"] == "admin"
+    assert workspaces.open_browser(as_(TOKEN_PRINCIPAL))["session"] == "admin"
     impostor = as_(Principal("oidc", subject="sub-c", username="admin"))
     with pytest.raises(faults.Held):
         workspaces.session_of(impostor, "admin")
@@ -244,7 +257,7 @@ def test_a_jwt_is_never_named_admin_or_default(username, token_first):
     subject as its own name, so it never takes either's session (WS-82)."""
     workspaces, store, _ = built()
     jwt = as_(Principal("oidc", subject="sub-c", username=username))
-    reserved = as_(ADMIN if username == "admin" else None)
+    reserved = as_(TOKEN_PRINCIPAL if username == "admin" else None)
     if token_first:
         assert workspaces.open_browser(reserved)["session"] == username
     assert workspaces.session_of(jwt) == "shop/sub-c"
@@ -260,8 +273,9 @@ def test_a_jwt_is_never_named_admin_or_default(username, token_first):
     with pytest.raises(ValueError) as refused:
         workspaces.session_of(nameless)
     assert str(refused.value) == sessions.OWN_UNNAMED
-    with pytest.raises(ValueError, match="your token gives no name"):
-        sessions.own_name(Principal("oidc", subject=username, username=username))
+    if username == "default":  # kubed-mcp refuses an oidc subject of `admin`
+        with pytest.raises(ValueError, match="your token gives no name"):
+            sessions.own_name(Principal("oidc", subject=username, username=username))
 
 
 @pytest.mark.parametrize("backend", ["memory", "redis"])
@@ -303,9 +317,7 @@ def _clocked(monkeypatch, ttl=100, sub_ttl=10):
     the wall time the manager stamps moved together by hand."""
     clock = Clock(0.0)
     monkeypatch.setattr(workspaces_module, "time", SimpleNamespace(time=clock))
-    workspaces, store, _ = built(
-        MemoryStore(ttl=ttl, sub_ttl=sub_ttl, clock=clock)
-    )
+    workspaces, store, _ = built(MemoryStore(ttl=ttl, sub_ttl=sub_ttl, clock=clock))
     return workspaces, store, clock
 
 
@@ -332,7 +344,8 @@ def test_the_first_to_open_heads_the_list():
     assert shared_of(store, "shop").sessions == ["first", "second"]
     assert (first["main"], second["main"]) == (True, False)
     assert _names(workspaces.describe(as_(SECOND))) == [
-        ("first", True), ("second", False),
+        ("first", True),
+        ("second", False),
     ]
     assert workspaces.describe(as_(FIRST))["main"] is True
     assert workspaces.describe(as_(SECOND))["main"] is False
@@ -430,3 +443,42 @@ def test_a_named_session_with_no_record_is_refused_unless_it_is_the_callers_own(
     nameless = as_(Principal("oidc", subject="auth0|1"))
     with pytest.raises(faults.NoSession):
         workspaces.session_of(nameless, "default")
+
+
+@pytest.mark.parametrize(
+    ("holder", "caller"),
+    [
+        ("admin", TOKEN_PRINCIPAL),
+        ("default", None),
+        ("auth0|1", ours(Principal("oidc", "auth0|1"))),
+        (
+            "preferred_username:sam",
+            ours(Principal("oidc", "preferred_username:sam", "sam")),
+        ),
+    ],
+    ids=["token", "no-principal", "sub", "username-only"],
+)
+def test_a_holder_from_before_is_reached_by_the_same_caller(holder, caller):  # WS-84
+    workspaces, store, _ = built()
+    seated(store, "shop", "x", holder=holder, session_id="g-x")
+    assert workspaces.session_of(as_(caller), "x") == "shop/x"
+    assert workspaces.reading(as_(caller), "x") == "shop/x"
+
+
+def test_a_session_held_by_default_refuses_a_sub_of_default():  # WS-84, AUTH-57
+    workspaces, store, _ = built()
+    seated(store, "shop", "x", holder="default", session_id="g-x")
+    with pytest.raises(faults.Held) as refused:
+        workspaces.session_of(as_(ours(Principal("oidc", "default"))), "x")
+    assert str(refused.value) == "that session is held by another caller"
+    assert errors.status_for(refused.value) == 403
+
+
+def test_no_jwt_can_hold_anonymous():  # WS-84
+    with pytest.raises(ValueError):
+        Principal("oidc", "anonymous")
+    workspaces, store, _ = built()
+    seated(store, "shop", "x", holder="anonymous", session_id="g-x")
+    for caller in (TOKEN_PRINCIPAL, None):
+        with pytest.raises(faults.Held):
+            workspaces.session_of(as_(caller), "x")

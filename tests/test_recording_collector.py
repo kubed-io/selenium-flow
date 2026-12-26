@@ -52,11 +52,18 @@ def parts(store, inbox):
     filed = []
     clock = Clock()
     c = collector_module.Collector(
-        store, inbox, wait=600, polling=True, poll_ms=50,
-        on_filed=lambda: filed.append(1), monitor=monitor, clock=clock,
+        store,
+        inbox,
+        wait=600,
+        polling=True,
+        poll_ms=50,
+        on_filed=lambda: filed.append(1),
+        monitor=monitor,
+        clock=clock,
         tick=0.1,
         # Filed at once: the settle has tests of its own, below.
-        idle_after=60.0, settle=0,
+        idle_after=60.0,
+        settle=0,
     )
     return c, store, inbox, monitor, filed, clock
 
@@ -140,8 +147,14 @@ async def test_a_settling_file_in_a_quiet_inbox_is_filed_without_waiting_a_tick(
     to time out to look again: after ``settle``, not after a tick."""
     filed = []
     c = collector_module.Collector(
-        store, inbox, wait=600, polling=True, poll_ms=50,
-        on_filed=lambda: filed.append(1), tick=100.0, settle=0.3,
+        store,
+        inbox,
+        wait=600,
+        polling=True,
+        poll_ms=50,
+        on_filed=lambda: filed.append(1),
+        tick=100.0,
+        settle=0.3,
     )
     await c.start()
     try:
@@ -158,12 +171,18 @@ async def test_a_settling_file_in_a_quiet_inbox_is_filed_without_waiting_a_tick(
 
 
 @pytest.mark.parametrize(
-    ("tick", "settle", "look"), [(30, 10, 10), (30, 60, 30), (30, 0, 30)],
+    ("tick", "settle", "look"),
+    [(30, 10, 10), (30, 60, 30), (30, 0, 30)],
 )
 def test_the_watch_looks_again_within_a_settle(tmp_path, tick, settle, look):
     c = collector_module.Collector(
-        None, tmp_path, wait=600, polling=True, poll_ms=50,
-        tick=tick, settle=settle,
+        None,
+        tmp_path,
+        wait=600,
+        polling=True,
+        poll_ms=50,
+        tick=tick,
+        settle=settle,
     )
     assert c._look == look
 
@@ -172,11 +191,13 @@ def test_the_server_passes_the_settle_to_the_collector(tmp_path):
     from kubed.selenium_flow.server import SeleniumMCP
 
     (tmp_path / "recordings").mkdir()
-    server = SeleniumMCP({
-        "grid": {"url": "http://grid.invalid:4444"},
-        "data": {"dir": str(tmp_path)},
-        "recording": {"enabled": True, "settle": 3},
-    })
+    server = SeleniumMCP(
+        {
+            "grid": {"url": "http://grid.invalid:4444"},
+            "data": {"dir": str(tmp_path)},
+            "recording": {"enabled": True, "settle": 3},
+        }
+    )
     assert server.collector.settle == 3
 
 
@@ -207,7 +228,9 @@ async def test_a_cut_off_file_waits_for_the_browser_and_a_minute_of_quiet(parts)
     assert filed == [1]
 
 
-async def test_a_file_that_never_comes_is_dropped_after_wait_with_a_warning(parts, caplog):
+async def test_a_file_that_never_comes_is_dropped_after_wait_with_a_warning(
+    parts, caplog
+):
     c, store, _inbox, _monitor, _filed, clock = parts
     c.expect("bot", GID, "chrome")
     c.ended(GID)
@@ -239,7 +262,12 @@ async def test_a_discard_survives_a_restart(parts):
     c, store, inbox, *_ = parts
     c.expect("bot", GID, "chrome", discard=True)
     c2 = collector_module.Collector(
-        store, inbox, wait=600, polling=True, poll_ms=50, settle=0,
+        store,
+        inbox,
+        wait=600,
+        polling=True,
+        poll_ms=50,
+        settle=0,
     )
     (inbox / f"bot_{GID}.mp4").write_bytes(BODY + mp4.trailer())
     await c2._load()
@@ -300,8 +328,14 @@ async def test_the_task_runs_only_while_something_is_owed_and_survives_a_restart
     await c.stop()
     # A new process: the note is the queue.
     c2 = collector_module.Collector(
-        store, inbox, wait=600, polling=True, poll_ms=50,
-        clock=clock, tick=0.1, settle=0,
+        store,
+        inbox,
+        wait=600,
+        polling=True,
+        poll_ms=50,
+        clock=clock,
+        tick=0.1,
+        settle=0,
     )
     (inbox / f"bot_{GID}.mp4").write_bytes(BODY + mp4.trailer())
     await c2.start()
@@ -347,7 +381,10 @@ def test_a_server_with_recording_on_needs_a_usable_inbox(tmp_path):
         SeleniumMCP(settings)
     (tmp_path / "recordings").mkdir()
     server = SeleniumMCP(settings)
-    assert server.collector is not None and server.workspaces.recordings is server.collector
+    assert (
+        server.collector is not None
+        and server.workspaces.recordings is server.collector
+    )
     assert server.collector.monitor is server.monitor
 
 
@@ -355,15 +392,23 @@ def collector(store, inbox, clock, **kw):
     kw.setdefault("tick", 100.0)
     kw.setdefault("settle", 0)
     return collector_module.Collector(
-        store, inbox, wait=600, polling=True, poll_ms=50,
-        clock=clock, **kw,
+        store,
+        inbox,
+        wait=600,
+        polling=True,
+        poll_ms=50,
+        clock=clock,
+        **kw,
     )
 
 
 async def test_a_failed_sweep_is_retried_a_tick_later(caplog, store, inbox):
     filed = []
     c = collector(
-        store, inbox, Clock(), tick=0.1,
+        store,
+        inbox,
+        Clock(),
+        tick=0.1,
         on_filed=lambda: filed.append(1),
     )
     real, failures = c._inbox_files, []
@@ -426,8 +471,15 @@ async def test_an_inbox_copy_that_cannot_be_removed_is_filed_once(parts, caplog)
 
 
 @pytest.mark.parametrize(
-    "field", ['"opened": 1e999', '"opened": 1e20', '"opened": -5',
-              '"opened": NaN', '"ended": 1e999', '"opened": "99999999999999999999"'],
+    "field",
+    [
+        '"opened": 1e999',
+        '"opened": 1e20',
+        '"opened": -5',
+        '"opened": NaN',
+        '"ended": 1e999',
+        '"opened": "99999999999999999999"',
+    ],
 )
 async def test_a_note_with_an_impossible_time_is_skipped_not_fatal(
     caplog, field, store, inbox
@@ -514,16 +566,20 @@ def test_a_filed_recording_pokes_the_admin_broadcast(tmp_path):
     from kubed.selenium_flow.server import SeleniumMCP
 
     (tmp_path / "recordings").mkdir()
-    server = SeleniumMCP({
-        "grid": {"url": "http://grid.invalid:4444"},
-        "data": {"dir": str(tmp_path)},
-        "recording": {"enabled": True},
-    })
+    server = SeleniumMCP(
+        {
+            "grid": {"url": "http://grid.invalid:4444"},
+            "data": {"dir": str(tmp_path)},
+            "recording": {"enabled": True},
+        }
+    )
     poke = server.collector.on_filed
     assert isinstance(poke.__self__, Broadcast) and poke.__func__ is Broadcast.poke
 
 
-async def test_an_unreadable_inbox_keeps_every_note_past_wait(parts, monkeypatch, caplog):
+async def test_an_unreadable_inbox_keeps_every_note_past_wait(
+    parts, monkeypatch, caplog
+):
     c, store, inbox, _monitor, _filed, clock = parts
     c.expect("bot", GID, "chrome")
     c.ended(GID)
@@ -546,7 +602,9 @@ async def test_an_unreadable_inbox_keeps_every_note_past_wait(parts, monkeypatch
     assert GID not in c.owed
 
 
-async def test_an_unreadable_inbox_is_logged_without_the_grid_id(parts, monkeypatch, caplog):
+async def test_an_unreadable_inbox_is_logged_without_the_grid_id(
+    parts, monkeypatch, caplog
+):
     c, store, inbox, _monitor, _filed, _clock = parts
     c.expect("bot", GID, "chrome")
 
@@ -569,7 +627,9 @@ async def test_an_unreadable_inbox_is_logged_without_the_grid_id(parts, monkeypa
     assert GID not in caplog.text and store.notes() != []
 
 
-async def test_an_unreadable_subfolder_does_not_starve_others_nor_drop_notes(parts, monkeypatch, caplog):
+async def test_an_unreadable_subfolder_does_not_starve_others_nor_drop_notes(
+    parts, monkeypatch, caplog
+):
     c, store, inbox, _monitor, _filed, clock = parts
     (inbox / "bad").mkdir()
     c.expect("bot", GID, "chrome")
@@ -602,6 +662,7 @@ def _failing_once(real, failures):
             failures.append(1)
             raise OSError(5, "Input/output error")
         return real(*a, **kw)
+
     return flaky
 
 
@@ -634,10 +695,16 @@ async def test_a_note_that_cannot_be_deleted_stays_owed_until_it_is(parts, caplo
 async def test_a_filed_note_after_a_restart_is_only_deleted(store, inbox):
     """A note that says it was filed, and the inbox copy that could not be
     removed: the next process deletes the note and files nothing."""
-    store.write_note("bot", GID, {
-        "opened": 1_791_500_000_000, "ended": None, "browser": "chrome",
-        "filed": "rec-20261008-1013.mp4",
-    })
+    store.write_note(
+        "bot",
+        GID,
+        {
+            "opened": 1_791_500_000_000,
+            "ended": None,
+            "browser": "chrome",
+            "filed": "rec-20261008-1013.mp4",
+        },
+    )
     (inbox / f"bot_{GID}.mp4").write_bytes(BODY + mp4.trailer())
     c = collector(store, inbox, Clock(), tick=0.1)
     await c.start()
@@ -681,7 +748,9 @@ async def test_notes_that_cannot_be_read_at_boot_are_read_on_a_later_tick(
     store.write_note("bot", GID, {"opened": 1_791_500_000_000, "browser": "chrome"})
     other = "0123456789abcdef0123456789abcdef"
     store.write_note("bad", other, {})
-    (store.root / "bad" / RECORDINGS_DIR / ".pending" / f"{other}.json").write_text("{no")
+    (store.root / "bad" / RECORDINGS_DIR / ".pending" / f"{other}.json").write_text(
+        "{no"
+    )
     (inbox / f"bot_{GID}.mp4").write_bytes(BODY + mp4.trailer())
     real, failures = Path.read_text, []
 
@@ -694,7 +763,10 @@ async def test_notes_that_cannot_be_read_at_boot_are_read_on_a_later_tick(
     monkeypatch.setattr(Path, "read_text", flaky)
     filed = []
     c = collector(
-        store, inbox, Clock(), tick=0.1,
+        store,
+        inbox,
+        Clock(),
+        tick=0.1,
         on_filed=lambda: filed.append(1),
     )
     with caplog.at_level(logging.WARNING):
@@ -722,6 +794,7 @@ def _eio_on(path, monkeypatch):
             if os.fspath(p) == str(path):
                 raise OSError(errno.EIO, "Input/output error", str(path))
             return real(p, *a, **kw)
+
         return stat
 
     for name in ("stat", "lstat"):
@@ -746,7 +819,11 @@ async def test_one_workspace_that_cannot_be_read_does_not_block_another(
         async with asyncio.timeout(5):
             await filed.wait()
     assert len(store.files("good", RECORDINGS_DIR)) == 1
-    assert c._unread and other not in c.owed and len(store.notes(on_error=lambda *a: None)) == 0
+    assert (
+        c._unread
+        and other not in c.owed
+        and len(store.notes(on_error=lambda *a: None)) == 0
+    )
     assert caplog.text.count("cannot be read") == 1 and "bad" in caplog.text
     assert GID not in caplog.text and other not in caplog.text
     filed.clear()
@@ -837,7 +914,10 @@ async def test_a_stale_read_of_the_notes_never_brings_a_filed_one_back(store, in
 
     filed = []
     c = collector(
-        store, inbox, Clock(), on_filed=lambda: filed.append(1),
+        store,
+        inbox,
+        Clock(),
+        on_filed=lambda: filed.append(1),
     )
     c.expect("bot", GID, "chrome")
     (inbox / f"bot_{GID}.mp4").write_bytes(BODY + mp4.trailer())
@@ -870,13 +950,16 @@ def _stat_fails_on(path, exc, monkeypatch):
             if os.fspath(p) == str(path):
                 raise exc
             return real(p, *a, **kw)
+
         return stat
 
     for name in ("stat", "lstat"):
         patch_os(monkeypatch, name, failing(getattr(os, name)))
 
 
-async def test_a_file_whose_stat_fails_blocks_drops_but_others_are_filed(parts, monkeypatch, caplog):
+async def test_a_file_whose_stat_fails_blocks_drops_but_others_are_filed(
+    parts, monkeypatch, caplog
+):
     import errno
 
     c, store, inbox, _monitor, _filed, clock = parts
@@ -887,7 +970,9 @@ async def test_a_file_whose_stat_fails_blocks_drops_but_others_are_filed(parts, 
     await asyncio.sleep(0)
     (inbox / f"bot_{GID}.mp4").write_bytes(BODY + mp4.trailer())
     (inbox / f"bot2_{other}.mp4").write_bytes(BODY + mp4.trailer())
-    _stat_fails_on(inbox / f"bot_{GID}.mp4", OSError(errno.EIO, "Input/output error"), monkeypatch)
+    _stat_fails_on(
+        inbox / f"bot_{GID}.mp4", OSError(errno.EIO, "Input/output error"), monkeypatch
+    )
     clock.now += 1200
     with caplog.at_level(logging.WARNING):
         await c.sweep()
@@ -941,7 +1026,9 @@ async def test_a_regular_file_is_still_a_candidate(parts):
     assert [p.name for p, _s, _m in c._inbox_files()] == [f"bot_{GID}.mp4"]
 
 
-async def test_a_read_fault_on_one_file_files_nothing_and_blocks_drops(parts, monkeypatch, caplog):
+async def test_a_read_fault_on_one_file_files_nothing_and_blocks_drops(
+    parts, monkeypatch, caplog
+):
     import errno
 
     c, store, inbox, _monitor, _filed, clock = parts
@@ -1017,7 +1104,9 @@ async def test_the_grid_id_may_be_only_in_a_folder(parts):
     assert (inbox / "x" / "spike.mp4").exists()
 
 
-async def test_a_path_naming_two_owed_ids_is_skipped_and_logged_without_them(parts, caplog):
+async def test_a_path_naming_two_owed_ids_is_skipped_and_logged_without_them(
+    parts, caplog
+):
     c, _store, inbox, _monitor, filed, _clock = parts
     other = "1" * 32
     c.expect("bot", GID, "chrome")
@@ -1028,7 +1117,9 @@ async def test_a_path_naming_two_owed_ids_is_skipped_and_logged_without_them(par
         await c.sweep()
         await c.sweep()
     assert filed == []
-    warned = [r.getMessage() for r in caplog.records if "more than one" in r.getMessage()]
+    warned = [
+        r.getMessage() for r in caplog.records if "more than one" in r.getMessage()
+    ]
     assert len(warned) == 1 and GID not in warned[0] and other not in warned[0]
 
 
@@ -1054,7 +1145,11 @@ async def test_one_sweep_reads_each_inbox_path_once_however_many_are_owed(parts)
     assert len(calls) == 202
     assert filed == [1, 1] and set(c.owed) == {owed[0], owed[2], owed[4]}
     assert [len(store.files(f"s{i}", RECORDINGS_DIR)) for i in range(5)] == [
-        0, 1, 0, 1, 0,
+        0,
+        1,
+        0,
+        1,
+        0,
     ]
     assert len(list(inbox.iterdir())) == 200
 
@@ -1101,8 +1196,13 @@ async def test_a_provisional_discard_expected_again_is_owed_once_and_filed(parts
     finally:
         await c.stop()
     c2 = collector_module.Collector(
-        store, inbox, wait=600, polling=True, poll_ms=50,
-        clock=clock, settle=0,
+        store,
+        inbox,
+        wait=600,
+        polling=True,
+        poll_ms=50,
+        clock=clock,
+        settle=0,
     )
     (inbox / f"bot_{GID}.mp4").write_bytes(BODY + mp4.trailer())
     await c2._load()
@@ -1203,7 +1303,9 @@ async def test_a_note_naming_no_session_of_its_workspace_is_watched_by_its_defau
     store, inbox, written
 ):
     store.write_note(
-        "bot", GID, {"opened": 1_791_500_000_000, "browser": "chrome", "session": written}
+        "bot",
+        GID,
+        {"opened": 1_791_500_000_000, "browser": "chrome", "session": written},
     )
     monitor = Watcher()
     c = collector(store, inbox, Clock(), monitor=monitor)
@@ -1230,11 +1332,13 @@ def test_an_end_on_the_bus_reaches_the_collector(tmp_path):
     from kubed.selenium_flow.server import SeleniumMCP
 
     (tmp_path / "recordings").mkdir()
-    server = SeleniumMCP({
-        "grid": {"url": "http://grid.invalid:4444"},
-        "data": {"dir": str(tmp_path)},
-        "recording": {"enabled": True},
-    })
+    server = SeleniumMCP(
+        {
+            "grid": {"url": "http://grid.invalid:4444"},
+            "data": {"dir": str(tmp_path)},
+            "recording": {"enabled": True},
+        }
+    )
     server.collector.expect("bot", GID, "chrome")
     assert server.monitor.watching(GID) == {"recording"}
     server.bus.publish(SessionEnded("bot", GID, "gone", 1.0))

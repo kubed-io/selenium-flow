@@ -31,7 +31,9 @@ DIRECTORY = "inode/directory"
 def reference_uris() -> list[str]:
     """The reference files on disk, as the URIs they are served at."""
     return sorted(
-        f"{REFERENCES}/{p.name}" for p in (SKILL_DIR / "references").iterdir() if p.is_file()
+        f"{REFERENCES}/{p.name}"
+        for p in (SKILL_DIR / "references").iterdir()
+        if p.is_file()
     )
 
 
@@ -103,7 +105,11 @@ async def test_folders_and_indexes_are_unlisted(server):
         templates = await client.list_resource_templates()
     uris = [str(r.uri) for r in rows]
     # A skill's folders; a resource library's folders are listed (RES-9).
-    assert not [r for r in rows if r.mime_type == DIRECTORY and str(r.uri).startswith("skill://")]
+    assert not [
+        r
+        for r in rows
+        if r.mime_type == DIRECTORY and str(r.uri).startswith("skill://")
+    ]
     assert not [u for u in uris if "/_index." in u or u in (ROOT, REFERENCES)]
     assert not [t for t in templates if t.uri_template.startswith("skill://")]
 
@@ -158,7 +164,8 @@ async def test_the_method_returns_what_the_index_holds(server, folder):
 async def test_a_file_child_is_its_resources_list_row(server):
     async with Client(server.mcp.server) as client:
         listed = next(
-            r for r in (await client.session.list_resources()).resources
+            r
+            for r in (await client.session.list_resources()).resources
             if str(r.uri) == f"{ROOT}/SKILL.md"
         )
         result = await read_directory(client, uri=ROOT)
@@ -181,8 +188,19 @@ async def test_a_file_child_is_its_resources_list_row(server):
         ({"uri": ""}, ""),
         ({}, ""),
     ],
-    ids=["missing", "file", "trailing-slash", "root-slash", "other-scheme", "cursor-text",
-         "cursor-zero", "cursor-past-end", "cursor-5000-digits", "empty-uri", "no-uri"],
+    ids=[
+        "missing",
+        "file",
+        "trailing-slash",
+        "root-slash",
+        "other-scheme",
+        "cursor-text",
+        "cursor-zero",
+        "cursor-past-end",
+        "cursor-5000-digits",
+        "empty-uri",
+        "no-uri",
+    ],
 )
 async def test_refusals_are_invalid_params(server, params, message):
     async with Client(server.mcp.server) as client:

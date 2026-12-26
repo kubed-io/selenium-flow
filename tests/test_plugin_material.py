@@ -50,10 +50,15 @@ def secret_server(tmp_path):
     secret.mkdir(parents=True)
     (secret / "password").write_text(VALUE)
     (secret / "_allowed_urls").write_text("https://a.example.com\n")
-    made = untabbed(SeleniumMCP({
-        "grid": {"url": "http://grid.invalid:4444"}, "auth": {"token": TOKEN},
-        "secrets": {"dirs": str(tmp_path / "secrets")},
-    }))
+    made = untabbed(
+        SeleniumMCP(
+            {
+                "grid": {"url": "http://grid.invalid:4444"},
+                "auth": {"token": TOKEN},
+                "secrets": {"dirs": str(tmp_path / "secrets")},
+            }
+        )
+    )
     yield made
     made.workspaces.scrubber.close()
 
@@ -62,7 +67,9 @@ async def test_each_file_reads_as_the_plugins_bytes_with_secrets_on(secret_serve
     assert secret_server.workspaces.scrubber.active
     files = plugin_files()
     assert sorted(files) == [
-        f"{AGENTS}/explorer.md", f"{PROMPTS}/build_flow.md", f"{PROMPTS}/repair_flow.md",
+        f"{AGENTS}/explorer.md",
+        f"{PROMPTS}/build_flow.md",
+        f"{PROMPTS}/repair_flow.md",
     ]
     async with Client(secret_server.mcp.server) as client:
         for uri, path in files.items():
@@ -112,7 +119,9 @@ async def test_the_method_returns_what_the_index_holds(server, folder):
 async def test_a_prompt_row_carries_its_prompt(server):
     async with Client(server.mcp.server) as client:
         index = await read_json(client, f"{PROMPTS}/_index.json")
-        listed = {p["name"]: p for p in (await request(client, "prompts/list"))["prompts"]}
+        listed = {
+            p["name"]: p for p in (await request(client, "prompts/list"))["prompts"]
+        }
     metas = [row["_meta"]["io.kubed/prompt"] for row in index]
     assert [m["name"] for m in metas] == ["build_flow", "repair_flow"]
     for meta in metas:
@@ -155,7 +164,9 @@ async def test_a_folder_is_no_file(server, folder):
     assert caught.value.error.code == INVALID_PARAMS
 
 
-@pytest.mark.parametrize("uri", [f"{PROMPTS}%2Fbuild_flow.md", f"{PROMPTS}%2fbuild_flow.md"])
+@pytest.mark.parametrize(
+    "uri", [f"{PROMPTS}%2Fbuild_flow.md", f"{PROMPTS}%2fbuild_flow.md"]
+)
 async def test_an_encoded_slash_reads_nothing(server, uri):
     async with Client(server.mcp.server) as client:
         with pytest.raises(MCPError) as caught:

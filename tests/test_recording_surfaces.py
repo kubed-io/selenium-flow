@@ -33,27 +33,48 @@ def store(tmp_path):
 
 def test_addresses():
     assert files.uri_of(RECORDINGS_DIR, "a.mp4") == "workspace://files/recordings/a.mp4"
-    assert files.parse_uri("workspace://files/recordings/a.mp4") == (RECORDINGS_DIR, "a.mp4")
+    assert files.parse_uri("workspace://files/recordings/a.mp4") == (
+        RECORDINGS_DIR,
+        "a.mp4",
+    )
     assert "recordings" in files.RESERVED
 
 
 def test_the_root_names_a_third_folder(store):
-    root = files.root(FakeActions(FakeGrid()), FakeWorkspaces(browser=""), store, None, S)
+    root = files.root(
+        FakeActions(FakeGrid()), FakeWorkspaces(browser=""), store, None, S
+    )
     named = {f["name"]: f for f in root["folders"]}
     assert named["recordings"]["count"] == 1
     assert named["recordings"]["uri"] == "workspace://files/recordings"
 
 
 def test_a_recording_entry_is_a_file_entry_with_keep_with(store):
-    listing = files.folder(FakeActions(FakeGrid()), FakeWorkspaces(browser=""), store, None, S, RECORDINGS_DIR)
+    listing = files.folder(
+        FakeActions(FakeGrid()),
+        FakeWorkspaces(browser=""),
+        store,
+        None,
+        S,
+        RECORDINGS_DIR,
+    )
     entry = listing["files"][0]
     assert entry["content_type"] == "video/mp4" and entry["image"] is False
-    assert entry["keep_with"] == 'keep_file("workspace://files/recordings/rec-20261008-1403.mp4")'
+    assert (
+        entry["keep_with"]
+        == 'keep_file("workspace://files/recordings/rec-20261008-1403.mp4")'
+    )
     assert entry["url"].startswith("/recordings/desktop/")
 
 
 def test_keeping_a_recording_moves_it_into_files(store):
-    kept = files.keep(FakeActions(FakeGrid()), FakeWorkspaces(browser=""), store, "workspace://files/recordings/rec-20261008-1403.mp4", S)
+    kept = files.keep(
+        FakeActions(FakeGrid()),
+        FakeWorkspaces(browser=""),
+        store,
+        "workspace://files/recordings/rec-20261008-1403.mp4",
+        S,
+    )
     assert kept["uri"] == "workspace://files/rec-20261008-1403.mp4"
     assert store.files(S, RECORDINGS_DIR) == []
     assert [f["name"] for f in store.files(S, FILES_DIR)] == ["rec-20261008-1403.mp4"]
@@ -81,13 +102,21 @@ def test_a_video_is_served_from_disk_with_range_and_no_sandbox(store):
     assert "sandbox" not in resp.headers["content-security-policy"]
     assert resp.headers["x-content-type-options"] == "nosniff"
     assert resp.headers["accept-ranges"] == "bytes"
-    assert resp.headers["content-disposition"] == signed.disposition("rec-20261008-1403.mp4")
+    assert resp.headers["content-disposition"] == signed.disposition(
+        "rec-20261008-1403.mp4"
+    )
 
 
 def test_a_kept_video_in_files_is_served_the_same_way(store):
     from fastmcp import FastMCP
 
-    files.keep(FakeActions(FakeGrid()), FakeWorkspaces(browser=""), store, "workspace://files/recordings/rec-20261008-1403.mp4", S)
+    files.keep(
+        FakeActions(FakeGrid()),
+        FakeWorkspaces(browser=""),
+        store,
+        "workspace://files/recordings/rec-20261008-1403.mp4",
+        S,
+    )
     mcp = FastMCP("t")
     signed.mount(mcp, FakeActions(FakeGrid()), store, None, "")
     resp = TestClient(mcp.http_app()).get(
@@ -107,8 +136,12 @@ def test_a_missing_recording_is_404(store):
 
 @pytest.fixture
 def srv(tmp_path):
-    server = SeleniumMCP({"grid": {"url": "http://grid.invalid:4444"}, "data": {"dir": str(tmp_path)}})
-    server.flows.write_file(STDIO_NAME, "rec-20261008-1403.mp4", b"\x00" * 64, RECORDINGS_DIR)
+    server = SeleniumMCP(
+        {"grid": {"url": "http://grid.invalid:4444"}, "data": {"dir": str(tmp_path)}}
+    )
+    server.flows.write_file(
+        STDIO_NAME, "rec-20261008-1403.mp4", b"\x00" * 64, RECORDINGS_DIR
+    )
     return server
 
 
@@ -118,6 +151,7 @@ def test_the_folder_and_its_template_are_resources(srv):
             listed = {str(r.uri) for r in await c.list_resources()}
             templated = {t.uri_template for t in await c.list_resource_templates()}
             return listed, templated
+
     listed, templated = asyncio.run(go())
     assert "workspace://files/recordings" in listed
     assert "workspace://files/recordings/{name}" in templated
@@ -126,7 +160,10 @@ def test_the_folder_and_its_template_are_resources(srv):
 def test_reading_one_recording_answers_its_entry_not_the_video(srv):
     async def go():
         async with Client(srv.mcp.server) as c:
-            return await c.read_resource("workspace://files/recordings/rec-20261008-1403.mp4")
+            return await c.read_resource(
+                "workspace://files/recordings/rec-20261008-1403.mp4"
+            )
+
     got = asyncio.run(go())
     entry = json.loads(got[0].text)
     assert entry["name"] == "rec-20261008-1403.mp4" and entry["url"]
@@ -136,7 +173,11 @@ def test_reading_one_recording_answers_its_entry_not_the_video(srv):
 def test_keep_file_moves_a_recording(srv):
     async def go():
         async with Client(srv.mcp.server) as c:
-            return await c.call_tool("keep_file", {"uri": "workspace://files/recordings/rec-20261008-1403.mp4"})
+            return await c.call_tool(
+                "keep_file",
+                {"uri": "workspace://files/recordings/rec-20261008-1403.mp4"},
+            )
+
     result = asyncio.run(go())
     assert result.structured_content["uri"] == "workspace://files/rec-20261008-1403.mp4"
     assert srv.flows.files(STDIO_NAME, RECORDINGS_DIR) == []
@@ -150,7 +191,8 @@ def test_a_kept_recording_read_from_files_answers_its_entry_not_the_video(srv):
     async def go():
         async with Client(srv.mcp.server) as c:
             await c.call_tool(
-                "keep_file", {"uri": "workspace://files/recordings/rec-20261008-1403.mp4"}
+                "keep_file",
+                {"uri": "workspace://files/recordings/rec-20261008-1403.mp4"},
             )
             video = await c.read_resource("workspace://files/rec-20261008-1403.mp4")
             text = await c.read_resource("workspace://files/notes.txt")
@@ -176,20 +218,36 @@ def _fault_on(monkeypatch, fn_name, needle, exc):
     patch_os(monkeypatch, fn_name, faulty)
 
 
-def test_a_storage_fault_reading_the_recording_is_not_a_missing_recording(store, monkeypatch):
+def test_a_storage_fault_reading_the_recording_is_not_a_missing_recording(
+    store, monkeypatch
+):
     """Path.is_file() hides this on 3.14: it must stay an OSError (a retryable
     5xx), never the caller-fixable 'no recording called'."""
     _fault_on(monkeypatch, "stat", "rec-20261008-1403.mp4", OSError(errno.EIO, "EIO"))
     with pytest.raises(OSError):
-        files.keep(FakeActions(FakeGrid()), FakeWorkspaces(browser=""), store, "workspace://files/recordings/rec-20261008-1403.mp4", S)
+        files.keep(
+            FakeActions(FakeGrid()),
+            FakeWorkspaces(browser=""),
+            store,
+            "workspace://files/recordings/rec-20261008-1403.mp4",
+            S,
+        )
 
 
 def test_a_recording_that_is_not_there_is_still_a_no_recording_error(store):
     with pytest.raises(ValueError, match="no recording called"):
-        files.keep(FakeActions(FakeGrid()), FakeWorkspaces(browser=""), store, "workspace://files/recordings/gone.mp4", S)
+        files.keep(
+            FakeActions(FakeGrid()),
+            FakeWorkspaces(browser=""),
+            store,
+            "workspace://files/recordings/gone.mp4",
+            S,
+        )
 
 
-def test_keeping_a_recording_that_cannot_be_removed_leaves_it_where_it_was(store, monkeypatch):
+def test_keeping_a_recording_that_cannot_be_removed_leaves_it_where_it_was(
+    store, monkeypatch
+):
     real = Path.unlink
 
     def unlink(self, *a, **k):
@@ -199,9 +257,17 @@ def test_keeping_a_recording_that_cannot_be_removed_leaves_it_where_it_was(store
 
     monkeypatch.setattr(Path, "unlink", unlink)
     with pytest.raises(PermissionError):
-        files.keep(FakeActions(FakeGrid()), FakeWorkspaces(browser=""), store, "workspace://files/recordings/rec-20261008-1403.mp4", S)
+        files.keep(
+            FakeActions(FakeGrid()),
+            FakeWorkspaces(browser=""),
+            store,
+            "workspace://files/recordings/rec-20261008-1403.mp4",
+            S,
+        )
     assert store.files(S, FILES_DIR) == []
-    assert [f["name"] for f in store.files(S, RECORDINGS_DIR)] == ["rec-20261008-1403.mp4"]
+    assert [f["name"] for f in store.files(S, RECORDINGS_DIR)] == [
+        "rec-20261008-1403.mp4"
+    ]
 
 
 def _client(store):
@@ -228,7 +294,9 @@ def _before_send(monkeypatch, action):
     monkeypatch.setattr(signed, "_pinned", pinned)
 
 
-def test_a_file_unlinked_after_the_check_is_still_served_whole(store, tmp_path, monkeypatch):
+def test_a_file_unlinked_after_the_check_is_still_served_whole(
+    store, tmp_path, monkeypatch
+):
     target = store.file_path(S, "rec-20261008-1403.mp4", RECORDINGS_DIR)
     target.write_bytes(b"A" * 64)
     _before_send(monkeypatch, target.unlink)

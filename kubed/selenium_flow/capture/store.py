@@ -441,11 +441,13 @@ class Capture:
     def kept(self) -> list[str]:
         """The session keys with anything kept."""
         with self._lock:
-            return list({
-                *self._cache.keys(),
-                *(h.workspace for h in self._sessions.values()),
-                *self._parked,
-            })
+            return list(
+                {
+                    *self._cache.keys(),
+                    *(h.workspace for h in self._sessions.values()),
+                    *self._parked,
+                }
+            )
 
     def discard(self, workspace: str) -> None:
         """Forget the workspace's capture and its session."""
@@ -715,8 +717,9 @@ class Capture:
             try:
                 heard(workspace, session_id, url, frame, done)
             except Exception as exc:  # noqa: BLE001 - a failed ask is a failed read
-                log.warning("capture could not ask for a page's secrets: %s",
-                            type(exc).__name__)
+                log.warning(
+                    "capture could not ask for a page's secrets: %s", type(exc).__name__
+                )
                 done(None)
 
     def _deliver(self, session_id: str, origin: str, loop) -> Callable:

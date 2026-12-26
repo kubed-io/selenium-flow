@@ -132,14 +132,24 @@ def chrome_timings(origin, end):
     the request started, and every other field is ms relative to it, with
     ``requestTime`` 0. Chrome also stamps every event of the request with that
     start, so its events' ``timestamp`` say nothing about how long it took."""
-    return {"timeOrigin": origin, "requestTime": 0, "requestStart": end * 0.7,
-            "responseStart": end * 0.99, "responseEnd": end}
+    return {
+        "timeOrigin": origin,
+        "requestTime": 0,
+        "requestStart": end * 0.7,
+        "responseStart": end * 0.99,
+        "responseEnd": end,
+    }
 
 
 def firefox_timings(start, end):
     """Firefox's (measured): ``timeOrigin`` 0, every field epoch ms."""
-    return {"timeOrigin": 0, "requestTime": start, "requestStart": start + 1,
-            "responseStart": end - 1, "responseEnd": end}
+    return {
+        "timeOrigin": 0,
+        "requestTime": start,
+        "requestStart": start + 1,
+        "responseStart": end - 1,
+        "responseEnd": end,
+    }
 
 
 def done(
@@ -179,7 +189,13 @@ def done(
 
 
 def fail(
-    rid, error="net::ERR_FAILED", ts=1010.0, ctx="top-1", redirect=0, url="", timings=None
+    rid,
+    error="net::ERR_FAILED",
+    ts=1010.0,
+    ctx="top-1",
+    redirect=0,
+    url="",
+    timings=None,
 ):
     return "network.fetchError", {
         "context": ctx,
@@ -212,9 +228,7 @@ async def settled(capture, session_id, seconds=2.0):
         )
 
     assert known() is not None, f"no capture session {session_id!r}"
-    while (held := known()) is not None and (
-        held.waiting or held.asked
-    ):
+    while (held := known()) is not None and (held.waiting or held.asked):
         if time.monotonic() > deadline:
             raise AssertionError(
                 f"capture still holds {session_id}'s events after {seconds}s: "

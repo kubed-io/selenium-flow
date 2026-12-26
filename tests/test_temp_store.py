@@ -24,13 +24,25 @@ RECORD = "sf:secrets:temp:a:app"
 
 
 def store(clock, *, key=None, engine="memory", redis_auth=False, keys=None):
-    return TempStore(keys if keys is not None else FlakyKeys(clock), engine=engine,
-                     prefix="sf:secrets:", key=key, redis_auth=redis_auth, clock=clock)
+    return TempStore(
+        keys if keys is not None else FlakyKeys(clock),
+        engine=engine,
+        prefix="sf:secrets:",
+        key=key,
+        redis_auth=redis_auth,
+        clock=clock,
+    )
 
 
 def new(name="app", **over):
-    return parse({"name": name, "keys": {"password": "hunter2-value"},
-                  "allowed_urls": [A], **over})
+    return parse(
+        {
+            "name": name,
+            "keys": {"password": "hunter2-value"},
+            "allowed_urls": [A],
+            **over,
+        }
+    )
 
 
 def test_an_added_secret_lists_without_its_value_and_reads_live():
@@ -38,7 +50,11 @@ def test_an_added_secret_lists_without_its_value_and_reads_live():
     temp = store(clock)
     assert temp.add("a", new()) is True
     entry = temp.entry("a", "app")
-    assert (entry["keys"], entry["allowed_urls"], entry["restricted"]) == (["password"], [A], True)
+    assert (entry["keys"], entry["allowed_urls"], entry["restricted"]) == (
+        ["password"],
+        [A],
+        True,
+    )
     assert (entry["temp"], entry["ttl"], entry["encrypted"]) == (True, 86400, False)
     assert entry["expires_at"] == int(clock.now) + 86400
     assert entry["origins"] == [{"source": "temp", "location": "a"}]
@@ -123,7 +139,10 @@ def test_a_move_seals_again_for_global_keeping_the_leash_and_the_time_left():
     moved = json.loads(raw)
     assert b"hunter2-value" not in raw
     assert moved["keys"] != sealed["keys"]
-    assert (moved["version"], moved["allowed_urls"]) == (sealed["version"], sealed["allowed_urls"])
+    assert (moved["version"], moved["allowed_urls"]) == (
+        sealed["version"],
+        sealed["allowed_urls"],
+    )
     assert temp.entry("global", "app")["expires_at"] == int(clock.now) + 6600
     assert temp.value("global", "app", "password") == "hunter2-value"
     assert temp.names("a") == []
@@ -159,7 +178,10 @@ def test_a_move_onto_a_held_name_of_nothing_or_that_will_not_open_says_so():
     temp = store(clock, key=bytes(32), keys=keys)
     temp.add("a", new())
     temp.add("global", new())
-    assert temp.move("a", "app", "global") == "taken" and temp.names("a") == ["app", "sealed"]
+    assert temp.move("a", "app", "global") == "taken" and temp.names("a") == [
+        "app",
+        "sealed",
+    ]
     assert temp.move("a", "nope", "global") == "absent"
     assert temp.move("a", "sealed", "global") == "unsealed"
     assert "sealed" in temp.names("a") and "sealed" not in temp.names("global")
@@ -179,13 +201,22 @@ def test_with_no_key_the_value_round_trips_and_plain_redis_warns():
     temp = store(Clock(), engine="redis")
     temp.add("a", new())
     assert temp.value("a", "app", "password") == "hunter2-value"
-    assert temp.flag() == {"engine": "redis", "encrypted": False, "warn_plaintext": True}
+    assert temp.flag() == {
+        "engine": "redis",
+        "encrypted": False,
+        "warn_plaintext": True,
+    }
 
 
-@pytest.mark.parametrize(("engine", "key", "auth"), [
-    ("redis", None, True), ("memory", None, False), ("redis", KEY, False)])
+@pytest.mark.parametrize(
+    ("engine", "key", "auth"),
+    [("redis", None, True), ("memory", None, False), ("redis", KEY, False)],
+)
 def test_redis_auth_a_key_or_the_memory_engine_never_warns(engine, key, auth):
-    assert store(Clock(), engine=engine, key=key, redis_auth=auth).flag()["warn_plaintext"] is False
+    assert (
+        store(Clock(), engine=engine, key=key, redis_auth=auth).flag()["warn_plaintext"]
+        is False
+    )
 
 
 @pytest.mark.parametrize("other", [bytes(32), None])
@@ -220,9 +251,15 @@ def test_a_plain_record_is_served_after_a_key_is_set():
     assert later.value("a", "app", "password") == "hunter2-value"
 
 
-@pytest.mark.parametrize("call", [
-    lambda t: t.token("a"), lambda t: t.value("a", "app", "password"),
-    lambda t: t.used("a", "app"), lambda t: t.held("a")])
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda t: t.token("a"),
+        lambda t: t.value("a", "app", "password"),
+        lambda t: t.used("a", "app"),
+        lambda t: t.held("a"),
+    ],
+)
 def test_a_store_that_fails_raises_and_never_answers_empty(call):
     clock = Clock()
     keys = FlakyKeys(clock)
@@ -280,24 +317,72 @@ def test_nothing_the_store_does_logs_a_value(caplog):
     assert "hunter2-value" not in caplog.text
 
 
-@pytest.mark.parametrize(("body", "says"), [
-    ([], "is a JSON object with name, keys and allowed_urls"),
-    ({"name": "app", "keys": {"p": "hunter2"}, "allowed_urls": [A], "scope": "x"},
-     "`scope` is not a field of a temp secret"),
-    ({"name": "../app", "keys": {"p": "hunter2"}, "allowed_urls": [A]}, "secret name"),
-    ({"name": "app", "keys": {}, "allowed_urls": [A]}, "`keys` names no key"),
-    ({"name": "app", "keys": {"_p": "hunter2"}, "allowed_urls": [A]}, "cannot be empty or start with _"),
-    ({"name": "app", "keys": {"p": ""}, "allowed_urls": [A]}, "key `p` has no value"),
-    ({"name": "app", "keys": {"p": 12345}, "allowed_urls": [A]}, "key `p` has no value"),
-    # UTF-8 cannot hold a lone surrogate: sealing it would raise an error that quotes it.
-    ({"name": "app", "keys": {"p": "hunter2\ud800"}, "allowed_urls": [A]}, "key `p` has no value"),
-    ({"name": "app", "keys": {"p": "hunter2"}, "allowed_urls": []}, "`allowed_urls` names no site"),
-    ({"name": "app", "keys": {"p": "hunter2"}, "allowed_urls": ["https://u:hunter2@app.example.com/x"]},
-     "is not a bare origin"),
-    ({"name": "app", "keys": {"p": "hunter2"}, "allowed_urls": [A], "ttl": 60}, "`ttl` is a whole number"),
-    ({"name": "app", "keys": {"p": "hunter2"}, "allowed_urls": [A], "ttl": True}, "`ttl` is a whole number"),
-    ({"name": "app", "keys": {"p": "hunter2"}, "allowed_urls": [A], "description": 7}, "`description` is text"),
-])
+@pytest.mark.parametrize(
+    ("body", "says"),
+    [
+        ([], "is a JSON object with name, keys and allowed_urls"),
+        (
+            {
+                "name": "app",
+                "keys": {"p": "hunter2"},
+                "allowed_urls": [A],
+                "scope": "x",
+            },
+            "`scope` is not a field of a temp secret",
+        ),
+        (
+            {"name": "../app", "keys": {"p": "hunter2"}, "allowed_urls": [A]},
+            "secret name",
+        ),
+        ({"name": "app", "keys": {}, "allowed_urls": [A]}, "`keys` names no key"),
+        (
+            {"name": "app", "keys": {"_p": "hunter2"}, "allowed_urls": [A]},
+            "cannot be empty or start with _",
+        ),
+        (
+            {"name": "app", "keys": {"p": ""}, "allowed_urls": [A]},
+            "key `p` has no value",
+        ),
+        (
+            {"name": "app", "keys": {"p": 12345}, "allowed_urls": [A]},
+            "key `p` has no value",
+        ),
+        # UTF-8 cannot hold a lone surrogate: sealing it would raise an error that quotes it.
+        (
+            {"name": "app", "keys": {"p": "hunter2\ud800"}, "allowed_urls": [A]},
+            "key `p` has no value",
+        ),
+        (
+            {"name": "app", "keys": {"p": "hunter2"}, "allowed_urls": []},
+            "`allowed_urls` names no site",
+        ),
+        (
+            {
+                "name": "app",
+                "keys": {"p": "hunter2"},
+                "allowed_urls": ["https://u:hunter2@app.example.com/x"],
+            },
+            "is not a bare origin",
+        ),
+        (
+            {"name": "app", "keys": {"p": "hunter2"}, "allowed_urls": [A], "ttl": 60},
+            "`ttl` is a whole number",
+        ),
+        (
+            {"name": "app", "keys": {"p": "hunter2"}, "allowed_urls": [A], "ttl": True},
+            "`ttl` is a whole number",
+        ),
+        (
+            {
+                "name": "app",
+                "keys": {"p": "hunter2"},
+                "allowed_urls": [A],
+                "description": 7,
+            },
+            "`description` is text",
+        ),
+    ],
+)
 def test_a_body_the_server_cannot_keep_is_refused_quoting_no_value(body, says):
     with pytest.raises(ValueError) as refused:
         parse(body)
@@ -305,8 +390,13 @@ def test_a_body_the_server_cannot_keep_is_refused_quoting_no_value(body, says):
 
 
 def test_a_body_is_read_with_its_defaults():
-    got = parse({"name": "app", "keys": {"p": "v"},
-                 "allowed_urls": ["https://B.example.com/", A, A]})
+    got = parse(
+        {
+            "name": "app",
+            "keys": {"p": "v"},
+            "allowed_urls": ["https://B.example.com/", A, A],
+        }
+    )
     assert (got.description, got.ttl) == ("", 86400)
     assert got.allowed_urls == [A, "https://b.example.com"]
 
@@ -316,15 +406,24 @@ def short_file(p):
     return TempKeyFile(file=str(p / "k")), {}
 
 
-@pytest.mark.parametrize(("make", "names"), [
-    (lambda p: (TempKeyFile(file=str(p / "missing")), {}),
-     "the file {p}/missing cannot be read (FileNotFoundError)"),
-    (short_file, "the key in file {p}/k is not base64 of 32 bytes"),
-    (lambda p: (TempKeyEnv(env="TEMP_KEY"), {}), "env TEMP_KEY is not set"),
-    (lambda p: (TempKeyEnv(env="TEMP_KEY"), {"TEMP_KEY": "c2hvcnQ="}),
-     "the key in env TEMP_KEY is not base64 of 32 bytes"),
-])
-def test_a_bad_key_is_refused_naming_its_source_never_its_content(tmp_path, make, names):
+@pytest.mark.parametrize(
+    ("make", "names"),
+    [
+        (
+            lambda p: (TempKeyFile(file=str(p / "missing")), {}),
+            "the file {p}/missing cannot be read (FileNotFoundError)",
+        ),
+        (short_file, "the key in file {p}/k is not base64 of 32 bytes"),
+        (lambda p: (TempKeyEnv(env="TEMP_KEY"), {}), "env TEMP_KEY is not set"),
+        (
+            lambda p: (TempKeyEnv(env="TEMP_KEY"), {"TEMP_KEY": "c2hvcnQ="}),
+            "the key in env TEMP_KEY is not base64 of 32 bytes",
+        ),
+    ],
+)
+def test_a_bad_key_is_refused_naming_its_source_never_its_content(
+    tmp_path, make, names
+):
     ref, environ = make(tmp_path)
     with pytest.raises(ValueError) as refused:
         read_key(ref, environ)

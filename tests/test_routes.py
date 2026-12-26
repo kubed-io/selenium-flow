@@ -46,7 +46,9 @@ WORKSPACE = "desktop"
 
 @pytest.fixture
 def client(server, monkeypatch):
-    monkeypatch.setattr(server.workspaces, "resolved", lambda name: ("browser-1", "chrome"))
+    monkeypatch.setattr(
+        server.workspaces, "resolved", lambda name: ("browser-1", "chrome")
+    )
     return TestClient(server.mcp.server.http_app(), headers={"Sf-Workspace": WORKSPACE})
 
 
@@ -58,8 +60,12 @@ def open_client(open_server, monkeypatch):
     resolved out of the way: the Grid address is unroutable, and reaching it is
     the sentinel for "the input was accepted".
     """
-    monkeypatch.setattr(open_server.workspaces, "resolved", lambda name: ("browser-1", "chrome"))
-    return TestClient(open_server.mcp.server.http_app(), headers={"Sf-Workspace": WORKSPACE})
+    monkeypatch.setattr(
+        open_server.workspaces, "resolved", lambda name: ("browser-1", "chrome")
+    )
+    return TestClient(
+        open_server.mcp.server.http_app(), headers={"Sf-Workspace": WORKSPACE}
+    )
 
 
 @pytest.mark.parametrize(
@@ -94,16 +100,22 @@ def test_readiness_is_the_one_that_asks_the_grid(server):
 
 
 def test_ready_reports_the_grid_as_a_component(server, monkeypatch):
-    monkeypatch.setattr(server.actions.grid, "status", lambda *a, **k: {"value": {"ready": True}})
+    monkeypatch.setattr(
+        server.actions.grid, "status", lambda *a, **k: {"value": {"ready": True}}
+    )
     monkeypatch.setattr(server.actions.grid, "session_count", lambda: 3)
     with TestClient(server.mcp.server.http_app()) as client:
         ready = client.get("/ready")
         health = client.get("/health").json()
     assert ready.status_code == 200
     assert ready.json()["components"]["grid"] == {
-        "status": "ok", "detail": "3 browsers on the Grid"}
+        "status": "ok",
+        "detail": "3 browsers on the Grid",
+    }
     assert health["components"]["grid"] == {
-        "grid": urls.public_url(server.actions.grid.url), "workspaces": "memory"}
+        "grid": urls.public_url(server.actions.grid.url),
+        "workspaces": "memory",
+    }
 
 
 def test_health_reports_the_version_info_reports(server):
@@ -120,7 +132,9 @@ def test_health_is_the_shape_the_document_publishes(server):
     with TestClient(server.mcp.server.http_app()) as client:
         health = client.get("/health").json()
     assert health["components"]["store"] == {
-        "engine": "memory", "prefix": server.mcp.store_prefix}
+        "engine": "memory",
+        "prefix": server.mcp.store_prefix,
+    }
     documented = schemas.HEALTH["properties"]["components"]["properties"]
     for key in ("grid", "store"):
         jsonschema.validate(health["components"][key], documented[key])
@@ -146,7 +160,9 @@ def _ready_with(server, monkeypatch, value):
     [
         pytest.param([_grid_node("UP", busy=1)], id="up-and-full"),
         pytest.param([_grid_node(busy=1)], id="no-availability-and-full"),
-        pytest.param([_grid_node("DRAINING", busy=1, free=1)], id="draining-with-a-browser"),
+        pytest.param(
+            [_grid_node("DRAINING", busy=1, free=1)], id="draining-with-a-browser"
+        ),
         pytest.param(
             [_grid_node("DOWN", busy=1), _grid_node("UP", busy=1)], id="one-down-one-up"
         ),
@@ -158,7 +174,9 @@ def test_a_grid_with_no_room_is_ready_while_a_node_serves(server, monkeypatch, n
     ready = _ready_with(server, monkeypatch, {"ready": False, "nodes": nodes})
     assert ready.status_code == 200
     assert ready.json()["components"]["grid"] == {
-        "status": "ok", "detail": "1 browser on the Grid"}
+        "status": "ok",
+        "detail": "1 browser on the Grid",
+    }
 
 
 @pytest.mark.parametrize(
@@ -166,9 +184,12 @@ def test_a_grid_with_no_room_is_ready_while_a_node_serves(server, monkeypatch, n
     [
         pytest.param({"ready": False}, id="nodes-not-listed"),
         pytest.param({"ready": False, "nodes": []}, id="no-nodes"),
-        pytest.param({"ready": False, "nodes": [_grid_node("DOWN", busy=1)]}, id="down"),
         pytest.param(
-            {"ready": False, "nodes": [_grid_node("DRAINING", free=1)]}, id="draining-and-empty"
+            {"ready": False, "nodes": [_grid_node("DOWN", busy=1)]}, id="down"
+        ),
+        pytest.param(
+            {"ready": False, "nodes": [_grid_node("DRAINING", free=1)]},
+            id="draining-and-empty",
         ),
     ],
 )
@@ -176,7 +197,9 @@ def test_a_grid_with_no_node_serving_fails_readiness(server, monkeypatch, value)
     ready = _ready_with(server, monkeypatch, value)
     assert ready.status_code == 503
     assert ready.json()["components"]["grid"] == {
-        "status": "failed", "detail": "the Grid has no node up"}
+        "status": "failed",
+        "detail": "the Grid has no node up",
+    }
 
 
 def test_no_ops_endpoint_hands_out_the_grids_credentials(monkeypatch):
@@ -188,7 +211,9 @@ def test_no_ops_endpoint_hands_out_the_grids_credentials(monkeypatch):
     grid = "http://user:hunter2@[fd00::1]:4444"
     server = SeleniumMCP({"grid": {"url": grid}})
 
-    def quotes_the_url(**_options):  # a parse or proxy error, not the HTTPError already cut
+    def quotes_the_url(
+        **_options,
+    ):  # a parse or proxy error, not the HTTPError already cut
         raise requests.exceptions.InvalidURL(f"Failed to parse: {grid}/status")
 
     monkeypatch.setattr(server.actions.grid, "status", quotes_the_url)
@@ -251,7 +276,9 @@ def test_a_browser_action_runs_off_the_event_loop(server, monkeypatch):
         return {"success": True}
 
     monkeypatch.setattr(server.workspaces, "act", act)
-    client = TestClient(server.mcp.server.http_app(), headers={"Sf-Workspace": WORKSPACE})
+    client = TestClient(
+        server.mcp.server.http_app(), headers={"Sf-Workspace": WORKSPACE}
+    )
     response = client.post(
         "/browser/navigate",
         json={"url": "https://example.com"},
@@ -272,7 +299,9 @@ def test_a_flow_run_runs_off_the_event_loop(server, monkeypatch):
         return {"success": True}
 
     monkeypatch.setattr(flow_api, "run_for", run_for)
-    client = TestClient(server.mcp.server.http_app(), headers={"Sf-Workspace": WORKSPACE})
+    client = TestClient(
+        server.mcp.server.http_app(), headers={"Sf-Workspace": WORKSPACE}
+    )
     response = client.post(
         "/flows/login/runs", json={}, headers={"Authorization": f"Bearer {TOKEN}"}
     )
@@ -321,7 +350,9 @@ def test_post_browser_takes_version_and_capabilities(open_server, monkeypatch):
         return {"workspace": caller.name}
 
     monkeypatch.setattr(open_server.workspaces, "open_browser", opened)
-    client = TestClient(open_server.mcp.server.http_app(), headers={"Sf-Workspace": WORKSPACE})
+    client = TestClient(
+        open_server.mcp.server.http_app(), headers={"Sf-Workspace": WORKSPACE}
+    )
     response = client.post(
         "/browser", json={"version": "152", "capabilities": {"kubed:pool": "a"}}
     )
@@ -346,7 +377,12 @@ def test_post_browser_takes_version_and_capabilities(open_server, monkeypatch):
             "not both",
             id="naming-both-elements-is-a-400-rather-than-a-silent-choice",
         ),
-        pytest.param("/browser/dialog", {"action": "shout"}, "shout", id="dialog-rejects-an-unknown-action"),
+        pytest.param(
+            "/browser/dialog",
+            {"action": "shout"},
+            "shout",
+            id="dialog-rejects-an-unknown-action",
+        ),
         pytest.param(
             "/browser/dialog",
             {"action": "send_text"},
@@ -355,10 +391,16 @@ def test_post_browser_takes_version_and_capabilities(open_server, monkeypatch):
         ),
         # Switching without saying which frame is a caller mistake, not a default.
         pytest.param(
-            "/browser/frame", {"action": "switch"}, "selector", id="frame-switch-needs-a-target"
+            "/browser/frame",
+            {"action": "switch"},
+            "selector",
+            id="frame-switch-needs-a-target",
         ),
         pytest.param(
-            "/browser/press-key", {"key": "banana"}, "unknown key", id="press-key-rejects-an-unknown-key"
+            "/browser/press-key",
+            {"key": "banana"},
+            "unknown key",
+            id="press-key-rejects-an-unknown-key",
         ),
     ],
 )
@@ -510,7 +552,9 @@ def test_a_multipart_filename_can_be_overridden():
 
     async def echo(request):
         body = await answer.read_body(request)
-        return JSONResponse({"filename": body["filename"], "content": body["content"].decode()})
+        return JSONResponse(
+            {"filename": body["filename"], "content": body["content"].decode()}
+        )
 
     client = TestClient(Starlette(routes=[Route("/", echo, methods=["POST"])]))
     response = client.post(
@@ -526,9 +570,7 @@ def test_frame_default_needs_no_target(open_client):
 
     Reaching the Grid means it got past validation.
     """
-    response = open_client.post(
-        "/browser/frame", json={"action": "default"}
-    )
+    response = open_client.post("/browser/frame", json={"action": "default"})
     assert response.status_code == GRID_DOWN, response.json()
 
 
@@ -568,9 +610,9 @@ def test_every_endpoint_is_mounted(route_table):
     for path, action in ENDPOINTS.items():
         route = f"/browser/{path}" + ("/click" if action == ACTION_IN_PATH else "")
         scope = {"type": "http", "path": route, "method": "POST"}
-        assert any(
-            r.matches(scope)[0] == Match.FULL for r in route_table
-        ), f"{route} is not mounted"
+        assert any(r.matches(scope)[0] == Match.FULL for r in route_table), (
+            f"{route} is not mounted"
+        )
 
 
 def test_the_browser_is_one_resource_addressed_by_naming_yourself(open_client):
@@ -637,9 +679,7 @@ def test_the_message_drops_the_driver_internals():
     is noise in it — plus the bare "Message:" prefix is the artefact AGENTS.md
     already calls out as useless.
     """
-    raw = TimeoutException(
-        "no element matched '//nope' within 3s"
-    )
+    raw = TimeoutException("no element matched '//nope' within 3s")
     assert faults.message(raw) == "no element matched '//nope' within 3s"
 
     noisy = WebDriverException(
@@ -671,10 +711,13 @@ def test_the_prefix_is_a_mount_point_and_slash_means_root(given, expected):
 @pytest.fixture
 def prefixed():
     """A server mounted under ``/flow``."""
-    return SeleniumMCP({
-        "grid": {"url": "http://grid.invalid:4444"}, "auth": {"token": TOKEN},
-        "server": {"route_prefix": "/flow"},
-    })
+    return SeleniumMCP(
+        {
+            "grid": {"url": "http://grid.invalid:4444"},
+            "auth": {"token": TOKEN},
+            "server": {"route_prefix": "/flow"},
+        }
+    )
 
 
 def test_every_tree_moves_with_the_prefix(prefixed):
@@ -685,8 +728,12 @@ def test_every_tree_moves_with_the_prefix(prefixed):
     app = prefixed.mcp.server.http_app(path=prefixed.mcp_path)  # what `run` serves
     paths = {r.path for r in app.routes if hasattr(r, "path")}
     for tree in (
-        "/flow/browser", "/flow/flows", "/flow/files", "/flow/admin/workspaces",
-        "/flow/mcp", "/flow/openapi.yaml",
+        "/flow/browser",
+        "/flow/flows",
+        "/flow/files",
+        "/flow/admin/workspaces",
+        "/flow/mcp",
+        "/flow/openapi.yaml",
     ):
         assert tree in paths, tree
     assert not any(
@@ -725,7 +772,9 @@ async def test_the_published_spec_describes_the_paths_actually_served(prefixed):
     from kubed.selenium_flow.spec import build_spec
 
     spec = await build_spec(prefixed.mcp, ENDPOINTS, "/flow", authenticated=True)
-    served = {r.path for r in prefixed.mcp.server.http_app().routes if hasattr(r, "path")}
+    served = {
+        r.path for r in prefixed.mcp.server.http_app().routes if hasattr(r, "path")
+    }
     assert set(spec["paths"]) <= served, set(spec["paths"]) - served
 
 
@@ -753,12 +802,23 @@ STATUS_TABLE = (
     + [(_raised(faults.BidiUnavailable), 503), (_raised(faults.TooLarge), 413)]
     + [(_raised(faults.NoSession), 400), (_raised(faults.Controlled), 409)]
     + [(_raised(faults.Held), 403)]
-    + [(_raised(faults.Conflict), 409), (faults.TabClosed("t1", "https://a.test/"), 409)]
+    + [
+        (_raised(faults.Conflict), 409),
+        (faults.TabClosed("t1", "https://a.test/"), 409),
+    ]
     + [(faults.NodeRefused("it said no", blamed=True), 400)]
     + [(faults.NodeRefused("it said no", blamed=False), 503)]
-    + [(_raised(cls), 400) for cls in errors.CALLER if cls is not faults.AssertionFailed]
+    + [
+        (_raised(cls), 400)
+        for cls in errors.CALLER
+        if cls is not faults.AssertionFailed
+    ]
     + [(_raised(cls), 404) for cls in errors.GONE]
-    + [(_raised(cls), 503) for cls in errors.UNAVAILABLE if cls is not faults.BidiUnavailable]
+    + [
+        (_raised(cls), 503)
+        for cls in errors.UNAVAILABLE
+        if cls is not faults.BidiUnavailable
+    ]
     + [
         (_grid_says(404), 404),
         (_grid_says(403), 400),
@@ -774,7 +834,9 @@ STATUS_TABLE = (
 
 
 @pytest.mark.parametrize(
-    "exc,expected", STATUS_TABLE, ids=[type(e).__name__ + str(s) for e, s in STATUS_TABLE]
+    "exc,expected",
+    STATUS_TABLE,
+    ids=[type(e).__name__ + str(s) for e, s in STATUS_TABLE],
 )
 def test_every_failure_class_is_the_status_it_means_over_http(
     open_server, open_client, monkeypatch, exc, expected
@@ -800,11 +862,15 @@ def test_the_status_table_names_every_class_errors_py_classifies():
     }
     assert defined, "faults.py defines no exception classes: the enumeration broke"
     covered = {type(e) for e, _ in STATUS_TABLE}
-    assert defined <= covered, f"no row for {sorted(c.__name__ for c in defined - covered)}"
+    assert defined <= covered, (
+        f"no row for {sorted(c.__name__ for c in defined - covered)}"
+    )
     assert {*errors.CALLER, *errors.GONE, *errors.UNAVAILABLE} <= covered
 
 
-def test_a_store_that_kept_losing_to_other_writers_is_a_500(open_server, open_client, monkeypatch):
+def test_a_store_that_kept_losing_to_other_writers_is_a_500(
+    open_server, open_client, monkeypatch
+):
     """S12: `StoreConflict` is a RuntimeError nothing classifies, so the caller
     is told it is our fault and to retry — which is true. Pinned so that moving
     the classification is a visible choice."""
@@ -843,7 +909,9 @@ def test_a_record_with_a_non_numeric_opened_at_is_a_workspace_with_no_history(
 
     fake = FakeRedis()
     fake.set(f"p:{WORKSPACE}", '{"sessions": ["default"], "history": []}')
-    fake.set(f"p:{WORKSPACE}/default", '{"session_id": "abc", "opened_at": "yesterday"}')
+    fake.set(
+        f"p:{WORKSPACE}/default", '{"session_id": "abc", "opened_at": "yesterday"}'
+    )
     monkeypatch.setattr(open_server.workspaces, "store", RedisStore(fake, prefix="p:"))
     response = open_client.get("/browser")
     assert response.status_code == 200
@@ -863,14 +931,18 @@ def test_sf_workspace_names_the_workspace_over_http(open_server, monkeypatch):
     """What an operator pins inside a credential, and what the gateway sets from
     `?workspace=`, the caller's `Sf-Workspace`, its `X-Workspace` or the token's user.
     A Claude.ai connector sends `X-Workspace`, its alias."""
-    monkeypatch.setattr(open_server.workspaces, "resolved", lambda name: ("browser-1", "chrome"))
+    monkeypatch.setattr(
+        open_server.workspaces, "resolved", lambda name: ("browser-1", "chrome")
+    )
     bare = TestClient(open_server.mcp.server.http_app())
     body = bare.get("/browser", headers={"Sf-Workspace": "claude-web"}).json()
     assert body["workspace"] == "claude-web"
 
 
 def test_sf_workspace_and_a_query_name_is_a_400(open_server, monkeypatch):
-    monkeypatch.setattr(open_server.workspaces, "resolved", lambda name: ("browser-1", "chrome"))
+    monkeypatch.setattr(
+        open_server.workspaces, "resolved", lambda name: ("browser-1", "chrome")
+    )
     bare = TestClient(open_server.mcp.server.http_app())
     response = bare.get("/browser?workspace=b", headers={"Sf-Workspace": "a"})
     assert response.status_code == 400
@@ -900,9 +972,12 @@ def test_a_slash_redirect_is_relative_as_the_server_is_run(path, location):
     `run` actually serves with, read off the call to FastMCP."""
     from kubed.selenium_flow.server import SeleniumMCP
 
-    server = SeleniumMCP({
-        "grid": {"url": "http://grid.invalid:4444"}, "auth": {"token": TOKEN},
-    })
+    server = SeleniumMCP(
+        {
+            "grid": {"url": "http://grid.invalid:4444"},
+            "auth": {"token": TOKEN},
+        }
+    )
     served = {}
     server.mcp.run = lambda **kwargs: served.update(kwargs)
     server.run()

@@ -21,9 +21,7 @@ def test_names_are_strings_and_required_keeps_only_names():
     )
     assert shape.declared == {"1", "a"}
     assert shape.required == ["a"]
-    assert shape.parameter_problems() == [
-        "parameters.required must be a list of names"
-    ]
+    assert shape.parameter_problems() == ["parameters.required must be a list of names"]
 
 
 def test_a_run_tolerates_no_steps_but_not_the_wrong_kind():

@@ -35,7 +35,7 @@ from .http import answer as answer_module
 from .http import wait as wait_module
 from .mcp import resources
 from .mcp.libraries import WorkspaceLibrary
-from .principal import ADMIN
+from .principal import TOKEN
 from .spec import build_spec
 from .workspace import settings
 from .workspace.workspaces import Workspaces
@@ -168,7 +168,7 @@ def register(
             # a token only its holder gets here, the admin; an open server has
             # none.
             caller = replace(
-                caller, named_by="request", principal=ADMIN if token else None
+                caller, named_by="request", principal=TOKEN if token else None
             )
             if wait is not None:
                 await _control_changed(workspaces, caller, wait, mcp.stopping)
@@ -183,9 +183,13 @@ def register(
     async def site_data_list(request: Request) -> JSONResponse:
         """The sites this workspace has saved data for. Never a value."""
         return await answer_module.answer(
-            request, token, "site-data/list",
-            lambda caller, _body: resources.site_listing(workspaces, caller), log,
-            scrubbed=workspaces.scrubbed, configs=workspaces.configs,
+            request,
+            token,
+            "site-data/list",
+            lambda caller, _body: resources.site_listing(workspaces, caller),
+            log,
+            scrubbed=workspaces.scrubbed,
+            configs=workspaces.configs,
         )
 
     @mcp.custom_route(
@@ -195,7 +199,9 @@ def register(
         """One site's saved cookies and storage, httpOnly values masked."""
         site = request.path_params["site"]
         return await answer_module.answer(
-            request, token, "site-data/get",
+            request,
+            token,
+            "site-data/get",
             lambda caller, _body: resources.one_site(workspaces, caller, site),
             log,
             scrubbed=workspaces.scrubbed,
@@ -210,7 +216,13 @@ def register(
             continue
         what, name, call = on_the_resource[row.name]
         _bind(
-            mcp, token, browser_root, row.http_method, name, what, call,
+            mcp,
+            token,
+            browser_root,
+            row.http_method,
+            name,
+            what,
+            call,
             workspaces.configs,
         )
 
@@ -290,8 +302,13 @@ def _add(mcp, actions, workspaces, token, prefix, row: Capability, catalogue) ->
                 # A bound write must not let `act` store the page it landed on.
                 key = workspaces.session_of(caller, session)
                 return secrets_module.perform_write(
-                    catalogue, actions, workspaces, key, kwargs,
-                    surface="http", own=workspaces.own(caller, session, key),
+                    catalogue,
+                    actions,
+                    workspaces,
+                    key,
+                    kwargs,
+                    surface="http",
+                    own=workspaces.own(caller, session, key),
                 )
             kwargs.pop("secret", None)
             return workspaces.act(

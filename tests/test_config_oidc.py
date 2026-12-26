@@ -3,7 +3,7 @@
 import re
 
 import pytest
-from kubed.mcp import Source
+from kubed.mcp import ConfigError, Source
 
 from kubed.selenium_flow import config
 from kubed.selenium_flow.config import OidcSettings
@@ -50,7 +50,10 @@ def test_the_env_names_follow_the_rule():
 
 
 def test_roles_are_a_comma_list_from_env():
-    assert loaded(environ=ON | {"OIDC_ROLES": "mcp, admin,"})[0].oidc.roles == ["mcp", "admin"]
+    assert loaded(environ=ON | {"OIDC_ROLES": "mcp, admin,"})[0].oidc.roles == [
+        "mcp",
+        "admin",
+    ]
 
 
 def test_all_three_load_with_a_token():
@@ -58,10 +61,40 @@ def test_all_three_load_with_a_token():
     assert (oidc.issuer, oidc.jwks_uri) == (ISSUER, JWKS)
 
 
-@pytest.mark.parametrize("missing", ["OIDC_AUDIENCE", "OIDC_JWKS_URI", "OIDC_ISSUER"])
-def test_issuer_audience_and_jwks_are_all_or_nothing(missing):
+@pytest.mark.parametrize(
+    ("missing", "named"),
+    [
+        ("OIDC_AUDIENCE", "oidc.audience"),
+        ("OIDC_JWKS_URI", "oidc.jwks_uri"),
+        ("OIDC_ISSUER", "oidc.issuer"),
+    ],
+)
+def test_issuer_audience_and_jwks_are_all_or_nothing(missing, named):
     env = {k: v for k, v in ON.items() if k != missing}
-    assert re.search("together", config.oidc_problem(loaded(environ=env)[0]))
+    with pytest.raises(
+        ConfigError,
+        match=re.escape(
+            f"missing {named}: issuer, audience and jwks_uri are set together or not at all"
+        ),
+    ):
+        loaded(environ=env)
+
+
+def test_an_issuer_alone_names_both_it_lacks():
+    with pytest.raises(
+        ConfigError,
+        match=re.escape(
+            "missing oidc.audience and oidc.jwks_uri: "
+            "issuer, audience and jwks_uri are set together or not at all"
+        ),
+    ):
+        loaded(environ={"OIDC_ISSUER": ISSUER})
+
+
+def test_a_bad_issuer_is_not_quoted():
+    with pytest.raises(ConfigError) as refused:
+        loaded(environ=ON | {"OIDC_ISSUER": "ftp://user:pw@example.com"})
+    assert "pw" not in str(refused.value)
 
 
 def test_oidc_needs_the_token():

@@ -59,9 +59,9 @@ How to drive this well — when to screenshot rather than extract, what a timeou
 on a good XPath usually means, how to write a flow — is at \
 {ENTRY}. Read it{{how}} before your first \
 call; it ships with this server, so it describes this version of it. Every \
-skill this server has reads at {root('<name>')}/SKILL.md, and a path a skill \
+skill this server has reads at {root("<name>")}/SKILL.md, and a path a skill \
 names is from that folder: references/FLOWS.md in building-flows is \
-{pointer('FLOWS.md')}.
+{pointer("FLOWS.md")}.
 """
 
 # For a client that has the plugin from this server by another way, the hook

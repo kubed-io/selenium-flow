@@ -124,9 +124,7 @@ def mount(mcp, flow_store, schemas, prefix, guarded, changes, configs=None) -> N
                 )
                 where = found["workspace"]
                 if request.method == "GET":
-                    text = await run_in_threadpool(
-                        flow_store.read_text, where, name
-                    )
+                    text = await run_in_threadpool(flow_store.read_text, where, name)
                     return JSONResponse(
                         {**found, "yaml": text or "", "uses": _uses(found)}
                     )
@@ -201,9 +199,7 @@ def mount(mcp, flow_store, schemas, prefix, guarded, changes, configs=None) -> N
             )
             source = found["workspace"]
             if source == target:
-                return JSONResponse(
-                    {"moved": False, "workspace": target, "name": name}
-                )
+                return JSONResponse({"moved": False, "workspace": target, "name": name})
             text = await run_in_threadpool(flow_store.read_text, source, name)
             if text is None:  # pragma: no cover - read_one just found it
                 raise ValueError(f"no flow called {name!r} in {source}")

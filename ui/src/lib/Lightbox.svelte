@@ -72,7 +72,7 @@
         {#if f.image}
           <img alt={f.name} src={href}>
         {:else if f.content_type?.startsWith('video/')}
-          <!-- svelte-ignore a11y_media_has_caption -->
+          <!-- svelte-ignore a11y_media_has_caption, a11y_autoplay (a video plays at the user's click, with its sound, as before) -->
           <video controls autoplay preload="metadata" src={href}></video>
         {:else if f.content_type === 'application/pdf'}
           <iframe title={f.name} src={href}></iframe>

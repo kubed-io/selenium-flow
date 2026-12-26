@@ -75,8 +75,16 @@ NO_PROTOCOL = (
     *(
         f"kubed.selenium_flow.{name}"
         for name in (
-            "names", "urls", "errors", "faults", "binding", "secrets", "config",
-            "redaction", "telemetry", "temp_secrets",
+            "names",
+            "urls",
+            "errors",
+            "faults",
+            "binding",
+            "secrets",
+            "config",
+            "redaction",
+            "telemetry",
+            "temp_secrets",
         )
     ),
 )
@@ -257,7 +265,15 @@ UPPER = tuple(
 
 # The kernel: the same layers `NO_PROTOCOL` walks, `flows/api` excepted.
 KERNEL = (
-    "core", "workspace", "flows", "site_data", "recordings", "monitor", "bidi", "capture", "live"
+    "core",
+    "workspace",
+    "flows",
+    "site_data",
+    "recordings",
+    "monitor",
+    "bidi",
+    "capture",
+    "live",
 )
 KERNEL_SKIP = {"flows/api.py"}
 
@@ -322,8 +338,9 @@ def test_the_kernel_never_imports_upward():
     """`core`, `workspace`, `flows` and `site_data` import nothing from `mcp`,
     `http`, `routes`, `server` or `spec` — at module scope or inside a function."""
     found = kernel_imports_upward()
-    offending = {key: where for key, where in found.items()
-                 if key not in UPWARD_EXCEPTIONS}
+    offending = {
+        key: where for key, where in found.items() if key not in UPWARD_EXCEPTIONS
+    }
     assert not offending, "; ".join(
         f"{where} imports {name}" for (_, name), where in sorted(offending.items())
     )
@@ -460,15 +477,26 @@ def test_only_the_spare_tab_adds_an_intercept():
 # carry a Grid id"). `workspace` names it instead. `target`, `kept`, `resolved`,
 # `replacing` and `current` are what `workspace/workspaces.py` calls one.
 GRID_ID_NAMES = {
-    "session_id", "sid", "grid_id", "browser_id", "gid",
-    "target", "kept", "resolved", "replacing", "current",
+    "session_id",
+    "sid",
+    "grid_id",
+    "browser_id",
+    "gid",
+    "target",
+    "kept",
+    "resolved",
+    "replacing",
+    "current",
 }
 LOG_LEVELS = {"debug", "info", "warning", "error", "exception", "critical", "log"}
 # The same names meaning something else, each with what it is there.
 NOT_A_GRID_ID = {
     ("kubed/selenium_flow/core/probe.py", "target"): "the locator a probe was aimed at",
     ("kubed/selenium_flow/flows/store.py", "target"): "a kept file's path",
-    ("kubed/selenium_flow/http/admin/flows.py", "target"): "the library a flow moved to",
+    (
+        "kubed/selenium_flow/http/admin/flows.py",
+        "target",
+    ): "the library a flow moved to",
 }
 
 
@@ -477,13 +505,18 @@ def _grid_ids_formatted(node: ast.Call) -> set[str]:
     an f-string or a `%` expression counts, and a subscript by a constant key
     (`opened["session_id"]`) as well as a name or an attribute."""
     found = set()
-    for argument in [*node.args, *(k.value for k in node.keywords if k.arg != "exc_info")]:
+    for argument in [
+        *node.args,
+        *(k.value for k in node.keywords if k.arg != "exc_info"),
+    ]:
         for part in ast.walk(argument):
             if isinstance(part, ast.Name):
                 name = part.id
             elif isinstance(part, ast.Attribute):
                 name = part.attr
-            elif isinstance(part, ast.Subscript) and isinstance(part.slice, ast.Constant):
+            elif isinstance(part, ast.Subscript) and isinstance(
+                part.slice, ast.Constant
+            ):
                 name = part.slice.value
             else:
                 continue
@@ -540,7 +573,8 @@ def test_no_log_line_formats_a_grid_id():
         for node in ast.walk(ast.parse(path.read_text(), str(path))):
             if _is_log_call(node):
                 names = {
-                    n for n in _grid_ids_formatted(node)
+                    n
+                    for n in _grid_ids_formatted(node)
                     if (where, n) not in NOT_A_GRID_ID
                 }
                 if names:
@@ -564,7 +598,9 @@ def _loggers(tree) -> set[str]:
     bound = set()
     for node in ast.walk(tree):
         if isinstance(node, (ast.Assign, ast.AnnAssign)) and _is_get_logger(node.value):
-            for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
+            for target in (
+                node.targets if isinstance(node, ast.Assign) else [node.target]
+            ):
                 if isinstance(target, ast.Name):
                     bound.add(target.id)
                 elif isinstance(target, ast.Attribute):

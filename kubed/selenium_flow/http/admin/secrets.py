@@ -60,8 +60,12 @@ def mount(mcp, catalogue, temp, prefix, guarded, changes) -> None:
         entry = await run_in_threadpool(land)
         where = {"workspace": workspace} if workspace else {}
         return JSONResponse(
-            {"added": True, "scope": "workspace" if workspace else "global", **where,
-             "entry": entry},
+            {
+                "added": True,
+                "scope": "workspace" if workspace else "global",
+                **where,
+                "entry": entry,
+            },
             status_code=201,
         )
 
@@ -77,8 +81,12 @@ def mount(mcp, catalogue, temp, prefix, guarded, changes) -> None:
         await run_in_threadpool(gone)
         where = {"workspace": workspace} if workspace else {}
         return JSONResponse(
-            {"deleted": True, "scope": "workspace" if workspace else "global",
-             **where, "name": name}
+            {
+                "deleted": True,
+                "scope": "workspace" if workspace else "global",
+                **where,
+                "name": name,
+            }
         )
 
     @mcp.custom_route(
@@ -94,7 +102,8 @@ def mount(mcp, catalogue, temp, prefix, guarded, changes) -> None:
             return answer.refused(exc, "adding a global temp secret", log)
 
     @mcp.custom_route(
-        f"{prefix}/admin/secrets/{{name}}", methods=["DELETE"],
+        f"{prefix}/admin/secrets/{{name}}",
+        methods=["DELETE"],
         name="admin_delete_secret",
     )
     @guarded
@@ -108,7 +117,8 @@ def mount(mcp, catalogue, temp, prefix, guarded, changes) -> None:
             return answer.refused(exc, f"deleting global temp secret {name}", log)
 
     @mcp.custom_route(
-        f"{prefix}/admin/workspaces/{{key}}/secrets", methods=["POST"],
+        f"{prefix}/admin/workspaces/{{key}}/secrets",
+        methods=["POST"],
         name="admin_add_workspace_secret",
     )
     @guarded
@@ -123,7 +133,8 @@ def mount(mcp, catalogue, temp, prefix, guarded, changes) -> None:
             return answer.refused(exc, f"adding a temp secret in {key}", log)
 
     @mcp.custom_route(
-        f"{prefix}/admin/workspaces/{{key}}/secrets/{{name}}", methods=["DELETE"],
+        f"{prefix}/admin/workspaces/{{key}}/secrets/{{name}}",
+        methods=["DELETE"],
         name="admin_delete_workspace_secret",
     )
     @guarded
@@ -139,7 +150,8 @@ def mount(mcp, catalogue, temp, prefix, guarded, changes) -> None:
             return answer.refused(exc, f"deleting temp secret {name} in {key}", log)
 
     @mcp.custom_route(
-        f"{prefix}/admin/workspaces/{{key}}/secrets/{{name}}/move", methods=["POST"],
+        f"{prefix}/admin/workspaces/{{key}}/secrets/{{name}}/move",
+        methods=["POST"],
         name="admin_move_secret",
     )
     @guarded

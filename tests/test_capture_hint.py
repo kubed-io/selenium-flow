@@ -49,20 +49,32 @@ def test_a_call_that_caused_errors_says_so_on_its_result(captured_ws):
     workspaces, capture, _ = captured_ws
 
     def click(session_id):
-        capture.ingest(WS, session_id, *log("Uncaught TypeError", type="javascript", level="error"))
-        capture.ingest(WS, session_id, *req("r1", "https://a.test/api/orders", method="POST"))
+        capture.ingest(
+            WS, session_id, *log("Uncaught TypeError", type="javascript", level="error")
+        )
+        capture.ingest(
+            WS, session_id, *req("r1", "https://a.test/api/orders", method="POST")
+        )
         capture.ingest(WS, session_id, *done("r1", 500))
         return {"url": "https://a.test/", "title": "A"}
 
-    result = workspaces.act(Caller("ws", "query"), click, tool="interact", surface="mcp")
-    assert result["page"] == {"errors": 1, "failed_requests": 1, "see": "workspace://console/error"}
+    result = workspaces.act(
+        Caller("ws", "query"), click, tool="interact", surface="mcp"
+    )
+    assert result["page"] == {
+        "errors": 1,
+        "failed_requests": 1,
+        "see": "workspace://console/error",
+    }
 
 
 def test_no_hint_when_nothing_went_wrong_or_capture_is_off(captured_ws, plain_ws):
     workspaces, _, _ = captured_ws
     ok = workspaces.act(Caller("ws", "query"), lambda s: {"url": "u"}, tool="extract")
     assert "page" not in ok
-    assert "page" not in plain_ws.act(Caller("ws", "query"), lambda s: {"url": "u"}, tool="extract")
+    assert "page" not in plain_ws.act(
+        Caller("ws", "query"), lambda s: {"url": "u"}, tool="extract"
+    )
 
 
 def test_warnings_and_failed_images_stay_silent(captured_ws):
@@ -88,7 +100,8 @@ def test_a_failed_call_says_what_the_page_reported(captured_ws):
     with pytest.raises(TimeoutException) as raised:
         workspaces.act(Caller("ws", "query"), click_then_time_out, tool="interact")
     assert faults.message(raised.value).endswith(
-        "This call caused 0 page error(s) and 1 failed request(s): read workspace://network/failed.")
+        "This call caused 0 page error(s) and 1 failed request(s): read workspace://network/failed."
+    )
 
 
 def test_a_failed_call_without_a_hint_says_only_its_own_words(captured_ws):
@@ -121,12 +134,18 @@ def test_each_call_counts_only_its_own_window(captured_ws):
         return {"url": "u"}
 
     results = {}
-    first = threading.Thread(target=lambda: results.setdefault(
-        "slow", workspaces.act(Caller("ws", "query"), slow, tool="interact")))
+    first = threading.Thread(
+        target=lambda: results.setdefault(
+            "slow", workspaces.act(Caller("ws", "query"), slow, tool="interact")
+        )
+    )
     first.start()
     assert entered.wait(2)
-    second = threading.Thread(target=lambda: results.setdefault(
-        "quick", workspaces.act(Caller("ws", "query"), quick, tool="extract")))
+    second = threading.Thread(
+        target=lambda: results.setdefault(
+            "quick", workspaces.act(Caller("ws", "query"), quick, tool="extract")
+        )
+    )
     second.start()
     second.join(0.3)  # in act before the slow call lets go: waiting, or (unlocked) done
     release.set()
@@ -147,8 +166,11 @@ def test_the_first_call_after_a_pause_holds_capture_again_before_it_acts(capture
     monitor.owed.add(sid)
     order = []
     monitor.attach = lambda *a, **k: order.append(("attach", *a, k.get("browser")))
-    workspaces.act(Caller("ws", "query"), lambda s: order.append("act") or {"url": "u"},
-                   tool="interact")
+    workspaces.act(
+        Caller("ws", "query"),
+        lambda s: order.append("act") or {"url": "u"},
+        tool="interact",
+    )
     assert order == [("attach", WS, sid, "capture", "chrome"), "act"]
 
 
@@ -193,7 +215,9 @@ def test_capture_that_cannot_resume_never_fails_the_call(captured_ws, caplog):
         raise faults.BidiUnavailable(f"no route to {sid}")
 
     monitor.attach = refuse
-    assert workspaces.act(Caller("ws", "query"), lambda s: {"url": "u"}, tool="extract") == {"url": "u"}
+    assert workspaces.act(
+        Caller("ws", "query"), lambda s: {"url": "u"}, tool="extract"
+    ) == {"url": "u"}
     assert "BidiUnavailable" in caplog.text and sid not in caplog.text
 
 
@@ -203,8 +227,13 @@ def test_a_bound_write_and_a_flow_step_resume_capture_too(tmp_path, catalogue):
     run.monitor.owed.add(sid)
     run(steps=[("interact", 0, 0)])
     run.actions.write = lambda sid, text, **kw: {"url": "u", "value": None}
-    perform_write(catalogue, run.actions, run.workspaces, WS,
-                  {"secret": {"name": "demo", "key": "password"}, "selector": {"css": "#p"}})
+    perform_write(
+        catalogue,
+        run.actions,
+        run.workspaces,
+        WS,
+        {"secret": {"name": "demo", "key": "password"}, "selector": {"css": "#p"}},
+    )
     assert run.monitor.attached == [(WS, sid, "capture", "chrome")] * 2
 
 
@@ -214,18 +243,35 @@ def test_a_bound_write_and_a_flow_step_resume_capture_too(tmp_path, catalogue):
 def test_every_call_touches_and_publishes_call_finished(captured_ws):
     workspaces, _, monitor = captured_ws
     with pytest.raises(ValueError):
-        workspaces.act(Caller("ws", "query"), lambda s: (_ for _ in ()).throw(ValueError("bad")),
-                       tool="write", surface="http")
+        workspaces.act(
+            Caller("ws", "query"),
+            lambda s: (_ for _ in ()).throw(ValueError("bad")),
+            tool="write",
+            surface="http",
+        )
     [event] = monitor.published
-    assert (event.tool, event.surface, event.outcome, event.browser) == ("write", "http", "4xx", "chrome")
-    assert monitor.touched == [("calling", event.session_id), ("called", event.session_id)]
+    assert (event.tool, event.surface, event.outcome, event.browser) == (
+        "write",
+        "http",
+        "4xx",
+        "chrome",
+    )
+    assert monitor.touched == [
+        ("calling", event.session_id),
+        ("called", event.session_id),
+    ]
 
 
 def test_a_call_without_capture_is_said_too(plain_ws):
     plain_ws.act(Caller("ws", "query"), lambda s: {"url": "u"}, tool="extract")
     [event] = plain_ws.monitor.published
     assert isinstance(event, CallFinished)
-    assert (event.workspace, event.tool, event.surface, event.outcome) == (WS, "extract", "mcp", "ok")
+    assert (event.workspace, event.tool, event.surface, event.outcome) == (
+        WS,
+        "extract",
+        "mcp",
+        "ok",
+    )
     assert event.duration >= 0
 
 
@@ -237,7 +283,8 @@ def test_a_call_says_which_browser_it_ran_on_after_a_reopen_too():
     workspaces.act(Caller("ws", "query"), lambda s: {"url": "u"}, tool="extract")
     # The open is a call of its own (`Calls.timed`): this is the extract's.
     [event] = [
-        e for e in monitor.published
+        e
+        for e in monitor.published
         if isinstance(e, CallFinished) and e.tool == "extract"
     ]
     assert event.browser == "firefox"
@@ -247,8 +294,13 @@ def test_a_call_says_which_browser_it_ran_on_after_a_reopen_too():
 def test_a_failure_of_ours_is_a_5xx():
     monitor = FakeMonitor()
     calls = Calls(monitor=monitor)
-    calls.end(calls.begin("ws", "g1", tool="extract"), tool="extract", surface="mcp", browser="chrome",
-              error=RuntimeError("boom"))
+    calls.end(
+        calls.begin("ws", "g1", tool="extract"),
+        tool="extract",
+        surface="mcp",
+        browser="chrome",
+        error=RuntimeError("boom"),
+    )
     assert monitor.published[0].outcome == "5xx"
 
 
@@ -260,11 +312,15 @@ def test_a_monitor_that_raises_never_fails_the_call(captured_ws, caplog):
 
     monitor.calling = monitor.called = broken
     monitor.bus.publish = broken
-    result = workspaces.act(Caller("ws", "query"), lambda s: {"url": "u"}, tool="extract")
+    result = workspaces.act(
+        Caller("ws", "query"), lambda s: {"url": "u"}, tool="extract"
+    )
     assert result == {"url": "u"}
 
 
-def test_a_flush_that_fails_is_logged_by_type_and_the_hint_still_comes(captured_ws, caplog):
+def test_a_flush_that_fails_is_logged_by_type_and_the_hint_still_comes(
+    captured_ws, caplog
+):
     workspaces, capture, monitor = captured_ws
     monitor.held, monitor.loop = object(), object()  # a Channel over these cannot flush
 
@@ -279,7 +335,9 @@ def test_a_flush_that_fails_is_logged_by_type_and_the_hint_still_comes(captured_
     assert "flush" in caplog.text and sid not in caplog.text
 
 
-def test_with_a_held_connection_the_call_flushes_it_before_counting(captured_ws, monkeypatch):
+def test_with_a_held_connection_the_call_flushes_it_before_counting(
+    captured_ws, monkeypatch
+):
     workspaces, capture, monitor = captured_ws
     monitor.held, monitor.loop = "conn", "loop"
     flushed = []
@@ -290,15 +348,20 @@ def test_with_a_held_connection_the_call_flushes_it_before_counting(captured_ws,
 
         def flush(self, timeout):
             # What the browser sent before the call ended lands now.
-            capture.ingest(WS, record_of(workspaces.store, "ws").session_id, *log("late", level="error"))
+            capture.ingest(
+                WS,
+                record_of(workspaces.store, "ws").session_id,
+                *log("late", level="error"),
+            )
             flushed.append(self.pair)
 
     from kubed.selenium_flow.workspace import calls as calls_module
 
     monkeypatch.setattr(calls_module, "Channel", Channel)
-    result = workspaces.act(Caller("ws", "query"), lambda s: {"url": "u"}, tool="interact")
+    result = workspaces.act(
+        Caller("ws", "query"), lambda s: {"url": "u"}, tool="interact"
+    )
     assert flushed == [("conn", "loop")] and result["page"]["errors"] == 1
-
 
 
 def test_a_workspace_that_captures_nothing_is_never_flushed(monkeypatch):
@@ -319,30 +382,44 @@ def test_a_workspace_that_captures_nothing_is_never_flushed(monkeypatch):
     from kubed.selenium_flow.workspace import calls as calls_module
 
     monkeypatch.setattr(calls_module, "Channel", Channel)
-    result = workspaces.act(Caller("ws", "query"), lambda s: {"url": "u"}, tool="interact")
+    result = workspaces.act(
+        Caller("ws", "query"), lambda s: {"url": "u"}, tool="interact"
+    )
     assert flushed == [] and "page" not in result
+
 
 # ---- the hint's shape ---------------------------------------------------------
 
 
 def test_the_hint_points_at_the_console_first_then_the_network():
     assert hint({"errors": 0, "failed_requests": 0}) is None
-    assert hint({"errors": 0, "failed_requests": 3})["see"] == "workspace://network/failed"
-    assert hint({"errors": 2, "failed_requests": 3})["see"] == "workspace://console/error"
+    assert (
+        hint({"errors": 0, "failed_requests": 3})["see"] == "workspace://network/failed"
+    )
+    assert (
+        hint({"errors": 2, "failed_requests": 3})["see"] == "workspace://console/error"
+    )
 
 
 def test_a_total_sums_the_hints_and_is_none_when_there_were_none():
     assert total([None, None]) is None
-    assert total([None, hint({"errors": 0, "failed_requests": 1}),
-                  hint({"errors": 0, "failed_requests": 2})]) == {
-        "errors": 0, "failed_requests": 3, "see": "workspace://network/failed"}
+    assert total(
+        [
+            None,
+            hint({"errors": 0, "failed_requests": 1}),
+            hint({"errors": 0, "failed_requests": 2}),
+        ]
+    ) == {"errors": 0, "failed_requests": 3, "see": "workspace://network/failed"}
 
 
 def test_only_our_note_reaches_a_caller():
     exc = ValueError("bad")
     exc.add_note("an internal note")
     exc.add_note(f"{faults.PAGE_NOTE}1 page error(s) and 0 failed request(s): read x.")
-    assert faults.message(exc) == "bad This call caused 1 page error(s) and 0 failed request(s): read x."
+    assert (
+        faults.message(exc)
+        == "bad This call caused 1 page error(s) and 0 failed request(s): read x."
+    )
 
 
 def test_the_reopen_note_comes_before_the_page_note():
@@ -351,25 +428,39 @@ def test_the_reopen_note_comes_before_the_page_note():
     exc.add_note(faults.reopen_note("reaped", 0))
     exc.add_note("an internal note")
     assert faults.message(exc) == (
-        "bad " + faults.REOPENED["reaped"] + " This call caused 1 page error(s) and 0 failed request(s): read x.")
+        "bad "
+        + faults.REOPENED["reaped"]
+        + " This call caused 1 page error(s) and 0 failed request(s): read x."
+    )
 
 
 # ---- the bound write ----------------------------------------------------------
 
 
-def test_a_bound_write_after_a_reap_says_the_notice_on_its_error(captured_ws, catalogue):
+def test_a_bound_write_after_a_reap_says_the_notice_on_its_error(
+    captured_ws, catalogue
+):
     workspaces, _, _ = captured_ws
     sid = record_of(workspaces.store, "ws").session_id
     workspaces.store.update(
-        WS, lambda r: replace(r, reopened={"browser": sid, "cause": "reaped", "report": None}))
+        WS,
+        lambda r: replace(
+            r, reopened={"browser": sid, "cause": "reaped", "report": None}
+        ),
+    )
 
     def broken(sid, text, **kw):
         raise ValueError("the field is gone")
 
     workspaces.actions.write = broken
     with pytest.raises(ValueError) as exc:
-        perform_write(catalogue, workspaces.actions, workspaces, WS,
-                      {"secret": {"name": "demo", "key": "password"}, "selector": {"css": "#p"}})
+        perform_write(
+            catalogue,
+            workspaces.actions,
+            workspaces,
+            WS,
+            {"secret": {"name": "demo", "key": "password"}, "selector": {"css": "#p"}},
+        )
     assert faults.REOPENED["reaped"] in faults.message(exc.value)
 
 
@@ -378,9 +469,16 @@ def test_a_bound_write_registers_its_value_before_typing(captured_ws, catalogue)
     order = []
     workspaces.calls.bound = lambda ws, forms: order.append(("bound", min(forms)))
     actions = workspaces.actions
-    actions.write = lambda sid, text, **kw: order.append(("typed", text)) or {"url": "u", "value": None}
-    perform_write(catalogue, actions, workspaces, WS,
-                  {"secret": {"name": "demo", "key": "password"}, "selector": {"css": "#p"}})
+    actions.write = lambda sid, text, **kw: (
+        order.append(("typed", text)) or {"url": "u", "value": None}
+    )
+    perform_write(
+        catalogue,
+        actions,
+        workspaces,
+        WS,
+        {"secret": {"name": "demo", "key": "password"}, "selector": {"css": "#p"}},
+    )
     assert [step for step, _ in order] == ["bound", "typed"]
 
 
@@ -392,9 +490,14 @@ def test_a_bound_write_masks_its_value_and_carries_the_hint(captured_ws, catalog
         return {"url": "u", "value": None}
 
     workspaces.actions.write = typed
-    shown = perform_write(catalogue, workspaces.actions, workspaces, WS,
-                          {"secret": {"name": "demo", "key": "password"}, "selector": {"css": "#p"}},
-                          surface="http")
+    shown = perform_write(
+        catalogue,
+        workspaces.actions,
+        workspaces,
+        WS,
+        {"secret": {"name": "demo", "key": "password"}, "selector": {"css": "#p"}},
+        surface="http",
+    )
     assert shown["page"]["errors"] == 1
     assert "hunter2" not in str(capture.console(WS))
     [event] = monitor.published
@@ -434,10 +537,19 @@ class FlowRun:
         from kubed.selenium_flow.flows import api as flowapi
 
         self.actions.plan = [(errors, failed) for _, errors, failed in steps]
-        self.store.save("ws", "trip", {"steps": [
-            {"tool": tool, "args": {"action": "click", "selector": {"css": "button"}}}
-            for tool, _, _ in steps
-        ]})
+        self.store.save(
+            "ws",
+            "trip",
+            {
+                "steps": [
+                    {
+                        "tool": tool,
+                        "args": {"action": "click", "selector": {"css": "button"}},
+                    }
+                    for tool, _, _ in steps
+                ]
+            },
+        )
         return flowapi.run_for(self.store, self.actions, self.workspaces, "ws", "trip")
 
 
@@ -447,9 +559,18 @@ def flow_run_with_capture(tmp_path):
 
 
 def test_a_flow_run_sums_its_steps_hints(flow_run_with_capture):
-    report = flow_run_with_capture(steps=[("interact", 1, 0), ("interact", 0, 2)])  # (tool, errors, failed) per step
-    assert report["page"] == {"errors": 1, "failed_requests": 2, "see": "workspace://console/error"}
-    assert [e.surface for e in flow_run_with_capture.monitor.published] == ["flow", "flow"]
+    report = flow_run_with_capture(
+        steps=[("interact", 1, 0), ("interact", 0, 2)]
+    )  # (tool, errors, failed) per step
+    assert report["page"] == {
+        "errors": 1,
+        "failed_requests": 2,
+        "see": "workspace://console/error",
+    }
+    assert [e.surface for e in flow_run_with_capture.monitor.published] == [
+        "flow",
+        "flow",
+    ]
 
 
 def test_a_quiet_flow_run_has_no_hint(flow_run_with_capture):
@@ -472,9 +593,21 @@ def test_a_flow_steps_bound_value_is_masked_in_what_capture_keeps(tmp_path):
     actions = SecretFlowActions(capture)
     workspaces = build(capture, monitor, actions)
     store = flow_store.LocalFlowStore(tmp_path)
-    store.save("ws", "login", {"steps": [{"tool": "write", "args": {
-        "selector": {"css": "#p"}, "secret": {"name": "demo", "key": "password"},
-    }}]})
+    store.save(
+        "ws",
+        "login",
+        {
+            "steps": [
+                {
+                    "tool": "write",
+                    "args": {
+                        "selector": {"css": "#p"},
+                        "secret": {"name": "demo", "key": "password"},
+                    },
+                }
+            ]
+        },
+    )
     report = flowapi.run_for(
         store, actions, workspaces, "ws", "login", secrets_catalogue=Anywhere()
     )
@@ -501,7 +634,9 @@ def test_every_call_that_can_carry_the_hint_declares_it():
     assert set(PAGE_HINT["properties"]) == {"errors", "failed_requests", "see"}
 
 
-def test_a_step_that_fails_before_it_acts_still_ends_its_call(flow_run_with_capture, monkeypatch):
+def test_a_step_that_fails_before_it_acts_still_ends_its_call(
+    flow_run_with_capture, monkeypatch
+):
     """A save step's pages are written before it acts; when that write fails
     the step was still begun, and a call left in flight would keep its
     connection held past every deadline (PR review I1)."""
@@ -534,11 +669,15 @@ def test_see_names_the_path_form(captured_ws):
     workspaces, capture, _ = captured_ws
 
     def erring(sid):
-        capture.ingest(acting(), sid, *log("Uncaught TypeError", type="javascript", level="error"))
+        capture.ingest(
+            acting(), sid, *log("Uncaught TypeError", type="javascript", level="error")
+        )
         return {"url": "https://a.test/"}
 
     def failing_request(sid):
-        capture.ingest(acting(), sid, *req("r1", "https://a.test/api", initiator="fetch"))
+        capture.ingest(
+            acting(), sid, *req("r1", "https://a.test/api", initiator="fetch")
+        )
         capture.ingest(acting(), sid, *done("r1", 500))
         return {"url": "https://a.test/"}
 
@@ -551,6 +690,8 @@ def test_see_names_the_path_form(captured_ws):
     )
     workspaces.open_browser(caller, session="tester")
     key = "ws/tester"
-    capture.attached(key, workspaces.store.get(key).session_id, "chrome", "top-1", again=False)
+    capture.attached(
+        key, workspaces.store.get(key).session_id, "chrome", "top-1", again=False
+    )
     acted = workspaces.act(caller, erring, session="tester", tool="interact")
     assert acted["page"]["see"] == "session://tester/console/error"

@@ -12,10 +12,13 @@ pytestmark = pytest.mark.unit
 
 
 def test_changed_compares_only_what_the_call_passed():
-    assert changed(
-        sourced({"width": 1400}, client={"browser": "firefox"}),
-        {"browser": "chrome", "width": 1400},
-    ) == []
+    assert (
+        changed(
+            sourced({"width": 1400}, client={"browser": "firefox"}),
+            {"browser": "chrome", "width": 1400},
+        )
+        == []
+    )
     assert changed(sourced({"browser": "firefox"}), {"browser": "chrome"}) == [
         "browser"
     ]
@@ -27,7 +30,9 @@ def test_changed_compares_only_what_the_call_passed():
 def test_changed_names_the_keys_in_the_order_of_the_settings():
     passed = sourced({"width": 1024, "headless": "true", "browser": "Firefox"})
     assert changed(passed, {"browser": "chrome", "width": 1400}) == [
-        "browser", "width", "headless",
+        "browser",
+        "width",
+        "headless",
     ]
 
 

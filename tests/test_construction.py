@@ -59,15 +59,16 @@ def test_main_serves_http_through_run_with_the_config_s_settings(tmp_path, ran):
     # `run()` reads the transport off the config's top, host and port off `server`.
     [options] = ran
     assert options["path"] == "/flow/mcp"
-    assert [m.cls for m in options["middleware"]] == [
-        m.cls for m in http_middleware()
-    ]
+    assert [m.cls for m in options["middleware"]] == [m.cls for m in http_middleware()]
 
 
 def test_main_serves_the_route_spans_when_otel_is_on(tmp_path, ran):
     assert main_module.cli(_config(tmp_path, "telemetry:\n  otel: true\n")) == 0
     [options] = ran
-    assert [m.cls for m in options["middleware"]] == [RouteSpans, RelativeSlashRedirects]
+    assert [m.cls for m in options["middleware"]] == [
+        RouteSpans,
+        RelativeSlashRedirects,
+    ]
 
 
 def test_main_serves_stdio_through_run_too(tmp_path, ran):
@@ -81,9 +82,7 @@ def acting(monkeypatch):
     """An open server whose every act runs straight on browser ``b1``."""
     server = untabbed(create_app({"grid": GRID}))
     calling_as(monkeypatch, NAMED)
-    monkeypatch.setattr(
-        server.workspaces, "act", lambda caller, call, **kw: call("b1")
-    )
+    monkeypatch.setattr(server.workspaces, "act", lambda caller, call, **kw: call("b1"))
     return server
 
 

@@ -69,12 +69,20 @@ def test_nothing_keeping_lasts_the_ttl():
 
 
 def test_a_keep_for_ever_beats_an_until():
-    assert keepers(Keep("temp_secrets", 1, 500.0), Keep("flows", 2)).lifetime("shop", 100, 0) is None
+    assert (
+        keepers(Keep("temp_secrets", 1, 500.0), Keep("flows", 2)).lifetime(
+            "shop", 100, 0
+        )
+        is None
+    )
 
 
 def test_the_lifetime_stops_at_the_first_keep_for_ever():
     asked = []
-    assert Keepers([Fixed(Keep("config", 1)), Recording(asked)]).lifetime("shop", 100, 0) is None
+    assert (
+        Keepers([Fixed(Keep("config", 1)), Recording(asked)]).lifetime("shop", 100, 0)
+        is None
+    )
     assert asked == []
 
 
@@ -132,7 +140,10 @@ def test_a_flows_folder_that_cannot_be_read_keeps_for_ever(tmp_path):
 
 # ---- writes that can add or remove a keeper retain the record (WS-94) -------
 
-FLOW = {"description": "log in", "steps": [{"tool": "navigate", "args": {"url": "https://example.com/"}}]}
+FLOW = {
+    "description": "log in",
+    "steps": [{"tool": "navigate", "args": {"url": "https://example.com/"}}],
+}
 TEXT = "description: log in\nsteps: []\n"
 
 

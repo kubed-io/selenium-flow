@@ -488,7 +488,8 @@ class Workspace:
                 history = [
                     {"origin": origin, "url": url, "at": now, "session": session},
                     *(
-                        v for v in history
+                        v
+                        for v in history
                         if (v["origin"], _tag(v)) != (origin, session)
                     ),
                 ]
@@ -695,9 +696,12 @@ def _visits(raw) -> list[dict]:
         }
         for v in raw
         if isinstance(v, dict)
-        and isinstance(v.get("origin"), str) and v["origin"]
-        and isinstance(v.get("url"), str) and origin_of(v["url"])
-        and isinstance(v.get("at"), (int, float)) and not isinstance(v["at"], bool)
+        and isinstance(v.get("origin"), str)
+        and v["origin"]
+        and isinstance(v.get("url"), str)
+        and origin_of(v["url"])
+        and isinstance(v.get("at"), (int, float))
+        and not isinstance(v["at"], bool)
         and isinstance(_tag(v), str)
         and _tag(v)
     ]
@@ -1146,9 +1150,7 @@ class RedisStore(_Writes):
         return _workspaces(self._live())
 
     def sessions_of(self, workspace: str) -> dict[str, Session]:
-        return _sessions_of(
-            self._live(f"{workspace}{session_keys.SEP}*"), workspace
-        )
+        return _sessions_of(self._live(f"{workspace}{session_keys.SEP}*"), workspace)
 
     def owners(self) -> dict[str, str]:
         """session id -> the session key holding it, for the browsers attached."""

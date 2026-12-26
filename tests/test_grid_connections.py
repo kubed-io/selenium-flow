@@ -158,4 +158,3 @@ def test_both_pools_open_sockets_that_notice_a_dead_hub():
     adapter = grid.http.get_adapter("http://grid.invalid:4444")
     for manager in (webdriver, adapter.poolmanager):
         assert manager.connection_pool_kw["socket_options"] == SOCKET_OPTIONS
-

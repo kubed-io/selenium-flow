@@ -93,9 +93,7 @@ class _Tier:
         self._touched.add(value)
         return True
 
-    def learn(
-        self, value: str, forms: Callable[[], frozenset[str]]
-    ) -> bool:
+    def learn(self, value: str, forms: Callable[[], frozenset[str]]) -> bool:
         """Keep ``value`` as the newest, building its forms only when it is
         new and there is room; True when it was learned."""
         if self.knows(value):
@@ -335,7 +333,7 @@ class _Ranked:
                     taken.append((value, domain, rank, forms(value)))
                     served[domain] = self.event
         if len(served) > SERVED_HELD:  # the longest ago go: they would go first
-            for domain in sorted(served, key=served.__getitem__)[: -SERVED_HELD]:
+            for domain in sorted(served, key=served.__getitem__)[:-SERVED_HELD]:
                 del served[domain]
         return self._hold(taken)
 
@@ -384,11 +382,13 @@ class _Ranked:
         self.forms, self.chars = forms, chars
         # What each domain keeps is a prefix of its order, so that order,
         # cut, is the view of what is held now.
-        self._view = self._view_of({
-            domain: kept
-            for domain, held in by_domain.items()
-            if (kept := [entry for entry in held if entry[1] not in dropped])
-        })
+        self._view = self._view_of(
+            {
+                domain: kept
+                for domain, held in by_domain.items()
+                if (kept := [entry for entry in held if entry[1] not in dropped])
+            }
+        )
         return not taken <= dropped or bool(dropped)
 
 
@@ -713,9 +713,7 @@ def _scan(read: str, scanners) -> list:
     return spans
 
 
-def _shown(
-    read: str, whole: int, cap: int, spans: list, longest: int, also
-) -> str:
+def _shown(read: str, whole: int, cap: int, spans: list, longest: int, also) -> str:
     """``read`` (the first characters of a text ``whole`` long) with ``spans``
     masked, as `Masker.text` describes, cut to ``cap``."""
     if len(read) < whole and longest > 1:

@@ -28,8 +28,13 @@ C = "https://c.example.test"
 P_ORIGIN = "https://sso.example.test"
 P = f"{P_ORIGIN}/login"
 MOVE_TO_P = {"tab": "t2", "url": P, "title": "Sign in", "in_frame": False}
-BACK_TO_A = {"closed": ["t2"], "tab": "t1", "url": f"{A}/", "title": "Shop",
-             "in_frame": False}
+BACK_TO_A = {
+    "closed": ["t2"],
+    "tab": "t1",
+    "url": f"{A}/",
+    "title": "Shop",
+    "in_frame": False,
+}
 TAB_KEYS = ("tab", "opened", "closed", "in_frame")
 
 CALLER = Caller("w", "query")
@@ -111,7 +116,9 @@ def test_a_move_clears_the_noted_frame(ws):
 
 
 def test_a_call_whose_tab_closed_before_it_acted_is_a_409_naming_the_new_tab(ws):
-    ws.actions.raises = NoSuchWindowException("no such window: target window already closed")
+    ws.actions.raises = NoSuchWindowException(
+        "no such window: target window already closed"
+    )
     ws.actions.checks = [{}, BACK_TO_A]
     with pytest.raises(faults.TabClosed) as raised:
         ws.act(CALLER, ws.actions.do, tool="interact")
@@ -195,7 +202,10 @@ def test_a_bound_write_that_fails_after_a_popup_says_the_session_moved(ws):
     ws.actions.checks = [MOVE_TO_P, {}]
     with pytest.raises(ValueError) as raised:
         secrets.perform_write(
-            ws.scrubber._catalogue, ws.actions, ws, "w/default",
+            ws.scrubber._catalogue,
+            ws.actions,
+            ws,
+            "w/default",
             {"selector": {"css": "#p"}, "secret": {"name": "p", "key": "password"}},
         )
     assert f"The session moved to tab t2 ({P}) during this call." in faults.message(
@@ -208,7 +218,10 @@ def test_a_bound_write_refused_after_a_popup_says_the_session_moved(ws, monkeypa
     ws.actions.checks = [MOVE_TO_P]
     with pytest.raises(faults.Controlled) as raised:
         secrets.perform_write(
-            ws.scrubber._catalogue, ws.actions, ws, "w/default",
+            ws.scrubber._catalogue,
+            ws.actions,
+            ws,
+            "w/default",
             {"selector": {"css": "#p"}, "secret": {"name": "p", "key": "password"}},
         )
     assert f"moved to tab t2 ({P}) before this call." in faults.message(raised.value)
@@ -283,7 +296,10 @@ def test_an_opened_popups_url_is_scrubbed_with_every_leashed_secret():
 def test_a_bound_write_after_a_popup_opened_types_into_the_popup(ws):
     ws.actions.checks = [MOVE_TO_P, {}]
     shown = secrets.perform_write(
-        ws.scrubber._catalogue, ws.actions, ws, "w/default",
+        ws.scrubber._catalogue,
+        ws.actions,
+        ws,
+        "w/default",
         {"selector": {"css": "#p"}, "secret": {"name": "p", "key": "password"}},
     )
     assert ws.actions.calls[:4] == ["check_tabs", "page", "write", "check_tabs"]
@@ -296,7 +312,10 @@ def test_a_bound_write_whose_tab_closed_before_it_typed_is_a_409(ws):
     ws.actions.write = _closed_window
     with pytest.raises(faults.TabClosed) as raised:
         secrets.perform_write(
-            ws.scrubber._catalogue, ws.actions, ws, "w/default",
+            ws.scrubber._catalogue,
+            ws.actions,
+            ws,
+            "w/default",
             {"selector": {"css": "#p"}, "secret": {"name": "p", "key": "password"}},
         )
     assert "t1" in str(raised.value) and "pi-314159" not in faults.message(raised.value)
@@ -306,7 +325,10 @@ def test_a_bound_write_whose_before_check_fails_never_reads_the_page(ws):
     ws.actions.checks = [WebDriverException(f"lost at {P}?t=pi-314159")]
     with pytest.raises(WebDriverException) as raised:
         secrets.perform_write(
-            ws.scrubber._catalogue, ws.actions, ws, "w/default",
+            ws.scrubber._catalogue,
+            ws.actions,
+            ws,
+            "w/default",
             {"selector": {"css": "#p"}, "secret": {"name": "p", "key": "password"}},
         )
     assert ws.actions.calls == ["check_tabs"]
@@ -327,7 +349,10 @@ def test_a_bound_writes_opened_urls_are_scrubbed_with_every_leashed_secret(ws):
         },
     ]
     shown = secrets.perform_write(
-        ws.scrubber._catalogue, ws.actions, ws, "w/default",
+        ws.scrubber._catalogue,
+        ws.actions,
+        ws,
+        "w/default",
         {"selector": {"css": "#p"}, "secret": {"name": "p", "key": "password"}},
     )
     assert shown["opened"][0] == {"tab": "t3", "url": f"{A}/?k=[secret:a/password]"}

@@ -34,7 +34,20 @@ GRID_SLOTS = "selenium_flow.grid.slots"
 
 # The operation-duration buckets OpenTelemetry's MCP conventions advise.
 BUCKETS: tuple[float, ...] = (
-    0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 30, 60, 120, 300,
+    0.01,
+    0.02,
+    0.05,
+    0.1,
+    0.2,
+    0.5,
+    1,
+    2,
+    5,
+    10,
+    30,
+    60,
+    120,
+    300,
 )
 
 
@@ -147,9 +160,7 @@ class Telemetry:
             description="The Grid's slots by browser, busy or free.",
         )
 
-    def _counts(
-        self, read: Callable[[], dict]
-    ) -> dict[tuple[str, str], int] | None:
+    def _counts(self, read: Callable[[], dict]) -> dict[tuple[str, str], int] | None:
         if self._stopped:
             return None
         try:

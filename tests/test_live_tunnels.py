@@ -56,7 +56,9 @@ def test_a_workspace_is_controlled_while_any_viewer_is_in_control():
     assert hint(tunnels, "w1") == said
     assert hint(tunnels, "w1") == said
     assert hint(tunnels, "w2") is None
-    assert tunnels.controls.controlling("w1", "drk") and not tunnels.controls.controlling("w1", "kim")
+    assert tunnels.controls.controlling(
+        "w1", "drk"
+    ) and not tunnels.controls.controlling("w1", "kim")
     assert tunnels.controls.refusal("g1", "navigate") is not None
 
 

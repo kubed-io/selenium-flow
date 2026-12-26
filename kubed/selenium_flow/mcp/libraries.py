@@ -146,7 +146,6 @@ class SecretLibrary(Library):
         return await _answered(listed)
 
 
-
 # Said after a retryable failure's sentence (ERR-18): the Grid may serve the
 # read again in a moment.
 RETRY = "The Grid could not answer just now: try again."

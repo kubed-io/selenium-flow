@@ -97,5 +97,7 @@ def test_a_direct_writes_result_sweeps_keys_with_the_runs_scrub():
         hidden,
     )
     assert shown == {
-        "value": None, "url": "https://x.test/", "seen": {"[secret:ldap/password]": "[secret:ldap/password]"},
+        "value": None,
+        "url": "https://x.test/",
+        "seen": {"[secret:ldap/password]": "[secret:ldap/password]"},
     }

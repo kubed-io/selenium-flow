@@ -10,4 +10,5 @@ any of them.
 
 - The supported range is 3.11 to 3.15: a 3.12+ feature breaks the 3.11 leg. Raising
   `requires-python` is a pull request of its own.
-- `ruff check .` covers the whole checkout, tests included; `tests/*` only ignores `E501`.
+- `ruff check .` and `ruff format --check .` cover the whole checkout, tests included; `tests/*`
+  only ignores `E501`.

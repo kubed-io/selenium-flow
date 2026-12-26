@@ -46,7 +46,8 @@ async def test_subscribe_records_the_id_with_its_events_and_contexts(browser, co
         "sub-2": (("network.fetchError",), ("tab-1",)),
     }
     assert browser.received_params[-1] == {
-        "events": ["network.fetchError"], "contexts": ["tab-1"]
+        "events": ["network.fetchError"],
+        "contexts": ["tab-1"],
     }
     await conn.close()
 
@@ -118,7 +119,7 @@ async def test_an_event_reaches_only_the_subscribers_that_asked(browser, conn):
     conn.listen(["log.entryAdded"], lambda m, p: logs.append(p), name="logs")
     conn.listen(["network.fetchError"], lambda m, p: nets.append(p), name="nets")
     await browser.event("log.entryAdded", {"n": 1})
-    await browser.event("browsingContext.load", {"n": 2})   # nobody asked
+    await browser.event("browsingContext.load", {"n": 2})  # nobody asked
     await conn.flush()
     assert logs == [{"n": 1}] and nets == [] and conn.unsolicited == 1
     await conn.close()
@@ -164,8 +165,9 @@ async def test_a_listener_is_told_of_every_event_it_drops(browser, conn):
     async def stuck(_m, _p):
         await gate.wait()
 
-    subscriber = conn.listen(["log.entryAdded"], stuck, name="stuck", limit=2,
-                             on_drop=lambda: told.append(1))
+    subscriber = conn.listen(
+        ["log.entryAdded"], stuck, name="stuck", limit=2, on_drop=lambda: told.append(1)
+    )
     await browser.events(20, "log.entryAdded")
     await conn.command("browsingContext.getTree")
     gate.set()
@@ -210,9 +212,18 @@ async def test_a_raising_handler_is_logged_once_and_the_next_event_still_arrives
 
 async def test_close_removes_collectors_and_subscriptions_then_closes(browser, conn):
     await conn.subscribe(["log.entryAdded"])
-    await conn.add_collector({"dataTypes": ["response"], "maxEncodedDataSize": 10_000_000, "collectorType": "blob"})
+    await conn.add_collector(
+        {
+            "dataTypes": ["response"],
+            "maxEncodedDataSize": 10_000_000,
+            "collectorType": "blob",
+        }
+    )
     await conn.close()
-    assert sorted(browser.received[-2:]) == ["network.removeDataCollector", "session.unsubscribe"]
+    assert sorted(browser.received[-2:]) == [
+        "network.removeDataCollector",
+        "session.unsubscribe",
+    ]
     assert not conn.is_open and not conn.dropped
 
 
@@ -232,7 +243,9 @@ async def test_lags_are_recorded_per_event(browser, conn):
     await conn.close()
 
 
-async def test_a_stalled_subscriber_drops_on_bytes_before_the_count(browser, monkeypatch):
+async def test_a_stalled_subscriber_drops_on_bytes_before_the_count(
+    browser, monkeypatch
+):
     monkeypatch.setattr("kubed.selenium_flow.bidi.connection.QUEUE_BYTES", 30_000)
     conn = Connection(browser.url)
     await conn.open()
@@ -262,7 +275,9 @@ async def test_a_burst_of_5000_events_reaches_a_fast_handler_without_a_drop(
     turn: a burst already buffered in one read must not fill the queue before
     the subscriber gets a turn (Task 13 measured drops at 5 000)."""
     got = []
-    sub = conn.listen(["log.entryAdded"], lambda m, p: got.append(p["i"]), name="capture")
+    sub = conn.listen(
+        ["log.entryAdded"], lambda m, p: got.append(p["i"]), name="capture"
+    )
     await browser.events(5000, "log.entryAdded")
     await conn.flush(timeout=30)
     assert sub.dropped == 0 and got == list(range(5000))
@@ -305,12 +320,19 @@ async def test_close_removes_the_intercepts_it_added_and_not_the_removed_ones(
 ):
     """An intercept outliving its user would block its tab's requests; a
     connection closed under a save removes the one the save added (PR review I1)."""
-    kept = (await conn.command("network.addIntercept", {"phases": ["beforeRequestSent"]}))["intercept"]
-    gone = (await conn.command("network.addIntercept", {"phases": ["beforeRequestSent"]}))["intercept"]
+    kept = (
+        await conn.command("network.addIntercept", {"phases": ["beforeRequestSent"]})
+    )["intercept"]
+    gone = (
+        await conn.command("network.addIntercept", {"phases": ["beforeRequestSent"]})
+    )["intercept"]
     await conn.command("network.removeIntercept", {"intercept": gone})
     await conn.close()
-    removed = [p["intercept"] for m, p in zip(browser.received, browser.received_params, strict=True)
-               if m == "network.removeIntercept"]
+    removed = [
+        p["intercept"]
+        for m, p in zip(browser.received, browser.received_params, strict=True)
+        if m == "network.removeIntercept"
+    ]
     assert removed == [gone, kept]
 
 
@@ -322,12 +344,20 @@ async def test_close_removes_an_intercept_before_unsubscribing_its_listener(
     await conn.subscribe(["network.beforeRequestSent"])
     await conn.command("network.addIntercept", {"phases": ["beforeRequestSent"]})
     await conn.close()
-    order = [m for m in browser.received if m in ("network.removeIntercept", "session.unsubscribe")]
+    order = [
+        m
+        for m in browser.received
+        if m in ("network.removeIntercept", "session.unsubscribe")
+    ]
     assert order == ["network.removeIntercept", "session.unsubscribe"]
 
 
-@pytest.mark.parametrize("ours", [True, False], ids=["we-close-1009", "peer-closes-1009"])
-async def test_a_frame_past_the_limit_fails_waiting_commands_as_message_too_big(browser, monkeypatch, ours):
+@pytest.mark.parametrize(
+    "ours", [True, False], ids=["we-close-1009", "peer-closes-1009"]
+)
+async def test_a_frame_past_the_limit_fails_waiting_commands_as_message_too_big(
+    browser, monkeypatch, ours
+):
     from kubed.selenium_flow.bidi import MessageTooBig
     from kubed.selenium_flow.bidi import connection as connection_module
 
@@ -355,7 +385,7 @@ async def test_a_raising_drop_counter_cannot_take_down_the_reader(caplog):
 
     sub = Subscriber(["e"], stuck, name="stuck", limit=1, on_drop=broken)
     for _ in range(20):
-        sub.deliver("e", {}, 0.0)                    # past the limit: drops
+        sub.deliver("e", {}, 0.0)  # past the limit: drops
     assert sub.dropped >= 10
     failed = [r for r in caplog.records if "on_drop" in r.getMessage()]
     assert len(failed) == 1 and "KeyError" in failed[0].getMessage()  # once a streak

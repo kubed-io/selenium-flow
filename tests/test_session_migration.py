@@ -7,12 +7,13 @@ import json
 
 import pytest
 from fastmcp import Client
+from kubed.mcp.auth import Principal
 from starlette.testclient import TestClient
 
 from kubed.selenium_flow import faults
 from kubed.selenium_flow.core.actions import Actions
 from kubed.selenium_flow.names import SCREENSHOTS_DIR
-from kubed.selenium_flow.principal import ADMIN, Principal
+from kubed.selenium_flow.principal import TOKEN as TOKEN_PRINCIPAL
 from kubed.selenium_flow.server import SeleniumMCP
 from kubed.selenium_flow.workspace import sessions
 from kubed.selenium_flow.workspace.keepers import Keep, Keepers
@@ -60,7 +61,8 @@ def test_an_old_record_moves_into_default_at_the_head():
     assert set(shared) == {"sessions", "history"}
     assert shared["sessions"] == ["default", "tester", "sub-b"]
     assert [(v["session"], v["url"]) for v in shared["history"]] == [
-        ("default", SITE), ("tester", SUB_SITE),
+        ("default", SITE),
+        ("tester", SUB_SITE),
     ]
     default = raw(fake, "shop/default")
     assert default["session_id"] == "b-1"
@@ -117,7 +119,7 @@ def test_a_jwts_own_sub_session_labelled_by_its_name_is_reached_and_adopted(who)
     assert workspaces.open_browser(caller)["session"] == own
     assert store.get(key).holder == who.subject
     with pytest.raises(faults.Held):
-        workspaces.session_of(Caller("shop", "query", principal=ADMIN), own)
+        workspaces.session_of(Caller("shop", "query", principal=TOKEN_PRINCIPAL), own)
 
 
 def test_the_server_picks_the_unnamed_subject():
@@ -190,13 +192,24 @@ def test_a_move_after_an_old_pod_rewrote_the_record_keeps_every_session():
     workspaces.migrated("shop")
     # An old pod read the moved record as an empty default with no
     # sub-sessions, and wrote it back in its own shape.
-    fake.set(k("shop"), json.dumps({"session_id": "", "settings": {}, "set_by": {},
-                                    "history": raw(fake, "shop")["history"]}))
+    fake.set(
+        k("shop"),
+        json.dumps(
+            {
+                "session_id": "",
+                "settings": {},
+                "set_by": {},
+                "history": raw(fake, "shop")["history"],
+            }
+        ),
+    )
     listed = workspaces.migrated("shop").sessions
     assert listed[0] == "default"
     assert sorted(listed) == ["default", "sub-b", "tester"]
     assert raw(fake, "shop")["sessions"] == listed
-    assert raw(fake, "shop/default")["session_id"] == "b-1", "the default is not rewritten"
+    assert raw(fake, "shop/default")["session_id"] == "b-1", (
+        "the default is not rewritten"
+    )
 
 
 def test_a_visit_to_an_old_record_moves_it_first():
@@ -250,13 +263,21 @@ async def test_kept_state_reads_through_default_after_the_move(tmp_path, monkeyp
         downloads = json.loads(
             (await client.read_resource("session://downloads/_index.json"))[0].text
         )
-        kept = json.loads((await client.read_resource("workspace://files/_index.json"))[0].text)
-        shots = json.loads(
-            (await client.read_resource("workspace://files/screenshots/_index.json"))[0].text
+        kept = json.loads(
+            (await client.read_resource("workspace://files/_index.json"))[0].text
         )
-        current = json.loads((await client.read_resource("workspace://current"))[0].text)
+        shots = json.loads(
+            (await client.read_resource("workspace://files/screenshots/_index.json"))[
+                0
+            ].text
+        )
+        current = json.loads(
+            (await client.read_resource("workspace://current"))[0].text
+        )
     assert [f["name"] for f in downloads] == ["report.pdf"]
-    assert [f["name"] for f in kept if f["mimeType"] != "inode/directory"] == ["kept.txt"]
+    assert [f["name"] for f in kept if f["mimeType"] != "inode/directory"] == [
+        "kept.txt"
+    ]
     assert [f["name"] for f in shots] == ["shot.png"]
     assert current["session"] == "default"
     assert current["settings"] == SETTINGS
@@ -282,7 +303,10 @@ def test_a_record_written_old_after_boot_moves_at_its_first_read():
     workspaces = server.workspaces
     # An old pod writes it during the rollout: the first read moves it.
     old(fake, "shop")
-    assert workspaces.reading(Caller("shop", "query", principal=ADMIN)) == "shop/admin"
+    assert (
+        workspaces.reading(Caller("shop", "query", principal=TOKEN_PRINCIPAL))
+        == "shop/admin"
+    )
     assert raw(fake, "shop")["sessions"] == ["default", "tester", "sub-b"]
     # So does the first admin row that lists it.
     old(fake, "cart")
@@ -300,9 +324,12 @@ def test_the_token_names_default_to_reach_its_migrated_browser(monkeypatch):
     fake = FakeRedis()
     old(fake, owner=None)
     # Over HTTP the token's unnamed calls reached the old default (WS-90).
-    server = untabbed(SeleniumMCP(
-        {**GRID, "auth": {"token": TOKEN}, "transport": "http"}, store=RedisStore(fake)
-    ))
+    server = untabbed(
+        SeleniumMCP(
+            {**GRID, "auth": {"token": TOKEN}, "transport": "http"},
+            store=RedisStore(fake),
+        )
+    )
     server.actions.grid = double.grid
     double.grid.alive.add("b-1")
     with TestClient(server.mcp.server.http_app(), headers=AUTH) as client:
@@ -313,5 +340,5 @@ def test_the_token_names_default_to_reach_its_migrated_browser(monkeypatch):
         )
     assert answered.status_code == 200, answered.text
     assert double.calls == [("navigate", "b-1", {"url": "https://example.com/a"})]
-    caller = Caller("shop", "query", principal=ADMIN)
+    caller = Caller("shop", "query", principal=TOKEN_PRINCIPAL)
     assert server.workspaces.session_of(caller) == "shop/admin"

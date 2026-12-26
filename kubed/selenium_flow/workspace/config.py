@@ -274,9 +274,7 @@ class Denied(NamedTuple):
                     except (OSError, ValueError, RuntimeError):
                         # unresolvable: the server cannot open it either
                         continue
-                    which = next(
-                        (w for p, w in paths if where.is_relative_to(p)), None
-                    )
+                    which = next((w for p, w in paths if where.is_relative_to(p)), None)
                 if which is not None:
                     said.append(
                         f"`secrets.entries.{name}.keys.{key}`: it names one of "

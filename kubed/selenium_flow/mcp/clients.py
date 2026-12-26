@@ -15,13 +15,14 @@ from urllib.parse import urlsplit
 
 import anyio
 from kubed.mcp import Middleware, ToolError
+from kubed.mcp import auth as mcp_auth
 from kubed.mcp import request as mcp_request
-from kubed.mcp.auth import get_access_token
+from kubed.mcp.auth import Principal
 from kubed.mcp.protocol import INVALID_PARAMS, MCPError
 from kubed.mcp.request import Values
 
 from .. import faults
-from ..principal import Principal
+from ..principal import ours
 from ..urls import without_userinfo
 from ..workspace.workspaces import Caller
 from .failures import nameless
@@ -34,12 +35,9 @@ def request_values() -> tuple[Values, Values] | None:
 
 
 def principal() -> Principal | None:
-    """Who this request's verified bearer is, or None on an open server."""
-    try:
-        token = get_access_token()
-    except Exception:  # noqa: BLE001 - off a request there is no bearer
-        return None
-    return getattr(token, "principal", None)
+    """Who this HTTP request's caller is, as selenium-flow reads it: None on an
+    open server. Called only by `caller`, over HTTP, while a request is served."""
+    return ours(mcp_auth.principal())
 
 
 def caller() -> Caller:
@@ -124,6 +122,7 @@ LISTING = ("resources/directory/read", "completion/complete")
 def _of_skill(message) -> bool:
     """Whether a `LISTING` request is about a ``skill://`` address: the folder
     it lists, or the template it completes."""
+
     def field(of, name):
         return of.get(name) if isinstance(of, Mapping) else getattr(of, name, None)
 

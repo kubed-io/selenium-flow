@@ -77,7 +77,9 @@ async def test_the_flows_index_names_each_flow_prefixed(prefixed, plain):
 
 
 async def test_a_flow_row_carries_its_detail_in_meta(data_server, prefixed):
-    data_server.flows.save("global", "shared-one", {"steps": [], "description": "One for all."})
+    data_server.flows.save(
+        "global", "shared-one", {"steps": [], "description": "One for all."}
+    )
     async with prefixed as c:
         await c.call_tool("save_flow", PROBE)
         index = json.loads(await text_of(c, "sf+flow://flows/_index.json"))
@@ -92,12 +94,14 @@ async def test_a_flow_row_carries_its_detail_in_meta(data_server, prefixed):
 
 
 def test_a_flow_row_carries_parameters_and_shared_in_meta():
-    row = flow_entry({
-        "name": "probe",
-        "description": "Probe it.",
-        "parameters": PROBE["parameters"],
-        "shared": True,
-    })
+    row = flow_entry(
+        {
+            "name": "probe",
+            "description": "Probe it.",
+            "parameters": PROBE["parameters"],
+            "shared": True,
+        }
+    )
     assert row.meta == {
         "io.kubed.selenium-flow/parameters": ["email"],
         "io.kubed.selenium-flow/shared": True,
@@ -140,7 +144,9 @@ async def test_flow_names_complete_behind_the_prefix(prefixed):
     async with prefixed as c:
         await c.call_tool("save_flow", PROBE)
         offered = await c.complete(
-            ResourceTemplateReference(type="ref/resource", uri="sf+flow://flows/{name}"),
+            ResourceTemplateReference(
+                type="ref/resource", uri="sf+flow://flows/{name}"
+            ),
             {"name": "name", "value": "pr"},
         )
     assert offered.values == ["probe"]
@@ -175,11 +181,15 @@ def secret_server(tmp_path):
     demo.mkdir(parents=True)
     (demo / "username").write_text("user-7f3a")
     (demo / "_allowed_urls").write_text("https://app.example.com\n")
-    return untabbed(SeleniumMCP({
-        "grid": {"url": "http://grid.invalid:4444"},
-        "auth": {"token": TOKEN},
-        "secrets": {"dirs": str(tmp_path / "secrets")},
-    }))
+    return untabbed(
+        SeleniumMCP(
+            {
+                "grid": {"url": "http://grid.invalid:4444"},
+                "auth": {"token": TOKEN},
+                "secrets": {"dirs": str(tmp_path / "secrets")},
+            }
+        )
+    )
 
 
 async def test_a_secret_listing_reads_behind_the_prefix(secret_server):
@@ -203,9 +213,15 @@ async def test_with_secrets_off_the_listing_says_why(server, monkeypatch):
 
 @pytest.mark.parametrize(
     "uri",
-    ["flow://flows?x=1", "flow://flows/probe?x=1", "secret://secrets?x=1",
-     "workspace://console?level=error", "workspace://files/_index.md?x=1",
-     "session://tester/console?level=error", "session://downloads/_index.md?x=1"],
+    [
+        "flow://flows?x=1",
+        "flow://flows/probe?x=1",
+        "secret://secrets?x=1",
+        "workspace://console?level=error",
+        "workspace://files/_index.md?x=1",
+        "session://tester/console?level=error",
+        "session://downloads/_index.md?x=1",
+    ],
 )
 async def test_a_library_address_with_a_query_is_kubed_mcps_miss(plain, uri):
     """Decided 19: once a scheme is a library, its query miss is kubed-mcp's."""
@@ -269,11 +285,21 @@ def workspace(data_server):
     data_server.workspaces.actions.grid = SilentGrid()
     key = sessions.key_of(NAMED, TOKEN_SESSION)
     seated(
-        data_server.workspaces.store, NAMED, TOKEN_SESSION, holder=ADMIN_SUBJECT,
-        session_id="s1", settings={"capture": True},
-        site_data={"origins": {"https://a.test": {
-            "cookies": [], "local": {"k": "v"}, "session": {},
-        }}},
+        data_server.workspaces.store,
+        NAMED,
+        TOKEN_SESSION,
+        holder=ADMIN_SUBJECT,
+        session_id="s1",
+        settings={"capture": True},
+        site_data={
+            "origins": {
+                "https://a.test": {
+                    "cookies": [],
+                    "local": {"k": "v"},
+                    "session": {},
+                }
+            }
+        },
     )
     capture = data_server.capture
     capture.attached(key, "s1", "chrome", "top-1", again=False)
@@ -291,8 +317,14 @@ def workspace(data_server):
 
 @pytest.mark.parametrize(
     "path",
-    ["current", "current/url", "site-data", "console/error", "network/failed",
-     "files/_index.md"],
+    [
+        "current",
+        "current/url",
+        "site-data",
+        "console/error",
+        "network/failed",
+        "files/_index.md",
+    ],
 )
 async def test_the_workspace_reads_behind_the_prefix(workspace, path):
     async with over_http(workspace, PREFIX, {"workspace": NAMED}) as c:
@@ -311,10 +343,14 @@ async def test_the_files_index_links_each_file(workspace):
         "sf+workspace://files/a.txt: text/plain, 3 bytes. Link: /kept/desktop/a.txt?"
     )
     folders = [
-        n for n, line in enumerate(lines)
-        if line.startswith((
-            "sf+workspace://files/screenshots:", "sf+workspace://files/recordings:",
-        ))
+        n
+        for n, line in enumerate(lines)
+        if line.startswith(
+            (
+                "sf+workspace://files/screenshots:",
+                "sf+workspace://files/recordings:",
+            )
+        )
     ]
     assert len(folders) == 2 and min(folders) > kept
 
@@ -332,7 +368,9 @@ async def test_a_quoted_file_name_reads_and_completes(workspace):
     async with over_http(workspace, None, {"workspace": NAMED}) as c:
         (content,) = await c.read_resource("workspace://files/a%20b.txt")
         offered = await c.complete(
-            ResourceTemplateReference(type="ref/resource", uri="workspace://files/{name}"),
+            ResourceTemplateReference(
+                type="ref/resource", uri="workspace://files/{name}"
+            ),
             {"name": "name", "value": "a"},
         )
         # A client expands the template as RFC 6570 says, quoting the value.
@@ -351,7 +389,9 @@ async def test_the_workspace_text_carries_the_prefix(workspace):
         sites = json.loads(await text_of(c, "sf+workspace://site-data"))
     assert rows and all(row["uri"].startswith("sf+workspace://files/") for row in rows)
     assert sites["uri"] == "sf+workspace://site-data"
-    assert [site["uri"] for site in sites["sites"]] == ["sf+workspace://site-data/a.test"]
+    assert [site["uri"] for site in sites["sites"]] == [
+        "sf+workspace://site-data/a.test"
+    ]
 
 
 async def test_a_file_row_carries_its_detail_in_meta(workspace):
@@ -360,12 +400,18 @@ async def test_a_file_row_carries_its_detail_in_meta(workspace):
     (row,) = [row for row in rows if row["name"] == "a.txt"]
     assert row["_meta"]["io.kubed.selenium-flow/content_type"] == "text/plain"
     assert row["_meta"]["io.kubed.selenium-flow/size"] == 3
-    assert row["_meta"]["io.kubed.selenium-flow/link"].startswith("/kept/desktop/a.txt?")
+    assert row["_meta"]["io.kubed.selenium-flow/link"].startswith(
+        "/kept/desktop/a.txt?"
+    )
 
 
 @pytest.mark.parametrize(
-    "folder", ["workspace://files", "workspace://files/screenshots",
-               "workspace://files/recordings"],
+    "folder",
+    [
+        "workspace://files",
+        "workspace://files/screenshots",
+        "workspace://files/recordings",
+    ],
 )
 async def test_the_bare_files_folder_names_its_index(workspace, folder):
     async with over_http(workspace, None, {"workspace": NAMED}) as c:
@@ -394,8 +440,11 @@ async def test_a_bad_level_is_a_miss_naming_the_values(workspace):
 
 @pytest.mark.parametrize(
     ("uri", "component"),
-    [("workspace://files", "files"), ("workspace://files/screenshots", "folder"),
-     ("workspace://files/recordings", "folder")],
+    [
+        ("workspace://files", "files"),
+        ("workspace://files/screenshots", "folder"),
+        ("workspace://files/recordings", "folder"),
+    ],
 )
 async def test_show_draws_the_files_folders(workspace, monkeypatch, uri, component):
     calling_as(monkeypatch, NAMED)
@@ -435,7 +484,11 @@ def sessioned(data_server, monkeypatch):
     store = data_server.workspaces.store
     seated(store, NAMED, session_id="g-default", settings={"capture": True})
     seated(
-        store, NAMED, TOKEN_SESSION, holder=ADMIN_SUBJECT, session_id="g-default",
+        store,
+        NAMED,
+        TOKEN_SESSION,
+        holder=ADMIN_SUBJECT,
+        session_id="g-default",
         settings={"capture": True},
     )
     seated(store, NAMED, "tester", session_id="g-tester", settings={"capture": True})
@@ -457,8 +510,14 @@ def sessioned(data_server, monkeypatch):
 
 @pytest.mark.parametrize(
     "path",
-    ["tester", "tester/console/error", "tester/network/failed", "tester/site-data",
-     "tester/downloads/_index.md", "downloads/_index.md"],
+    [
+        "tester",
+        "tester/console/error",
+        "tester/network/failed",
+        "tester/site-data",
+        "tester/downloads/_index.md",
+        "downloads/_index.md",
+    ],
 )
 async def test_a_session_reads_behind_the_prefix(sessioned, path):
     async with over_http(sessioned, PREFIX, {"workspace": NAMED}) as c:
@@ -472,7 +531,9 @@ async def test_a_session_reads_behind_the_prefix(sessioned, path):
 
 async def test_a_sessions_downloads_index_names_each_file_prefixed(sessioned):
     async with over_http(sessioned, PREFIX, {"workspace": NAMED}) as c:
-        named = (await text_of(c, "sf+session://tester/downloads/_index.md")).splitlines()
+        named = (
+            await text_of(c, "sf+session://tester/downloads/_index.md")
+        ).splitlines()
         own = json.loads(await text_of(c, "sf+session://downloads/_index.json"))
     assert any(
         line.startswith(
@@ -504,7 +565,9 @@ async def test_a_named_download_completes_in_its_session(sessioned):
             {"name": "tester"},
         )
         own = await c.complete(
-            ResourceTemplateReference(type="ref/resource", uri="session://downloads/{name}"),
+            ResourceTemplateReference(
+                type="ref/resource", uri="session://downloads/{name}"
+            ),
             {"name": "name", "value": ""},
         )
         (again,) = await c.read_resource(
@@ -517,8 +580,13 @@ async def test_a_named_download_completes_in_its_session(sessioned):
 
 @pytest.mark.parametrize(
     "uri",
-    ["sf+session://ghost", "sf+session://ghost/console", "sf+session://ghost/site-data",
-     "sf+session://ghost/downloads/_index.md", "session://ghost/downloads/a.pdf"],
+    [
+        "sf+session://ghost",
+        "sf+session://ghost/console",
+        "sf+session://ghost/site-data",
+        "sf+session://ghost/downloads/_index.md",
+        "session://ghost/downloads/a.pdf",
+    ],
 )
 async def test_a_session_with_no_browser_is_not_found(sessioned, uri):
     async with over_http(sessioned, PREFIX, {"workspace": NAMED}) as c:
@@ -567,7 +635,8 @@ def _grid_failing(sessioned, monkeypatch, failure):
 
 
 @pytest.mark.parametrize(
-    "uri", ["session://downloads/g-default.pdf", "session://tester/downloads/g-tester.pdf"]
+    "uri",
+    ["session://downloads/g-default.pdf", "session://tester/downloads/g-tester.pdf"],
 )
 async def test_a_grid_outage_is_a_miss_worth_a_retry_logged_once(
     sessioned, monkeypatch, caplog, uri
@@ -579,9 +648,13 @@ async def test_a_grid_outage_is_a_miss_worth_a_retry_logged_once(
 
     response = requests.Response()
     response.status_code, response.reason, response.url = 502, "Bad Gateway", GRID_FILES
-    _grid_failing(sessioned, monkeypatch, requests.HTTPError(
-        f"502 Server Error: Bad Gateway for url: {GRID_FILES}", response=response
-    ))
+    _grid_failing(
+        sessioned,
+        monkeypatch,
+        requests.HTTPError(
+            f"502 Server Error: Bad Gateway for url: {GRID_FILES}", response=response
+        ),
+    )
     caplog.set_level(logging.DEBUG)
     async with Client(sessioned.mcp.server) as c:
         with pytest.raises(MCPError) as missed:
@@ -624,14 +697,17 @@ async def test_a_moved_root_read_as_a_session_names_its_new_address(sessioned):
     async with Client(sessioned.mcp.server) as c:
         with pytest.raises(MCPError) as missed:
             await c.read_resource("session://current")
-    assert "`session://current` is now `workspace://current`" in missed.value.error.message
+    assert (
+        "`session://current` is now `workspace://current`" in missed.value.error.message
+    )
 
 
 async def test_show_takes_a_download_called_downloads_as_a_file(sessioned, monkeypatch):
     """`downloads` names no session, so `session://downloads/downloads` is your
     own download of that name, to `show` as to a read."""
     monkeypatch.setattr(
-        sessioned.workspaces.actions.grid, "files",
+        sessioned.workspaces.actions.grid,
+        "files",
         lambda _sid: [{"name": "downloads", "size": 3, "creationTime": 1}],
     )
     async with Client(sessioned.mcp.server) as c:
@@ -643,7 +719,9 @@ async def test_show_takes_a_download_called_downloads_as_a_file(sessioned, monke
     assert not shown.is_error, shown.content[0].text
 
 
-@pytest.mark.parametrize("uri", ["workspace://network/all", "session://tester/network/all"])
+@pytest.mark.parametrize(
+    "uri", ["workspace://network/all", "session://tester/network/all"]
+)
 async def test_network_all_is_a_miss_naming_the_listing(sessioned, uri):
     """CAP-41: the network is narrowed by `failed` and `xhr`; the whole of it
     is `network`, and `all` narrows only with pages (`network/all/2`)."""
@@ -687,7 +765,8 @@ async def test_show_draws_a_named_downloads_folder_with_its_sessions_secrets(ses
 
 
 async def test_a_prefixed_session_read_is_scrubbed_with_that_sessions_secrets(
-    wired, tmp_path  # noqa: F811
+    wired,  # noqa: F811
+    tmp_path,
 ):
     """Review Focus 1: a value `tester` typed, rotated out of the catalogue
     since, is still `tester`'s to hide. Read behind the prefix, its captured
@@ -746,9 +825,13 @@ async def test_upload_file_takes_a_prefixed_download(sessioned):
 
     sessioned.workspaces.actions.grid.reconnect = reconnect
     async with over_http(sessioned, PREFIX, {"workspace": NAMED}) as c:
-        uploaded = await c.call_tool("upload_file", {
-            "selector": {"css": "input"}, "file": "sf+session://downloads/g-default.pdf",
-        })
+        uploaded = await c.call_tool(
+            "upload_file",
+            {
+                "selector": {"css": "input"},
+                "file": "sf+session://downloads/g-default.pdf",
+            },
+        )
     assert uploaded.structured_content["filename"] == "g-default.pdf"
     assert typed == [b"PDF of g-default"]
 
@@ -784,7 +867,9 @@ async def test_a_hint_carries_the_prefix_in_text_only(sessioned):
 # ---- every address the server writes reads back --------------------------------
 
 # An address in text: up to the first character no address of ours holds.
-ADDRESS = re.compile(r"(?:sf\+)?(?:workspace|session|flow|secret)://[^\s`'\"()\[\],;|]*")
+ADDRESS = re.compile(
+    r"(?:sf\+)?(?:workspace|session|flow|secret)://[^\s`'\"()\[\],;|]*"
+)
 # A placeholder a text writes for a path segment: `{name}` or `<name>`.
 PLACEHOLDER = re.compile(r"[{<][a-z_]+[>}]")
 # Template variables an example in the text names by its own value (`report.csv`,
@@ -806,12 +891,16 @@ def secret_and_data_server(tmp_path):
     demo = tmp_path / "secrets" / "demo"
     demo.mkdir(parents=True)
     (demo / "username").write_text("user-7f3a")
-    return untabbed(SeleniumMCP({
-        "grid": {"url": "http://grid.invalid:4444"},
-        "auth": {"token": TOKEN},
-        "data": {"dir": str(tmp_path / "data")},
-        "secrets": {"dirs": str(tmp_path / "secrets")},
-    }))
+    return untabbed(
+        SeleniumMCP(
+            {
+                "grid": {"url": "http://grid.invalid:4444"},
+                "auth": {"token": TOKEN},
+                "data": {"dir": str(tmp_path / "data")},
+                "secrets": {"dirs": str(tmp_path / "secrets")},
+            }
+        )
+    )
 
 
 @pytest.fixture
@@ -909,10 +998,14 @@ async def _every_address_reads_back(everything):
             t.uri_template for t in templates if t.mime_type == "inode/directory"
         }
         waiting = {
-            WAIT.sub("", t.uri_template) for t in templates if WAIT.search(t.uri_template)
+            WAIT.sub("", t.uri_template)
+            for t in templates
+            if WAIT.search(t.uri_template)
         }
         forms = [str(r.uri) for r in mine] + sorted(
-            (WAIT.sub("", t.uri_template) for t in templates), key=_literals, reverse=True
+            (WAIT.sub("", t.uri_template) for t in templates),
+            key=_literals,
+            reverse=True,
         )
         own = json.loads(await text_of(c, "sf+workspace://network"))
         tester = json.loads(await text_of(c, "sf+session://tester/network"))
@@ -953,10 +1046,18 @@ async def _every_address_reads_back(everything):
             for line in (await text_of(c, f"sf+{plain}/_index.md")).splitlines():
                 row, _, said = line.partition(": ")
                 # A row of a folder in a folder is its own address (SKL-18).
-                written.append((f"index {plain}", row + ("/_index.md" if row[3:] in folders else "")))
+                written.append(
+                    (
+                        f"index {plain}",
+                        row + ("/_index.md" if row[3:] in folders else ""),
+                    )
+                )
                 found(f"index {plain}", said)
         for name, args in (
-            ("build_flow", {"task": "t", "url": "https://example.com/", "name": "probe"}),
+            (
+                "build_flow",
+                {"task": "t", "url": "https://example.com/", "name": "probe"},
+            ),
             ("repair_flow", {"flow": "probe", "step": "1", "symptom": "s"}),
         ):
             prompt = await c.get_prompt(name, args)
@@ -988,5 +1089,7 @@ async def _every_address_reads_back(everything):
             try:
                 await c.read_resource(f"sf+{filled}" + ("?wait=0" if waits else ""))
             except MCPError as missed:
-                wrong.append(f"{where}: {address} does not read: {missed.error.message}")
+                wrong.append(
+                    f"{where}: {address} does not read: {missed.error.message}"
+                )
     assert not wrong, "\n".join(sorted(set(wrong)))

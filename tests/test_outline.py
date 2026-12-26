@@ -16,7 +16,12 @@ from kubed.selenium_flow.flows.document import InvalidFlow, step_schemas, valida
 pytestmark = pytest.mark.unit
 
 FOUND = [
-    {"role": "button", "name": "HelpDesk", "selector": {"css": "#menu-toggle"}, "visible": True},
+    {
+        "role": "button",
+        "name": "HelpDesk",
+        "selector": {"css": "#menu-toggle"},
+        "visible": True,
+    },
     {
         "role": "link",
         "name": "Feature Requests",

@@ -142,7 +142,11 @@ def test_a_server_that_keeps_nothing_says_so_and_still_shows_the_image(acting):
 
 @pytest.mark.parametrize(
     "given,expected",
-    [("chart", "chart.png"), ("chart.png", "chart.png"), ("chart.pdf", "chart.pdf.png")],
+    [
+        ("chart", "chart.png"),
+        ("chart.png", "chart.png"),
+        ("chart.pdf", "chart.pdf.png"),
+    ],
 )
 def test_a_screenshot_is_named_as_the_png_it_is(acting, keeper, given, expected):
     """The file store guesses the served type from the name, so a PNG called
@@ -216,12 +220,16 @@ def test_a_print_that_cannot_be_kept_does_not_quote_the_disk(acting):
 def keeping_server(tmp_path):
     from kubed.selenium_flow.server import SeleniumMCP
 
-    return untabbed(SeleniumMCP({
-        "grid": {"url": "http://grid.invalid:4444"},
-        "auth": {"token": "tok"},
-        "server": {"public_base_url": "https://selenium.example.com"},
-        "data": {"dir": str(tmp_path)},
-    }))
+    return untabbed(
+        SeleniumMCP(
+            {
+                "grid": {"url": "http://grid.invalid:4444"},
+                "auth": {"token": "tok"},
+                "server": {"public_base_url": "https://selenium.example.com"},
+                "data": {"dir": str(tmp_path)},
+            }
+        )
+    )
 
 
 def test_the_server_keeps_it_on_disk_with_a_signed_link(keeping_server, tmp_path):
@@ -286,12 +294,14 @@ def test_a_mounted_server_hands_out_links_it_serves(tmp_path, public, expected):
     public base is set, and once only when that base already names the mount."""
     from kubed.selenium_flow.server import SeleniumMCP
 
-    server = SeleniumMCP({
-        "grid": {"url": "http://grid.invalid:4444"},
-        "auth": {"token": "tok"},
-        "server": {"public_base_url": public, "route_prefix": "/flow"},
-        "data": {"dir": str(tmp_path)},
-    })
+    server = SeleniumMCP(
+        {
+            "grid": {"url": "http://grid.invalid:4444"},
+            "auth": {"token": "tok"},
+            "server": {"public_base_url": public, "route_prefix": "/flow"},
+            "data": {"dir": str(tmp_path)},
+        }
+    )
     described = server.actions.keep("shot.png", b"png", "files")
     assert described["url"].startswith(expected)
 
@@ -305,7 +315,9 @@ def test_print_over_http_keeps_the_file_for_the_workspace_that_asked(
 
     driver = _Driver()
     monkeypatch.setattr(keeping_server.actions, "_at", lambda *a, **k: driver)
-    monkeypatch.setattr(keeping_server.workspaces, "resolved", lambda name: ("abc", "chrome"))
+    monkeypatch.setattr(
+        keeping_server.workspaces, "resolved", lambda name: ("abc", "chrome")
+    )
     client = TestClient(
         keeping_server.mcp.server.http_app(),
         headers={"Authorization": "Bearer tok", "Sf-Workspace": "desk"},
@@ -372,12 +384,14 @@ async def test_link_ttl_is_how_long_a_link_opens(tmp_path):
     from kubed.selenium_flow.server import SeleniumMCP
 
     day = 86400
-    server = SeleniumMCP({
-        "grid": {"url": "http://grid.invalid:4444"},
-        "auth": {"token": "tok"},
-        "link_ttl": day,
-        "data": {"dir": str(tmp_path)},
-    })
+    server = SeleniumMCP(
+        {
+            "grid": {"url": "http://grid.invalid:4444"},
+            "auth": {"token": "tok"},
+            "link_ttl": day,
+            "data": {"dir": str(tmp_path)},
+        }
+    )
 
     def lasts(url: str) -> float:
         return int(url.split("exp=")[1].split("&")[0]) - time.time()
@@ -388,11 +402,17 @@ async def test_link_ttl_is_how_long_a_link_opens(tmp_path):
     async with Client(server.mcp.server) as client:
         listed = await client.read_resource("workspace://files/screenshots/_index.json")
     (row,) = json.loads(listed[0].text)
-    assert day - 5 <= lasts(row["_meta"]["io.kubed.selenium-flow/link"]) < day + links.EXPIRY_STEP
+    assert (
+        day - 5
+        <= lasts(row["_meta"]["io.kubed.selenium-flow/link"])
+        < day + links.EXPIRY_STEP
+    )
 
-    body = TestClient(server.mcp.server.http_app()).get(
-        "/admin/workspaces/stdio/files", headers={"Authorization": "Bearer tok"}
-    ).json()
+    body = (
+        TestClient(server.mcp.server.http_app())
+        .get("/admin/workspaces/stdio/files", headers={"Authorization": "Bearer tok"})
+        .json()
+    )
     assert [f["name"] for f in body["screenshots"]] == ["shot.png"]
     assert day - 5 <= lasts(body["screenshots"][0]["url"]) < day + links.EXPIRY_STEP
 
@@ -407,24 +427,32 @@ async def test_print_is_a_tool_that_keeps_the_file(keeping_server, monkeypatch):
 
     driver = _Driver()
     monkeypatch.setattr(keeping_server.actions, "_at", lambda *a, **k: driver)
-    monkeypatch.setattr(keeping_server.workspaces, "resolved", lambda name: ("abc", "chrome"))
+    monkeypatch.setattr(
+        keeping_server.workspaces, "resolved", lambda name: ("abc", "chrome")
+    )
     async with Client(keeping_server.mcp.server) as client:
         result = await client.call_tool("print", {"format": "html"})
     assert result.structured_content["file"]["name"] == "page.html"
     assert result.structured_content["file"]["uri"] == "workspace://files/page.html"
 
 
-@pytest.mark.parametrize("kept", [{}, {"file": {"name": "shot.png"}},
-                                  {"file_error": "not kept"}])
-async def test_a_screenshot_carries_the_site_data_hint(keeping_server, monkeypatch, kept):
+@pytest.mark.parametrize(
+    "kept", [{}, {"file": {"name": "shot.png"}}, {"file_error": "not kept"}]
+)
+async def test_a_screenshot_carries_the_site_data_hint(
+    keeping_server, monkeypatch, kept
+):
     """The call can land on a waiting origin like any other; the image must not
     swallow the hint that says it was restored."""
     from fastmcp import Client
 
     hint = {"restored": ["https://w.test"], "uri": "workspace://site-data/w.test"}
     png = base64.b64encode(b"\x89PNG\r\n\x1a\n").decode()
-    monkeypatch.setattr(keeping_server.workspaces, "act", lambda name, call, **kw: {
-        "image": png, "site_data": hint, **kept})
+    monkeypatch.setattr(
+        keeping_server.workspaces,
+        "act",
+        lambda name, call, **kw: {"image": png, "site_data": hint, **kept},
+    )
     calling_as(monkeypatch, "s")
     async with Client(keeping_server.mcp.server) as client:
         result = await client.call_tool("screenshot", {})
@@ -439,11 +467,21 @@ async def test_a_screenshot_that_lands_on_a_new_page_names_the_flows_there(
     hint is never said, since the next call is no longer a page change."""
     from fastmcp import Client
 
-    here = [{"name": "login", "uri": "flow://flows/login", "description": "Sign in",
-             "parameters": [], "required": []}]
+    here = [
+        {
+            "name": "login",
+            "uri": "flow://flows/login",
+            "description": "Sign in",
+            "parameters": [],
+            "required": [],
+        }
+    ]
     png = base64.b64encode(b"\x89PNG\r\n\x1a\n").decode()
-    monkeypatch.setattr(keeping_server.workspaces, "act", lambda name, call, **kw: {
-        "image": png, "flows_here": here})
+    monkeypatch.setattr(
+        keeping_server.workspaces,
+        "act",
+        lambda name, call, **kw: {"image": png, "flows_here": here},
+    )
     calling_as(monkeypatch, "s")
     async with Client(keeping_server.mcp.server) as client:
         result = await client.call_tool("screenshot", {})
@@ -491,7 +529,9 @@ async def test_the_prompt_does_not_promise_a_signature_auth_off_cannot_give(serv
     emits the plain path deliberately."""
     for name in ("screenshot", "print"):
         description = (await server.mcp.get_tool(name)).description or ""
-        assert "signed" not in description or "when this server has a token" in description
+        assert (
+            "signed" not in description or "when this server has a token" in description
+        )
 
 
 def test_the_published_file_shape_matches_what_describe_returns():
@@ -503,10 +543,16 @@ def test_the_published_file_shape_matches_what_describe_returns():
     entry = FILE_SCHEMAS["FileEntry"]["properties"]
     for described in (
         # A file already in Files: no keep_with, nothing left to keep.
-        files.describe(files.FILES, {"name": "s.png", "size": 3, "creationTime": 1}, "https://h/s.png"),
+        files.describe(
+            files.FILES,
+            {"name": "s.png", "size": 3, "creationTime": 1},
+            "https://h/s.png",
+        ),
         # A screenshot or a download: carries keep_with, since neither is kept yet.
         files.describe(
-            files.SCREENSHOTS, {"name": "s.png", "size": 3, "creationTime": 1}, "https://h/s.png"
+            files.SCREENSHOTS,
+            {"name": "s.png", "size": 3, "creationTime": 1},
+            "https://h/s.png",
         ),
     ):
         assert set(described) <= set(entry), (
@@ -516,7 +562,10 @@ def test_the_published_file_shape_matches_what_describe_returns():
     # The Grid can omit creationTime, so the descriptor's `created` can be null
     # and a generated client must accept that (Copilot, #28).
     assert "null" in entry["created"]["type"]
-    assert files.describe(files.FILES, {"name": "x.png"}, "https://h/x.png")["created"] is None
+    assert (
+        files.describe(files.FILES, {"name": "x.png"}, "https://h/x.png")["created"]
+        is None
+    )
 
 
 # ---- an insecure browser -----------------------------------------------------
@@ -537,7 +586,9 @@ def test_an_insecure_browser_accepts_a_self_signed_certificate_and_nothing_else(
     assert "profile.default_content_setting_values.mixed_script" not in prefs
 
 
-def test_open_session_opens_insecure_only_when_asked_and_remembers_it(server, monkeypatch):
+def test_open_session_opens_insecure_only_when_asked_and_remembers_it(
+    server, monkeypatch
+):
     """Through the tool: no env var, parameter or header turns it on, and a
     reopen after the browser went keeps it, like every other setting."""
     import asyncio
@@ -553,8 +604,13 @@ def test_open_session_opens_insecure_only_when_asked_and_remembers_it(server, mo
     # ...and naming it in the environment is naming nothing: SESSION_INSECURE
     # is not a leaf `config.py` knows, so `load` ignores it rather than
     # inventing somewhere to put it.
-    assert loaded([], {"SESSION_INSECURE": "true"})[0].model_dump() == configured().model_dump()
-    assert "insecure" not in settings.from_client({"insecure": "true"}, {"x-insecure": "true"})
+    assert (
+        loaded([], {"SESSION_INSECURE": "true"})[0].model_dump()
+        == configured().model_dump()
+    )
+    assert "insecure" not in settings.from_client(
+        {"insecure": "true"}, {"x-insecure": "true"}
+    )
 
     asked = []
 

@@ -26,9 +26,7 @@ pytestmark = pytest.mark.unit
 @pytest.fixture
 def server(tmp_path, monkeypatch):
     server = SeleniumMCP(
-        {
-            "grid": {"url": "http://grid.invalid:4444"}, "data": {"dir": str(tmp_path)}
-        }
+        {"grid": {"url": "http://grid.invalid:4444"}, "data": {"dir": str(tmp_path)}}
     )
     calling_as(monkeypatch, "refusals")
     return server
@@ -71,7 +69,9 @@ async def test_a_wrong_argument_is_told_the_one_fix(server, tool, args, fix, oth
 
 
 async def test_a_selector_given_as_text_is_shown_the_object_it_should_be(server):
-    said = await refused(server, "interact", {"action": "click", "selector": "button.go"})
+    said = await refused(
+        server, "interact", {"action": "click", "selector": "button.go"}
+    )
     assert '{"css": "button.go"}' in said and "xpath" in said
 
 
@@ -125,7 +125,9 @@ async def test_a_step_and_a_call_are_refused_in_the_same_words(server):
     with pytest.raises(ValueError) as saved:
         await tool.fn(
             name="x",
-            steps=[{"tool": "interact", "args": {"action": "click", "css": "button.go"}}],
+            steps=[
+                {"tool": "interact", "args": {"action": "click", "css": "button.go"}}
+            ],
         )
     assert 'it goes inside selector: selector={"css": "button.go"}' in call
     assert 'it goes inside selector: selector={"css": "button.go"}' in str(saved.value)
@@ -164,12 +166,16 @@ def failing(server, exc):
 async def test_a_caller_reads_the_failure_not_seleniums_stack_dump(server):
     from selenium.common.exceptions import WebDriverException
 
-    failing(server, WebDriverException("no such window", stacktrace=["#0 0x55 <unknown>"]))
+    failing(
+        server, WebDriverException("no such window", stacktrace=["#0 0x55 <unknown>"])
+    )
     said = await refused(server, "extract", {})
     assert said == "Error calling tool 'extract': no such window"
 
 
-async def test_a_credential_in_a_failure_reaches_neither_caller_nor_log(server, mcp_log):
+async def test_a_credential_in_a_failure_reaches_neither_caller_nor_log(
+    server, mcp_log
+):
     """#36 scrubbed this for HTTP callers only; the MCP surface quoted `str(exc)`
     and logged the raw traceback."""
     failing(server, ConnectionError("could not reach http://user:hunter2@grid:4444/wd"))
@@ -186,7 +192,11 @@ async def test_a_callers_mistake_is_one_warning_line_not_a_traceback(server, mcp
     await refused(
         server,
         "save_flow",
-        {"name": "x", "steps": [{"tool": "navigate", "args": {"url": "u"}}], "timeout": 0},
+        {
+            "name": "x",
+            "steps": [{"tool": "navigate", "args": {"url": "u"}}],
+            "timeout": 0,
+        },
     )
     level, text, _ = mcp_log[-1]
     assert level == logging.WARNING
@@ -217,7 +227,9 @@ async def test_a_failed_read_says_it_in_errors_words_to_either_reader(
     from fastmcp.exceptions import ToolError
 
     def boom() -> str:
-        raise ConnectionError("could not reach http://user:hunter2@grid:4444/session/x/se/files")
+        raise ConnectionError(
+            "could not reach http://user:hunter2@grid:4444/session/x/se/files"
+        )
 
     calling_as(monkeypatch, "reader")
     server.mcp.resource("test://boom")(boom)
@@ -250,11 +262,12 @@ async def test_a_read_the_caller_got_wrong_is_one_warning_line(
     async with Client(server.mcp.server) as client:
         with pytest.raises(MCPError):
             await client.read_resource("test://nope")
-    reads = [(level, text) for level, text, _ in mcp_log if "Error reading resource" in text]
+    reads = [
+        (level, text) for level, text, _ in mcp_log if "Error reading resource" in text
+    ]
     assert reads, mcp_log
     level, text = reads[-1]
     assert level == logging.WARNING and "Traceback" not in text
-
 
 
 async def test_a_credential_in_the_requested_uri_is_scrubbed_from_the_refusal(
@@ -282,7 +295,9 @@ async def test_a_credential_in_the_requested_uri_is_scrubbed_from_the_refusal(
         with pytest.raises(MCPError) as missing:
             await client.read_resource("nope://user:hunter2@host/x")
         with pytest.raises(ToolError) as through_tool:
-            await client.call_tool("read_resource", {"uri": "nope://user:hunter2@host/x"})
+            await client.call_tool(
+                "read_resource", {"uri": "nope://user:hunter2@host/x"}
+            )
     assert missing.value is not None
     for said in (str(found.value), str(through_tool.value)):
         assert "hunter2" not in said, said
@@ -305,7 +320,9 @@ async def test_a_callers_mistake_with_a_credential_is_still_one_warning_line(
     async with Client(server.mcp.server) as client:
         with pytest.raises(MCPError):
             await client.read_resource("wrong://thing")
-    reads = [(level, text) for level, text, _ in mcp_log if "Error reading resource" in text]
+    reads = [
+        (level, text) for level, text, _ in mcp_log if "Error reading resource" in text
+    ]
     assert reads, mcp_log
     level, text = reads[-1]
     assert level == logging.WARNING and "Traceback" not in text, text

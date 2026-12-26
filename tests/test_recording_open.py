@@ -79,8 +79,15 @@ class Actions:
         settings = {"browser": "chrome", "width": 1280, "height": 900}
         if kwargs.get("record"):
             settings["record"] = True
-        return {"session_id": sid, "browser": "chrome", "url": "about:blank",
-                "title": "", "width": 1280, "height": 900, "settings": settings}
+        return {
+            "session_id": sid,
+            "browser": "chrome",
+            "url": "about:blank",
+            "title": "",
+            "width": 1280,
+            "height": 900,
+            "settings": settings,
+        }
 
     def end_browser(self, sid):
         self.grid.alive.discard(sid)
@@ -177,7 +184,9 @@ def test_a_note_that_cannot_be_written_keeps_the_browser_and_says_why():
     m = manager(Broken())
     result = m.open_browser(caller(), record=True)
     assert result["recording"] is True
-    assert result["recording_error"] == "this recording cannot be filed: PermissionError"
+    assert (
+        result["recording_error"] == "this recording cannot be filed: PermissionError"
+    )
     assert "/data" not in result["recording_error"]
     assert m.actions.grid.alive == {"grid0001"}
 
@@ -208,27 +217,30 @@ def test_the_inbox_defaults_inside_the_data_dir_and_can_be_set_apart():
 
 
 def recording_at(data_dir, inbox=None):
-    return config.recording_problem(configured(
-        data={"dir": str(data_dir)},
-        recording={"enabled": True, "dir": inbox and str(inbox)},
-    ))
+    return config.recording_problem(
+        configured(
+            data={"dir": str(data_dir)},
+            recording={"enabled": True, "dir": inbox and str(inbox)},
+        )
+    )
 
 
-@pytest.mark.parametrize("inbox", [
-    "workspaces/bot/recordings",  # inside: half-written videos listed as files
-    "workspaces",
-    ".",  # above: the collector would sweep every workspace folder
-    "/",
-])
+@pytest.mark.parametrize(
+    "inbox",
+    [
+        "workspaces/bot/recordings",  # inside: half-written videos listed as files
+        "workspaces",
+        ".",  # above: the collector would sweep every workspace folder
+        "/",
+    ],
+)
 def test_an_inbox_overlapping_the_workspaces_does_not_boot(tmp_path, inbox):
     problem = recording_at(tmp_path, tmp_path / inbox)
     assert problem and "must not overlap" in problem
     assert str((tmp_path / "workspaces").resolve()) in problem
 
 
-def test_a_relative_inbox_is_compared_where_the_server_opens_it(
-    tmp_path, monkeypatch
-):
+def test_a_relative_inbox_is_compared_where_the_server_opens_it(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     assert "must not overlap" in recording_at(tmp_path, "workspaces/bot/inbox")
     assert recording_at(tmp_path, "inbox") is None
@@ -241,10 +253,15 @@ def test_the_default_inbox_and_a_sibling_are_apart_from_the_workspaces(tmp_path)
 
 
 def test_a_disabled_recorder_may_name_any_inbox(tmp_path):
-    assert config.recording_problem(configured(
-        data={"dir": str(tmp_path)},
-        recording={"dir": str(tmp_path / "workspaces")},
-    )) is None
+    assert (
+        config.recording_problem(
+            configured(
+                data={"dir": str(tmp_path)},
+                recording={"dir": str(tmp_path / "workspaces")},
+            )
+        )
+        is None
+    )
 
 
 def test_a_reap_survives_a_note_that_cannot_be_written():
@@ -375,7 +392,9 @@ def test_a_note_path_that_is_refused_never_fails_the_open(where):
     if where == "open":
         m = manager(Refused())
         result = m.open_browser(caller(), record=True)
-        assert result["recording_error"] == "this recording cannot be filed: InvalidName"
+        assert (
+            result["recording_error"] == "this recording cannot be filed: InvalidName"
+        )
         assert m.actions.grid.alive == {"grid0001"}
     else:
         m = manager(Recorder())

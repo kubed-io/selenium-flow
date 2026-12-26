@@ -95,7 +95,9 @@ def test_an_empty_file_is_a_config_with_every_default(configs, tmp_path):
         ("flows:\n  global: [a]\n  password: hunter2\n", "flows.password"),
     ],
 )
-def test_an_unknown_key_at_any_level_is_refused_naming_it(configs, tmp_path, text, named):
+def test_an_unknown_key_at_any_level_is_refused_naming_it(
+    configs, tmp_path, text, named
+):
     write(tmp_path, text)
     loaded = configs.load(NAME)
     assert loaded.config is None
@@ -160,40 +162,92 @@ LEASH = ["https://app.example.com"]
 
 
 def test_a_mapping_is_a_row_of_names_paths_and_sites_never_a_value(configs, tmp_path):
-    write(tmp_path, mapped(
-        description="The app's admin", allowed_urls=LEASH,
-        keys={"password": {"file": "/mnt/app/password"},
-              "token": {"env": "APP_TOKEN", "masked": False}},
-    ))
+    write(
+        tmp_path,
+        mapped(
+            description="The app's admin",
+            allowed_urls=LEASH,
+            keys={
+                "password": {"file": "/mnt/app/password"},
+                "token": {"env": "APP_TOKEN", "masked": False},
+            },
+        ),
+    )
     assert configs.rows(configs.load(NAME))["secrets.entries"] == {
-        "value": {"app": {
-            "description": "The app's admin",
-            "allowed_urls": ["https://app.example.com"],
-            "keys": {"password": {"from": "file", "path": "/mnt/app/password"},
-                     "token": {"from": "env", "name": "APP_TOKEN", "masked": False}},
-        }},
+        "value": {
+            "app": {
+                "description": "The app's admin",
+                "allowed_urls": ["https://app.example.com"],
+                "keys": {
+                    "password": {"from": "file", "path": "/mnt/app/password"},
+                    "token": {"from": "env", "name": "APP_TOKEN", "masked": False},
+                },
+            }
+        },
         "source": "workspace",
     }
 
 
-@pytest.mark.parametrize(("entry", "where", "says"), [
-    ({"allowed_urls": LEASH, "keys": {"password": {"value": "hunter2"}}},
-     "secrets.entries.app.keys", "never holds a secret's value"),
-    ({"allowed_urls": LEASH, "keys": {"password": {"masked": False}}},
-     "secrets.entries.app.keys", "names no `file` or `env`"),
-    ({"allowed_urls": LEASH, "keys": {"password": {"file": "/p", "env": "P"}}},
-     "secrets.entries.app.keys", "exactly one of"),
-    ({"allowed_urls": LEASH, "keys": {"password": {"file": "/p", "masked": "hunter2"}}},
-     "secrets.entries.app.keys", "exactly one of"),
-    ({"allowed_urls": LEASH, "keys": {"password": {"file": "/p"}}, "colour": "red"},
-     "secrets.entries.app.colour", "not a field of a workspace secret"),
-    ({"keys": {"password": {"file": "/p"}}}, "secrets.entries.app.allowed_urls", "required"),
-    ({"allowed_urls": [], "keys": {"password": {"file": "/p"}}},
-     "secrets.entries.app.allowed_urls", "names no site"),
-    ({"allowed_urls": ["https://app.example.com/login"], "keys": {"password": {"file": "/p"}}},
-     "secrets.entries.app.allowed_urls", "not a bare origin"),
-    ({"allowed_urls": LEASH, "keys": {}}, "secrets.entries.app.keys", "names no key"),
-])
+@pytest.mark.parametrize(
+    ("entry", "where", "says"),
+    [
+        (
+            {"allowed_urls": LEASH, "keys": {"password": {"value": "hunter2"}}},
+            "secrets.entries.app.keys",
+            "never holds a secret's value",
+        ),
+        (
+            {"allowed_urls": LEASH, "keys": {"password": {"masked": False}}},
+            "secrets.entries.app.keys",
+            "names no `file` or `env`",
+        ),
+        (
+            {"allowed_urls": LEASH, "keys": {"password": {"file": "/p", "env": "P"}}},
+            "secrets.entries.app.keys",
+            "exactly one of",
+        ),
+        (
+            {
+                "allowed_urls": LEASH,
+                "keys": {"password": {"file": "/p", "masked": "hunter2"}},
+            },
+            "secrets.entries.app.keys",
+            "exactly one of",
+        ),
+        (
+            {
+                "allowed_urls": LEASH,
+                "keys": {"password": {"file": "/p"}},
+                "colour": "red",
+            },
+            "secrets.entries.app.colour",
+            "not a field of a workspace secret",
+        ),
+        (
+            {"keys": {"password": {"file": "/p"}}},
+            "secrets.entries.app.allowed_urls",
+            "required",
+        ),
+        (
+            {"allowed_urls": [], "keys": {"password": {"file": "/p"}}},
+            "secrets.entries.app.allowed_urls",
+            "names no site",
+        ),
+        (
+            {
+                "allowed_urls": ["https://app.example.com/login"],
+                "keys": {"password": {"file": "/p"}},
+            },
+            "secrets.entries.app.allowed_urls",
+            "not a bare origin",
+        ),
+        (
+            {"allowed_urls": LEASH, "keys": {}},
+            "secrets.entries.app.keys",
+            "names no key",
+        ),
+    ],
+)
 def test_a_mapping_the_server_could_not_hold_safely_is_refused_naming_where(
     configs, tmp_path, entry, where, says
 ):
@@ -222,10 +276,13 @@ DENIED_WHICH = "the service-account token"
 
 
 def _refusing(denied):
-    return Configs(LocalFlowStore(denied.parent / "store"), denied=Denied(
-        paths=((denied.resolve(), DENIED_WHICH),),
-        envs=(("AUTH_TOKEN", "the server token"),),
-    ))
+    return Configs(
+        LocalFlowStore(denied.parent / "store"),
+        denied=Denied(
+            paths=((denied.resolve(), DENIED_WHICH),),
+            envs=(("AUTH_TOKEN", "the server token"),),
+        ),
+    )
 
 
 @pytest.fixture
@@ -238,7 +295,9 @@ def sa(tmp_path):
 
 
 @pytest.mark.parametrize("how", ["symlink", "dotdot", "relative"])
-def test_a_path_trick_into_a_denied_directory_is_refused(tmp_path, sa, monkeypatch, how):
+def test_a_path_trick_into_a_denied_directory_is_refused(
+    tmp_path, sa, monkeypatch, how
+):
     configs = _refusing(sa)
     if how == "symlink":
         (tmp_path / "link").symlink_to(sa / "token")
@@ -252,7 +311,8 @@ def test_a_path_trick_into_a_denied_directory_is_refused(tmp_path, sa, monkeypat
         configs.save(NAME, mapped(allowed_urls=LEASH, keys={"k": {"file": ref}}))
     assert str(refused.value) == (
         "`secrets.entries.app.keys.k`: it names one of the server's own credentials "
-        "(the service-account token), so a workspace cannot map it")
+        "(the service-account token), so a workspace cannot map it"
+    )
     assert not (tmp_path / "store" / "workspaces" / NAME / CONFIG_FILE).exists()
 
 
@@ -264,24 +324,36 @@ def test_a_key_on_a_secret_volume_stays_denied_after_the_secret_is_updated(tmp_p
     (volume / "..2026_12_01" / "key").write_text("old")
     (volume / "..data").symlink_to("..2026_12_01")
     (volume / "key").symlink_to("..data/key")
-    settings = SimpleNamespace(secrets=SimpleNamespace(
-        temp=SimpleNamespace(key=TempKeyFile(file=str(volume / "key")))))
-    configs = Configs(LocalFlowStore(tmp_path / "store"),
-                      denied=config_module.server_credentials(settings))
+    settings = SimpleNamespace(
+        secrets=SimpleNamespace(
+            temp=SimpleNamespace(key=TempKeyFile(file=str(volume / "key")))
+        )
+    )
+    configs = Configs(
+        LocalFlowStore(tmp_path / "store"),
+        denied=config_module.server_credentials(settings),
+    )
     (volume / "..2026_12_02").mkdir()
     (volume / "..2026_12_02" / "key").write_text("new")
     (volume / "..data").unlink()
     (volume / "..data").symlink_to("..2026_12_02")
     shutil.rmtree(volume / "..2026_12_01")
     with pytest.raises(ValueError, match=r"\(the temp-secret key\)"):
-        configs.save(NAME, mapped(allowed_urls=LEASH, keys={"k": {"file": str(volume / "key")}}))
+        configs.save(
+            NAME, mapped(allowed_urls=LEASH, keys={"k": {"file": str(volume / "key")}})
+        )
 
 
 def test_a_near_miss_is_not_refused_and_saves(tmp_path, sa):
     configs = _refusing(sa)
     (tmp_path / "deniedX").mkdir()
-    text = mapped(allowed_urls=LEASH, keys={
-        "a": {"file": str(tmp_path / "deniedX" / "token")}, "b": {"env": "AUTH_TOKEN_X"}})
+    text = mapped(
+        allowed_urls=LEASH,
+        keys={
+            "a": {"file": str(tmp_path / "deniedX" / "token")},
+            "b": {"env": "AUTH_TOKEN_X"},
+        },
+    )
     configs.save(NAME, text)
     assert configs.read_text(NAME) == text
 

@@ -45,7 +45,12 @@ class AliveGrid:
 
 
 def visit(url, session):
-    return {"origin": url.rstrip("/"), "url": url, "at": time.time(), "session": session}
+    return {
+        "origin": url.rstrip("/"),
+        "url": url,
+        "at": time.time(),
+        "session": session,
+    }
 
 
 @pytest.fixture
@@ -57,10 +62,19 @@ def server(data_server, monkeypatch):
     store = MemoryStore(clock=clock)
     data_server.workspaces.store = store
     data_server.clock = clock
-    seated(store, NAMED, session_id="s1", settings={"capture": True},
+    seated(
+        store,
+        NAMED,
+        session_id="s1",
+        settings={"capture": True},
         history=[visit(B_SITE, "tester"), visit(A_SITE, "default")],
     )
-    seated(store, NAMED, "tester", session_id="s2", settings={"capture": True},
+    seated(
+        store,
+        NAMED,
+        "tester",
+        session_id="s2",
+        settings={"capture": True},
     )
     calling_as(monkeypatch, NAMED)
     return data_server
@@ -84,7 +98,9 @@ async def read(server, uri):
 def test_the_context_lists_every_session_main_first(server):
     context = server.workspaces.describe(_caller())
     assert context["session"] == "default" and context["main"] is True
-    assert [(s["name"], s["main"], s["live"], s["url"]) for s in context["sessions"]] == [
+    assert [
+        (s["name"], s["main"], s["live"], s["url"]) for s in context["sessions"]
+    ] == [
         ("default", True, True, A_SITE),
         ("tester", False, True, B_SITE),
     ]
@@ -125,11 +141,15 @@ async def test_reading_a_named_session_leaves_the_records_as_they_were(server):
 async def test_session_resource_reads_a_named_session(server):
     tester = await read(server, "session://tester")
     assert (tester["session"], tester["main"], tester["url"]) == (
-        "tester", False, B_SITE,
+        "tester",
+        False,
+        B_SITE,
     )
     default = await read(server, "session://default")
     assert (default["session"], default["main"], default["url"]) == (
-        "default", True, A_SITE,
+        "default",
+        True,
+        A_SITE,
     )
     assert default["workspace"] == tester["workspace"] == NAMED
     # Downloads are a folder, read as its index (Decided 11).
@@ -138,7 +158,9 @@ async def test_session_resource_reads_a_named_session(server):
 
 async def test_session_name_resource_for_an_unknown_name_is_not_found(server):
     for uri in (
-        "session://nobody", "session://nobody/console", "session://nobody/network",
+        "session://nobody",
+        "session://nobody/console",
+        "session://nobody/network",
         "session://nobody/downloads/_index.md",
     ):
         with pytest.raises(MCPError) as missing:
@@ -157,7 +179,9 @@ async def test_capture_is_kept_per_session(server):
     texts = lambda view: [e["text"] for e in view["entries"]]  # noqa: E731
     assert texts(await read(server, "workspace://console")) == ["from the default"]
     assert texts(await read(server, "session://tester/console")) == ["from tester"]
-    assert texts(await read(server, "session://default/console")) == ["from the default"]
+    assert texts(await read(server, "session://default/console")) == [
+        "from the default"
+    ]
     network = await read(server, "session://tester/network")
     assert network["requests"] == []
     narrowed = await read(server, "session://tester/console/error")
@@ -192,16 +216,22 @@ def test_site_data_orders_by_the_callers_sessions_own_history(server):
     from kubed.selenium_flow.mcp import resources
 
     store = server.workspaces.store
-    jar = {"cookies": [
-        {"name": "n", "value": "1", "domain": "a.example.test"},
-        {"name": "n", "value": "1", "domain": "b.example.test"},
-    ]}
+    jar = {
+        "cookies": [
+            {"name": "n", "value": "1", "domain": "a.example.test"},
+            {"name": "n", "value": "1", "domain": "b.example.test"},
+        ]
+    }
     store.update(TESTER, lambda r: r.with_site_data(jar))
     store.update(NAMED_KEY, lambda r: r.with_site_data(jar))
     # The default went to a last: read as every session's, a would lead.
-    store.update(NAMED, lambda r: replace(
-        r, history=[visit(A_SITE, "default"), visit(B_SITE, "tester")],
-    ))
+    store.update(
+        NAMED,
+        lambda r: replace(
+            r,
+            history=[visit(A_SITE, "default"), visit(B_SITE, "tester")],
+        ),
+    )
 
     def sites(session):
         listing = resources.site_listing(server.workspaces, _caller(session))
@@ -218,8 +248,6 @@ def _caller(session=None):
     if session:
         params["session"] = [session]
     return Caller.from_request(params, {})
-
-
 
 
 async def test_a_named_sessions_console_and_network_honour_their_path(server):

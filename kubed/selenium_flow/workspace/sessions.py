@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import re
 
+from kubed.mcp.auth import Principal
+
 from ..names import valid_name
-from ..principal import ADMIN_SUBJECT, NO_SUBJECT, Principal, subject_of
+from ..principal import ADMIN_SUBJECT, NO_SUBJECT, subject_of
 
 # The name of the session a caller with no principal (auth off, stdio) has as
 # its own (WS-82). An ordinary name: it says nothing of a place in the list.
@@ -112,7 +114,7 @@ def repointed(uri, acted: str, own: str):
     if not isinstance(uri, str) or acted == own:
         return uri
     for root, roots in (("workspace://", STATE), ("session://", (DOWNLOADS,))):
-        path = uri[len(root):] if uri.startswith(root) else ""
+        path = uri[len(root) :] if uri.startswith(root) else ""
         if path.partition("/")[0].partition("?")[0] in roots:
             return pointer(acted, own, path)
     return uri
@@ -127,7 +129,7 @@ def own_name(principal: Principal | None) -> str:
     own session, else ``ValueError(OWN_UNNAMED)``."""
     if principal is None:
         return DEFAULT
-    if principal.admin:
+    if principal.kind == "token":
         return ADMIN_SUBJECT
     for candidate in (principal.username, subject_of(principal)):
         try:

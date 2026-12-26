@@ -19,7 +19,11 @@ from tests.fakes import FakeMonitor
 from .fakes import record_of, seated, shared_of
 
 URL = "https://app.example.com/x"
-REPORT = {"restored": ["app.example.com"], "skipped": [], "uri": "workspace://site-data"}
+REPORT = {
+    "restored": ["app.example.com"],
+    "skipped": [],
+    "uri": "workspace://site-data",
+}
 
 
 class SiteActions(RecordingActions):
@@ -84,7 +88,10 @@ def reaped(m):
 def idle(m, seconds, grid_timeout=300):
     """The workspace's last call and open were ``seconds`` ago."""
     then = time.time() - seconds
-    m.store.update(NAMED_KEY, lambda r: replace(r, called_at=then, opened_at=then, grid_timeout=grid_timeout))
+    m.store.update(
+        NAMED_KEY,
+        lambda r: replace(r, called_at=then, opened_at=then, grid_timeout=grid_timeout),
+    )
 
 
 def test_a_save_is_stored_and_never_returned_raw(named_caller):
@@ -93,7 +100,9 @@ def test_a_save_is_stored_and_never_returned_raw(named_caller):
     result = m.act(Caller(NAMED), lambda s: m.actions.save_site_data(s))
     assert site_data.CAPTURED not in result
     assert result["saved"]["cookies"] == 1 and result["uri"] == "workspace://site-data"
-    assert list(record_of(m.store, NAMED).site_data["origins"]) == ["https://app.example.com"]
+    assert list(record_of(m.store, NAMED).site_data["origins"]) == [
+        "https://app.example.com"
+    ]
 
 
 def test_open_restores_what_was_saved_and_says_so(named_caller):
@@ -132,7 +141,9 @@ def test_a_failed_open_does_not_erase_what_was_saved(named_caller):
     m.actions.open_session = refuse
     with pytest.raises(RuntimeError):
         m.open_browser(Caller(NAMED), restore_site_data=False)
-    assert list(record_of(m.store, NAMED).site_data["origins"]) == ["https://app.example.com"]
+    assert list(record_of(m.store, NAMED).site_data["origins"]) == [
+        "https://app.example.com"
+    ]
 
 
 def test_nothing_saved_means_no_hint(named_caller):
@@ -197,12 +208,17 @@ def test_remember_keeps_site_data(named_caller):
     m.open_browser(Caller(NAMED), fresh=True)
     m.open_browser(Caller(NAMED), fresh=True)
     assert m.actions.opened == 3
-    assert list(record_of(m.store, NAMED).site_data["origins"]) == ["https://app.example.com"]
+    assert list(record_of(m.store, NAMED).site_data["origins"]) == [
+        "https://app.example.com"
+    ]
 
 
 def test_describe_summarises_site_data(named_caller):
     m = opened_with_save()
-    assert m.describe(Caller(NAMED))["site_data"] == {"sites": 1, "uri": "workspace://site-data"}
+    assert m.describe(Caller(NAMED))["site_data"] == {
+        "sites": 1,
+        "uri": "workspace://site-data",
+    }
 
 
 # ---- a silent reopen says what came back, on the first result after it --------
@@ -229,10 +245,15 @@ def test_a_reap_with_no_site_data_is_said_once(named_caller):  # ruling 2
     assert "reopened" not in m.act(Caller(NAMED), lambda s: {"url": URL})
 
 
-@pytest.mark.parametrize("grid_timeout, seconds, cause", [
-    (300, 299, "lost"), (300, 300, "reaped"),
-    (None, 299, "lost"), (None, 300, "reaped"),
-])
+@pytest.mark.parametrize(
+    "grid_timeout, seconds, cause",
+    [
+        (300, 299, "lost"),
+        (300, 300, "reaped"),
+        (None, 299, "lost"),
+        (None, 300, "reaped"),
+    ],
+)
 def test_the_cause_is_judged_by_the_window(named_caller, grid_timeout, seconds, cause):
     m = Workspaces(SiteActions(), MemoryStore(), monitor=FakeMonitor())
     m.open_browser(Caller(NAMED))
@@ -252,8 +273,12 @@ async def pinged_workspaces(answer):
 
     clock, listing = Clock(), Listing()
     monitor = Monitor(
-        LocalBus(), listing=listing, ping=Pings(answer), keep_alive=900,
-        clock=clock, tick=LISTING_TICK,
+        LocalBus(),
+        listing=listing,
+        ping=Pings(answer),
+        keep_alive=900,
+        clock=clock,
+        tick=LISTING_TICK,
     )
     workspaces = Workspaces(RecordingActions(), monitor=monitor)
     workspaces.open_browser(Caller(NAMED), url="https://a.test/")
@@ -355,7 +380,9 @@ def test_an_open_counts_as_activity_for_the_cause(named_caller):  # ruling 14
     now = time.time()
     m.store.update(
         NAMED_KEY,
-        lambda r: replace(r, called_at=now - 1000, opened_at=now - 10, grid_timeout=300),
+        lambda r: replace(
+            r, called_at=now - 1000, opened_at=now - 10, grid_timeout=300
+        ),
     )
     reaped(m)
     assert m.act(Caller(NAMED), lambda s: {"url": URL})["reopened"]["cause"] == "lost"
@@ -387,7 +414,10 @@ def test_a_failed_first_call_carries_the_notice_once(named_caller):  # Review Fo
     with pytest.raises(RuntimeError) as exc:
         m.act(Caller(NAMED), fails)
     assert faults.message(exc.value) == (
-        "the page broke " + faults.REOPENED["lost"] + " Saved site data was put back for 1 site(s).")
+        "the page broke "
+        + faults.REOPENED["lost"]
+        + " Saved site data was put back for 1 site(s)."
+    )
     after = m.act(Caller(NAMED), lambda s: {"url": URL})
     assert "reopened" not in after and "site_data" not in after
 
@@ -413,11 +443,22 @@ def test_a_failed_call_stamps_called_at(named_caller):  # ruling 15
 def test_a_run_that_fails_to_start_after_a_reap_says_so(named_caller, tmp_path):
     from kubed.selenium_flow.flows import api as flowapi
 
-    store, m = flow_world(tmp_path, [{"tool": "navigate", "args": {"url": "https://w.example.com/"}}])
-    store.save(NAMED, "needs-who", {
-        "parameters": {"properties": {"who": {"type": "string"}}, "required": ["who"]},
-        "steps": [{"tool": "navigate", "args": {"url": "https://w.example.com/${who}"}}],
-    })
+    store, m = flow_world(
+        tmp_path, [{"tool": "navigate", "args": {"url": "https://w.example.com/"}}]
+    )
+    store.save(
+        NAMED,
+        "needs-who",
+        {
+            "parameters": {
+                "properties": {"who": {"type": "string"}},
+                "required": ["who"],
+            },
+            "steps": [
+                {"tool": "navigate", "args": {"url": "https://w.example.com/${who}"}}
+            ],
+        },
+    )
     reaped(m)
     with pytest.raises(ValueError) as exc:  # the required parameter is missing
         flowapi.run_for(store, m.actions, m, NAMED, "needs-who")
@@ -458,7 +499,9 @@ def test_a_retried_touch_hands_over_only_what_its_last_run_saw(named_caller):
     reaped(m)
     browser = m.resolve(NAMED_KEY)
     store.first = record_of(store, NAMED)
-    store.between = lambda: store.update(NAMED_KEY, lambda r: replace(r, session_id="newer"))
+    store.between = lambda: store.update(
+        NAMED_KEY, lambda r: replace(r, session_id="newer")
+    )
     assert m.touch(NAMED_KEY, URL, browser=browser) is None
     held = record_of(store, NAMED).reopened
     assert held["browser"] == browser
@@ -486,9 +529,12 @@ class FlowActions(SiteActions):
 def flow_world(tmp_path, steps):
     from kubed.selenium_flow.server import SeleniumMCP
 
-    server = SeleniumMCP({
-        "grid": {"url": "http://grid.invalid:4444"}, "data": {"dir": str(tmp_path)},
-    })
+    server = SeleniumMCP(
+        {
+            "grid": {"url": "http://grid.invalid:4444"},
+            "data": {"dir": str(tmp_path)},
+        }
+    )
     server.flows.save(NAMED, "login", {"steps": steps})
     m = manager(FlowActions())
     m.open_browser(Caller(NAMED))
@@ -504,15 +550,21 @@ def run(store, m):
 def test_a_flow_that_saves_keeps_the_data_and_never_reports_the_capture(
     named_caller, tmp_path
 ):
-    store, m = flow_world(tmp_path, [{"tool": "save_site_data", "args": {}, "return": True}])
+    store, m = flow_world(
+        tmp_path, [{"tool": "save_site_data", "args": {}, "return": True}]
+    )
     report = run(store, m)
-    assert list(record_of(m.store, NAMED).site_data["origins"]) == ["https://app.example.com"]
+    assert list(record_of(m.store, NAMED).site_data["origins"]) == [
+        "https://app.example.com"
+    ]
     assert site_data.CAPTURED not in json.dumps(report)
     assert report["steps"][0]["result"]["saved"]["cookies"] == 1
 
 
 def test_a_flow_run_that_reopened_the_browser_says_so_once(named_caller, tmp_path):
-    store, m = flow_world(tmp_path, [{"tool": "navigate", "args": {"url": "https://w.example.com/"}}])
+    store, m = flow_world(
+        tmp_path, [{"tool": "navigate", "args": {"url": "https://w.example.com/"}}]
+    )
     m.act(Caller(NAMED), lambda s: m.actions.save_site_data(s))
     reaped(m)
     report = run(store, m)
@@ -601,7 +653,9 @@ def test_a_save_from_a_replaced_browser_keeps_nothing(named_caller):
     m.open_browser(Caller(NAMED))
 
     def save_while_replaced(resolved):
-        m.store.update(NAMED_KEY, lambda r: replace(r, session_id="newer", site_data={}))
+        m.store.update(
+            NAMED_KEY, lambda r: replace(r, session_id="newer", site_data={})
+        )
         return m.actions.save_site_data(resolved)
 
     told = m.act(Caller(NAMED), save_while_replaced)
@@ -666,14 +720,19 @@ def test_a_stale_result_does_not_move_the_newer_browsers_page_or_window(named_ca
 
 def test_a_result_from_the_browser_held_still_moves_the_page(named_caller):
     m = opened_with_save()
-    m.act(Caller(NAMED), lambda s: {"url": "https://a.test/page", "width": 640, "height": 480},
-          reshapes=True)
+    m.act(
+        Caller(NAMED),
+        lambda s: {"url": "https://a.test/page", "width": 640, "height": 480},
+        reshapes=True,
+    )
     record = record_of(m.store, NAMED)
     assert shared_of(m.store, NAMED).page("default") == "https://a.test/page"
     assert record.settings["width"] == 640
 
 
-def test_a_result_that_fails_after_the_touch_says_the_notice_on_its_error(named_caller, monkeypatch):
+def test_a_result_that_fails_after_the_touch_says_the_notice_on_its_error(
+    named_caller, monkeypatch
+):
     # The touch hands the notice to the result; a save that then fails turns
     # that result into an error, and the error says it.
     m = opened_with_save()
@@ -692,12 +751,20 @@ def test_a_result_that_fails_after_the_touch_says_the_notice_on_its_error(named_
     assert "reopened" not in after and "site_data" not in after
 
 
-@pytest.mark.parametrize("corrupt", [
-    {"cookies": 5},
-    {"cookies": ["x"], "origins": {"https://app.example.com": "y"}},
-    {"origins": [1], "session": {"origin": "https://app.example.com", "items": "z"}},
-])
-def test_a_corrupt_record_never_fails_the_clean_open_that_throws_it_away(named_caller, corrupt):
+@pytest.mark.parametrize(
+    "corrupt",
+    [
+        {"cookies": 5},
+        {"cookies": ["x"], "origins": {"https://app.example.com": "y"}},
+        {
+            "origins": [1],
+            "session": {"origin": "https://app.example.com", "items": "z"},
+        },
+    ],
+)
+def test_a_corrupt_record_never_fails_the_clean_open_that_throws_it_away(
+    named_caller, corrupt
+):
     # restore_site_data=false is the way out of a broken record, so counting
     # what it forgets must not be the thing that breaks.
     m = manager(SiteActions())

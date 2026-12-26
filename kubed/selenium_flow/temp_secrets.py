@@ -91,9 +91,7 @@ NO_SITES = (
     "`allowed_urls` names no site: list one origin per item, such as "
     "`https://app.example.com`"
 )
-BAD_TTL = (
-    "`ttl` is a whole number of seconds from 3600 (an hour) to 7776000 (90 days)"
-)
+BAD_TTL = "`ttl` is a whole number of seconds from 3600 (an hour) to 7776000 (90 days)"
 BAD_DESCRIPTION = "`description` is text"
 
 # `read_key`'s refusals: the source, never the content.
@@ -417,11 +415,15 @@ class TempStore:
         if self._key is None:
             return None
         try:
-            return AESGCM(self._key).decrypt(
-                base64.b64decode(held["nonce"]),
-                base64.b64decode(held["ct"]),
-                _aad(scope, name, key, record.get("allowed_urls") or []),
-            ).decode()
+            return (
+                AESGCM(self._key)
+                .decrypt(
+                    base64.b64decode(held["nonce"]),
+                    base64.b64decode(held["ct"]),
+                    _aad(scope, name, key, record.get("allowed_urls") or []),
+                )
+                .decode()
+            )
         except (InvalidTag, ValueError, KeyError, TypeError):
             return None
 
@@ -461,7 +463,8 @@ class TempStore:
         except Exception as exc:  # noqa: BLE001 - the write is done; the keep is best effort
             log.warning(
                 "temp secrets could not retain workspace %s: %s",
-                scope, type(exc).__name__,
+                scope,
+                type(exc).__name__,
             )
 
     def add(self, scope: str, new: NewTempSecret) -> bool:
@@ -704,7 +707,11 @@ class TempSecrets(SecretKind):
 
     @classmethod
     def build(
-        cls, settings: SecretsSettings, *, config_file: str | None, configs=None,
+        cls,
+        settings: SecretsSettings,
+        *,
+        config_file: str | None,
+        configs=None,
         temp: TempStore | None = None,
     ) -> list[Any]:
         return [cls(temp)] if temp is not None else []
@@ -746,7 +753,11 @@ class WorkspaceTempSecrets(SecretKind):
 
     @classmethod
     def build(
-        cls, settings: SecretsSettings, *, config_file: str | None, configs=None,
+        cls,
+        settings: SecretsSettings,
+        *,
+        config_file: str | None,
+        configs=None,
         temp: TempStore | None = None,
     ) -> list[Any]:
         return [cls(temp)] if temp is not None else []

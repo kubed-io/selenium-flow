@@ -52,6 +52,7 @@ TOKEN = "integration-token"
 WORKSPACE = "integration"
 FLOWS = Path(__file__).parent / "flows"
 
+
 def pytest_collection_modifyitems(items):
     if GRID_URL and ADMIN_ORIGIN:
         return
@@ -145,7 +146,9 @@ async def browser(server):
         headers={"Authorization": f"Bearer {TOKEN}", "Sf-Workspace": WORKSPACE},
     )
     async with Client(transport) as client:
-        await client.call_tool("open_session", {"width": 1280, "height": 900, "restore_site_data": False})
+        await client.call_tool(
+            "open_session", {"width": 1280, "height": 900, "restore_site_data": False}
+        )
         try:
             yield client
         finally:

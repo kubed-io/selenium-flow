@@ -139,7 +139,7 @@
       <button id="clearSiteData" class="danger" onclick={clear}>Clear</button>
     </div>
     {#each data.sites as r (r.site)}
-      {@const d = data.details[r.site]}
+      {const d = $derived(data.details[r.site])}
       <!-- Remounted when it becomes the linked row: a Section reads its fold
            once, at mount. -->
       {#key r.site === site}

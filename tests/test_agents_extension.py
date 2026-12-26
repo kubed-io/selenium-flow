@@ -120,9 +120,13 @@ async def test_a_file_becomes_a_card_and_a_detail(tmp_path):
     ],
 )
 async def test_the_routing_hint(tmp_path, value, role):
-    mcp = plugin(tmp_path, {"x.md": agent(f"name: explorer\ndescription: x\nmodel: {value}")})
+    mcp = plugin(
+        tmp_path, {"x.md": agent(f"name: explorer\ndescription: x\nmodel: {value}")}
+    )
     got = await detail(mcp)
-    assert got.get("modelRoutingHint") == ({"role": role, "vision": False} if role else None)
+    assert got.get("modelRoutingHint") == (
+        {"role": role, "vision": False} if role else None
+    )
 
 
 @pytest.mark.parametrize("extra", ["", "\ncapabilities: [1, x]"])
@@ -132,13 +136,20 @@ async def test_capabilities_default_to_none(tmp_path, extra):
 
 
 async def test_a_blank_body_has_no_instructions(tmp_path):
-    mcp = plugin(tmp_path, {"x.md": agent("name: explorer\ndescription: x", body="\n  \n")})
+    mcp = plugin(
+        tmp_path, {"x.md": agent("name: explorer\ndescription: x", body="\n  \n")}
+    )
     assert "instructions" not in await detail(mcp)
 
 
 @pytest.mark.parametrize(
     "skills",
-    ["skills: selenium-flow", "skills: [1, selenium-flow]", "skills: {selenium-flow: x}", ""],
+    [
+        "skills: selenium-flow",
+        "skills: [1, selenium-flow]",
+        "skills: {selenium-flow: x}",
+        "",
+    ],
 )
 async def test_skills_resolve_only_from_a_list_of_names(tmp_path, skills):
     mcp = plugin(tmp_path, {"x.md": agent(f"name: explorer\ndescription: x\n{skills}")})
@@ -155,10 +166,13 @@ async def test_skills_resolve_only_to_served_skills(tmp_path):
 
 
 async def test_the_cards_are_in_name_order(tmp_path):
-    mcp = plugin(tmp_path, {
-        "a.md": agent("name: zeta\ndescription: x"),
-        "b.md": agent("name: alpha\ndescription: x"),
-    })
+    mcp = plugin(
+        tmp_path,
+        {
+            "a.md": agent("name: zeta\ndescription: x"),
+            "b.md": agent("name: alpha\ndescription: x"),
+        },
+    )
     assert await names(mcp) == ["alpha", "zeta"]
 
 
@@ -194,10 +208,13 @@ async def test_a_nonconforming_file_is_skipped_and_logged(tmp_path, caplog, text
 
 async def test_a_file_that_is_not_utf8_is_skipped(tmp_path, caplog):
     with caplog.at_level(logging.WARNING):
-        mcp = plugin(tmp_path, {
-            "explorer.md": GOOD,
-            "bad.md": b"---\nname: caf\xe9\ndescription: x\n---\n",
-        })
+        mcp = plugin(
+            tmp_path,
+            {
+                "explorer.md": GOOD,
+                "bad.md": b"---\nname: caf\xe9\ndescription: x\n---\n",
+            },
+        )
     assert await names(mcp) == ["explorer"]
     assert "is skipped" in caplog.text
     assert "bad.md" in caplog.text
@@ -275,7 +292,9 @@ async def test_get_returns_the_detail(server):
         "building-flows": "skill://selenium-flow/building-flows/SKILL.md",
         "signing-in": "skill://selenium-flow/signing-in/SKILL.md",
     }
-    assert got["agent"] == "explorer" and got["tools"] == [] and "capabilities" not in got
+    assert (
+        got["agent"] == "explorer" and got["tools"] == [] and "capabilities" not in got
+    )
     assert {k: got[k] for k in FRESH} == FRESH
 
 

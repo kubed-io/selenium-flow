@@ -36,7 +36,9 @@ def test_an_error_reply_is_a_bidi_error_and_silence_is_a_503(browser_in_thread):
 def test_a_held_connection_is_lent_and_not_closed(browser_in_thread):
     url, portal, loop = browser_in_thread
     held = portal.call(_opened, url)
-    channels = Channels(lambda _s: "ws://unused", held=lambda _s: held, loop=lambda: loop)
+    channels = Channels(
+        lambda _s: "ws://unused", held=lambda _s: held, loop=lambda: loop
+    )
     with channels.open_channel("s") as ch:
         ch.call("browsingContext.getTree")
     assert held.is_open
@@ -50,7 +52,10 @@ def test_without_a_loop_a_private_one_serves_the_block(browser_in_thread):
 
 
 def test_an_unreachable_route_is_a_503():
-    with pytest.raises(BidiUnavailable), Channels(lambda _s: "ws://127.0.0.1:9/x").open_channel("s"):
+    with (
+        pytest.raises(BidiUnavailable),
+        Channels(lambda _s: "ws://127.0.0.1:9/x").open_channel("s"),
+    ):
         pass
 
 
@@ -58,13 +63,21 @@ def test_listen_subscribes_scoped_and_unsubscribes_on_exit(browser_in_thread):
     url, portal, loop = browser_in_thread
     got = []
     channels = Channels(lambda _s: url, loop=lambda: loop)
-    with channels.open_channel("s") as ch, ch.listen(
-        ["network.beforeRequestSent"], lambda m, p: got.append(p), contexts=["tab-1"]
+    with (
+        channels.open_channel("s") as ch,
+        ch.listen(
+            ["network.beforeRequestSent"],
+            lambda m, p: got.append(p),
+            contexts=["tab-1"],
+        ),
     ):
         portal.call(_event, "network.beforeRequestSent", {"context": "tab-1"})
         ch.flush()
     assert got == [{"context": "tab-1"}]
-    assert {"events": ["network.beforeRequestSent"], "contexts": ["tab-1"]} in browser_params("session.subscribe")
+    assert {
+        "events": ["network.beforeRequestSent"],
+        "contexts": ["tab-1"],
+    } in browser_params("session.subscribe")
     assert "session.unsubscribe" in browser_methods()
 
 
@@ -73,7 +86,9 @@ def test_post_never_raises(browser_in_thread, caplog):
     conn = portal.call(_opened, url)
     portal.call(conn.close)
     caplog.set_level(logging.DEBUG, logger="kubed.selenium_flow.bidi")
-    assert Channel(conn, loop).post("network.provideResponse", {"request": "r-1"}) is None
+    assert (
+        Channel(conn, loop).post("network.provideResponse", {"request": "r-1"}) is None
+    )
     portal.call(asyncio.sleep, 0.05)
     assert any("ConnectionError" in r.getMessage() for r in caplog.records)
 
@@ -107,10 +122,13 @@ def test_a_scoped_listener_sees_only_its_contexts(browser_in_thread):
     url, portal, loop = browser_in_thread
     got = []
     channels = Channels(lambda _s: url, loop=lambda: loop)
-    with channels.open_channel("s") as ch, ch.listen(
-        ["network.beforeRequestSent", "log.entryAdded"],
-        lambda m, p: got.append(p),
-        contexts=["tab-1"],
+    with (
+        channels.open_channel("s") as ch,
+        ch.listen(
+            ["network.beforeRequestSent", "log.entryAdded"],
+            lambda m, p: got.append(p),
+            contexts=["tab-1"],
+        ),
     ):
         # Fanned out to this socket though another tab's, or no tab's.
         portal.call(_event, "network.beforeRequestSent", {"context": "tab-2"})
@@ -122,7 +140,9 @@ def test_a_scoped_listener_sees_only_its_contexts(browser_in_thread):
     assert got == [{"context": "tab-1"}, {"source": {"context": "tab-1"}}]
 
 
-def test_a_save_interrupted_by_its_connection_closing_leaves_no_intercept(browser_in_thread):
+def test_a_save_interrupted_by_its_connection_closing_leaves_no_intercept(
+    browser_in_thread,
+):
     """The deadline (or a shutdown) closing the held connection in the middle
     of a save: the spare tab's own clean-up then fails on the closed socket,
     so the connection's clean close is what removes its intercept."""
@@ -130,7 +150,9 @@ def test_a_save_interrupted_by_its_connection_closing_leaves_no_intercept(browse
 
     url, portal, loop = browser_in_thread
     held = portal.call(_opened, url)
-    channels = Channels(lambda _s: "ws://unused", held=lambda _s: held, loop=lambda: loop)
+    channels = Channels(
+        lambda _s: "ws://unused", held=lambda _s: held, loop=lambda: loop
+    )
     with channels.open_channel("s") as ch, spare_tab(ch):
         portal.call(held.close)
     assert browser_params("network.removeIntercept") == [{"intercept": "int-1"}]
@@ -139,7 +161,9 @@ def test_a_save_interrupted_by_its_connection_closing_leaves_no_intercept(browse
 # ---- a frame past the socket's limit (PR review, round 2) ----------------------
 
 
-def test_a_save_whose_jar_is_past_the_frame_limit_is_a_503(browser_in_thread, monkeypatch):
+def test_a_save_whose_jar_is_past_the_frame_limit_is_a_503(
+    browser_in_thread, monkeypatch
+):
     """A 1009 is the channel failing, not the caller's mistake: a save's
     `storage.getCookies` answers 503 like any channel that did not answer."""
     from kubed.selenium_flow import errors
@@ -150,7 +174,10 @@ def test_a_save_whose_jar_is_past_the_frame_limit_is_a_503(browser_in_thread, mo
 
     url, _portal, loop = browser_in_thread
     monkeypatch.setattr(connection_module, "MAX_MESSAGE", 4096)
-    jar = [{"name": f"c{i}", "value": {"type": "string", "value": "x" * 100}} for i in range(100)]
+    jar = [
+        {"name": f"c{i}", "value": {"type": "string", "value": "x" * 100}}
+        for i in range(100)
+    ]
     bidi_fakes._running.replies["storage.getCookies"] = {"cookies": jar}
     channels = Channels(lambda _s: url, loop=lambda: loop)
     with channels.open_channel("s") as ch, pytest.raises(BidiUnavailable) as raised:

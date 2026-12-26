@@ -38,7 +38,12 @@ def saved_record():
 @pytest.fixture
 def saved(server, monkeypatch):
     calling_as(monkeypatch, NAMED)
-    seated(server.workspaces.store, NAMED, record=saved_record(), history=visits(f"https://{SITE}/x"))
+    seated(
+        server.workspaces.store,
+        NAMED,
+        record=saved_record(),
+        history=visits(f"https://{SITE}/x"),
+    )
     return server
 
 
@@ -68,7 +73,11 @@ async def test_the_resources_list_and_show_one_site_masking_httponly(saved):
     values = {c["name"]: c["value"] for c in one["cookies"]}
     assert values == {"sid": "•••", "theme": "dark"}
     assert one["storage"] == [
-        {"origin": f"https://{SITE}", "local_storage": {"k": "v"}, "session_storage": {}}
+        {
+            "origin": f"https://{SITE}",
+            "local_storage": {"k": "v"},
+            "session_storage": {},
+        }
     ]
     assert "pending" not in json.dumps([listing, one])
     with pytest.raises(Exception, match="workspace://site-data"):
@@ -77,8 +86,13 @@ async def test_the_resources_list_and_show_one_site_masking_httponly(saved):
 
 async def test_the_http_routes_answer_the_same(saved):
     # The token's own session holds the same saved data as the default's.
-    seated(saved.workspaces.store, NAMED, TOKEN_SESSION, record=saved_record(),
-           history=visits(f"https://{SITE}/x"))
+    seated(
+        saved.workspaces.store,
+        NAMED,
+        TOKEN_SESSION,
+        record=saved_record(),
+        history=visits(f"https://{SITE}/x"),
+    )
     client = TestClient(saved.mcp.server.http_app())
     params = {"workspace": NAMED}
     listed = client.get("/site-data", headers=AUTH, params=params)
@@ -107,15 +121,23 @@ def test_the_capture_never_leaves_the_server(monkeypatch):
             site_data.CAPTURED: captured,
         },
     )
-    monkeypatch.setattr(Workspaces, "resolved", lambda self, name, **kw: ("live-id", "chrome"))
+    monkeypatch.setattr(
+        Workspaces, "resolved", lambda self, name, **kw: ("live-id", "chrome")
+    )
     # After the patches: a route binds its action when the server is built.
-    server = untabbed(SeleniumMCP(
-        {"grid": {"url": "http://grid.invalid:4444"}, "auth": {"token": TOKEN}}
-    ))
+    server = untabbed(
+        SeleniumMCP(
+            {"grid": {"url": "http://grid.invalid:4444"}, "auth": {"token": TOKEN}}
+        )
+    )
     # The record names the browser `resolve` hands back, as it does for real:
     # a save is kept only by the browser that captured it.
     seated(
-        server.workspaces.store, NAMED, TOKEN_SESSION, record=Session(session_id="live-id"), history=visits(f"https://{SITE}/")
+        server.workspaces.store,
+        NAMED,
+        TOKEN_SESSION,
+        record=Session(session_id="live-id"),
+        history=visits(f"https://{SITE}/"),
     )
     client = TestClient(server.mcp.server.http_app())
     response = client.post(
@@ -142,8 +164,18 @@ def test_the_published_kept_shared_is_the_shape_returned():
     assert items["type"] == "object"
     assert set(items["required"]) == {"name", "domain", "path"}
     data = {
-        "cookies": [{"name": "ab", "value": "1", "domain": ".example.com", "path": "/",
-                     "http_only": False, "secure": True, "same_site": "lax", "expiry": None}],
+        "cookies": [
+            {
+                "name": "ab",
+                "value": "1",
+                "domain": ".example.com",
+                "path": "/",
+                "http_only": False,
+                "secure": True,
+                "same_site": "lax",
+                "expiry": None,
+            }
+        ],
         "origins": {"https://app.example.com": {"local": {"k": "v"}}},
         "session": {},
         "saved_at": 0.0,
@@ -162,12 +194,22 @@ def _save_through_the_server(monkeypatch, channel, broken=None):
 
     page = SimpleNamespace(current_url=f"https://{SITE}/", title="t")
     monkeypatch.setattr(Grid, "reconnect", lambda self, sid: page)
-    monkeypatch.setattr(Workspaces, "resolved", lambda self, name, **kw: ("live-id", "chrome"))
-    server = untabbed(SeleniumMCP(
-        {"grid": {"url": "http://grid.invalid:4444"}, "auth": {"token": TOKEN}}
-    ))
+    monkeypatch.setattr(
+        Workspaces, "resolved", lambda self, name, **kw: ("live-id", "chrome")
+    )
+    server = untabbed(
+        SeleniumMCP(
+            {"grid": {"url": "http://grid.invalid:4444"}, "auth": {"token": TOKEN}}
+        )
+    )
     server.actions.channels = channels_for(channel, broken=broken)
-    seated(server.workspaces.store, NAMED, TOKEN_SESSION, record=Session(), history=visits(f"https://{SITE}/"))
+    seated(
+        server.workspaces.store,
+        NAMED,
+        TOKEN_SESSION,
+        record=Session(),
+        history=visits(f"https://{SITE}/"),
+    )
     client = TestClient(server.mcp.server.http_app())
     response = client.post(
         "/browser/save-site-data", headers=AUTH, params={"workspace": NAMED}, json={}
@@ -201,7 +243,10 @@ def test_save_with_bidi_unreachable_is_a_scrubbed_503(monkeypatch, caplog):
     server.actions.channels = channels
     with caplog.at_level("DEBUG"):
         response = TestClient(server.mcp.server.http_app()).post(
-            "/browser/save-site-data", headers=AUTH, params={"workspace": NAMED}, json={}
+            "/browser/save-site-data",
+            headers=AUTH,
+            params={"workspace": NAMED},
+            json={},
         )
     assert response.status_code == 503, response.json()
     assert response.json()["error"] == CHANNEL_DOWN

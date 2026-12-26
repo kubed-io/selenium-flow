@@ -23,8 +23,16 @@ log = logging.getLogger(__name__)
 
 
 def mount(
-    mcp, actions, workspaces, flow_store, token, prefix, link_ttl, workspaces_payload,
-    guarded, changes,
+    mcp,
+    actions,
+    workspaces,
+    flow_store,
+    token,
+    prefix,
+    link_ttl,
+    workspaces_payload,
+    guarded,
+    changes,
 ) -> None:
     """Mount the files listing, keep, and clear/delete.
 
@@ -99,17 +107,21 @@ def mount(
                 actions.grid.is_alive, attached
             )
             live_id = attached if alive else ""
-            downloads = await run_in_threadpool(
-                stored.listing_of,
-                actions,
-                flow_store,
-                stored.DOWNLOADS,
-                library_of(key) or "",
-                live_id,
-                token,
-                mount=prefix,
-                ttl=link_ttl,
-            ) if live_id else []
+            downloads = (
+                await run_in_threadpool(
+                    stored.listing_of,
+                    actions,
+                    flow_store,
+                    stored.DOWNLOADS,
+                    library_of(key) or "",
+                    live_id,
+                    token,
+                    mount=prefix,
+                    ttl=link_ttl,
+                )
+                if live_id
+                else []
+            )
             return JSONResponse(
                 {
                     "key": key,
@@ -179,9 +191,7 @@ def mount(
                 session, _ = await run_in_threadpool(
                     known_session, workspaces, key, request
                 )
-                session_id = await run_in_threadpool(
-                    attached_id, workspaces, session
-                )
+                session_id = await run_in_threadpool(attached_id, workspaces, session)
                 alive = session_id and await run_in_threadpool(
                     actions.grid.is_alive, session_id
                 )

@@ -280,8 +280,14 @@ def test_the_other_browsers_block_is_sent_untouched():
 @pytest.mark.parametrize(
     "block,said",
     [
-        ({"args": "--lang=fr"}, "goog:chromeOptions.args in capabilities must be a list of strings"),
-        ({"args": [1]}, "goog:chromeOptions.args in capabilities must be a list of strings"),
+        (
+            {"args": "--lang=fr"},
+            "goog:chromeOptions.args in capabilities must be a list of strings",
+        ),
+        (
+            {"args": [1]},
+            "goog:chromeOptions.args in capabilities must be a list of strings",
+        ),
         ({"prefs": []}, "goog:chromeOptions.prefs in capabilities must be an object"),
     ],
 )
@@ -291,7 +297,9 @@ def test_a_vendor_block_of_the_wrong_shape_is_refused(block, said):  # ruling 27
 
 
 def test_a_vendor_block_that_is_not_an_object_is_refused():
-    with pytest.raises(ValueError, match="moz:firefoxOptions in capabilities must be an object"):
+    with pytest.raises(
+        ValueError, match="moz:firefoxOptions in capabilities must be an object"
+    ):
         build("firefox", raw={"moz:firefoxOptions": "x"})
 
 
@@ -299,7 +307,10 @@ def test_a_vendor_block_that_is_not_an_object_is_refused():
 
 
 def test_sent_follows_the_design_order():
-    keys = [e["key"] for e in build("firefox", version="142", config={"kubed:pool": "d"}).sent]
+    keys = [
+        e["key"]
+        for e in build("firefox", version="142", config={"kubed:pool": "d"}).sent
+    ]
     assert keys == [
         "browserName",
         "browserVersion",
@@ -376,7 +387,9 @@ def test_a_queue_timeout_is_no_node_took_with_what_was_asked(said):
 
 @pytest.mark.parametrize("said", GRID_SIDE)
 def test_a_grid_side_failure_is_left_alone(said):
-    assert not_created(f"Could not start a new session. {said}", build("chrome")) is None
+    assert (
+        not_created(f"Could not start a new session. {said}", build("chrome")) is None
+    )
 
 
 def test_asked_quotes_only_what_the_grid_matches_on():  # ruling 25
@@ -393,7 +406,10 @@ def test_asked_quotes_only_what_the_grid_matches_on():  # ruling 25
             "pageLoadStrategy": "eager",
         },
     )
-    assert asked(built) == "firefox, platformName=linux, kubed:pool=a, kubed:big=true, kubed:tags"
+    assert (
+        asked(built)
+        == "firefox, platformName=linux, kubed:pool=a, kubed:big=true, kubed:tags"
+    )
 
 
 def test_a_refusal_with_raw_keys_or_a_version_is_blamed():
@@ -404,13 +420,17 @@ def test_a_refusal_with_raw_keys_or_a_version_is_blamed():
         "cause is what this open asked for: capabilities x:y; see "
         "skill://selenium-flow/driving-a-browser/references/TROUBLESHOOTING.md"
     )
-    version = not_created("no", build("chrome", version="152", raw={"a:b": 1, "c:d": 2}))
+    version = not_created(
+        "no", build("chrome", version="152", raw={"a:b": 1, "c:d": 2})
+    )
     assert version.blamed
     assert "capabilities a:b, c:d and version 152" in str(version)
 
 
 def test_a_refusal_with_only_config_is_not_blamed():
-    fault = not_created("chrome failed to start", build("chrome", config={"kubed:pool": "d"}))
+    fault = not_created(
+        "chrome failed to start", build("chrome", config={"kubed:pool": "d"})
+    )
     assert isinstance(fault, NodeRefused) and not fault.blamed
     assert str(fault) == (
         "the Grid node could not start this browser: chrome failed to start. "
@@ -436,7 +456,10 @@ def test_a_refusal_drops_seleniums_documentation_link():
     )
     fault = not_created(said, build("chrome"))
     assert "selenium.dev" not in str(fault)
-    assert "the Grid node could not start this browser: session not created: bad flag." in str(fault)
+    assert (
+        "the Grid node could not start this browser: session not created: bad flag."
+        in str(fault)
+    )
 
 
 def test_no_message_quotes_a_vendor_block_or_a_proxy():  # Review Focus 2
@@ -492,9 +515,21 @@ def test_latest_has_no_origin():
 
 
 @pytest.mark.parametrize("block", ["goog:chromeOptions", "moz:firefoxOptions"])
-@pytest.mark.parametrize("arg", ["--headless", "--headless=new", "--headless=old", "-headless", "-HEADLESS", "headless"])
+@pytest.mark.parametrize(
+    "arg",
+    [
+        "--headless",
+        "--headless=new",
+        "--headless=old",
+        "-headless",
+        "-HEADLESS",
+        "headless",
+    ],
+)
 @pytest.mark.parametrize("browser", ["chrome", "firefox"])
-def test_a_headless_arg_is_refused_in_either_block_on_either_browser(block, arg, browser):  # ruling 6
+def test_a_headless_arg_is_refused_in_either_block_on_either_browser(
+    block, arg, browser
+):  # ruling 6
     said = f"{block}.args {arg} cannot be sent in capabilities: use headless=true or headless=false instead"
     with pytest.raises(ValueError, match=re.escape(said)):
         build(browser, raw={block: {"args": ["--lang=fr", arg]}})
@@ -502,18 +537,32 @@ def test_a_headless_arg_is_refused_in_either_block_on_either_browser(block, arg,
 
 def test_moz_headless_in_env_is_refused_whatever_its_value():
     for value in ("1", "0", ""):
-        with pytest.raises(ValueError, match=re.escape(
-                "moz:firefoxOptions.env.MOZ_HEADLESS cannot be sent in capabilities: use headless=true")):
+        with pytest.raises(
+            ValueError,
+            match=re.escape(
+                "moz:firefoxOptions.env.MOZ_HEADLESS cannot be sent in capabilities: use headless=true"
+            ),
+        ):
             check({"moz:firefoxOptions": {"env": {"MOZ_HEADLESS": value}}})
 
 
 def test_args_that_only_look_like_headless_pass():
-    check({"goog:chromeOptions": {"args": ["--headless-mode-x", "--no-headless-thing", "--lang=headless"]}})
+    check(
+        {
+            "goog:chromeOptions": {
+                "args": ["--headless-mode-x", "--no-headless-thing", "--lang=headless"]
+            }
+        }
+    )
 
 
 def test_a_headless_flag_in_config_names_session_capabilities():
-    with pytest.raises(ValueError, match=re.escape(
-            "goog:chromeOptions.args --headless cannot be sent in session.capabilities: use headless=")):
+    with pytest.raises(
+        ValueError,
+        match=re.escape(
+            "goog:chromeOptions.args --headless cannot be sent in session.capabilities: use headless="
+        ),
+    ):
         build("chrome", config={"goog:chromeOptions": {"args": ["--headless"]}})
 
 
@@ -524,7 +573,12 @@ def test_a_remembered_headless_flag_says_how_to_clear_it():
 
 def test_two_headless_flags_are_named_in_one_refusal():
     with pytest.raises(ValueError) as refused:
-        check({"goog:chromeOptions": {"args": ["--headless"]}, "moz:firefoxOptions": {"env": {"MOZ_HEADLESS": "1"}}})
+        check(
+            {
+                "goog:chromeOptions": {"args": ["--headless"]},
+                "moz:firefoxOptions": {"env": {"MOZ_HEADLESS": "1"}},
+            }
+        )
     assert "goog:chromeOptions.args --headless" in str(refused.value)
     assert "moz:firefoxOptions.env.MOZ_HEADLESS" in str(refused.value)
 

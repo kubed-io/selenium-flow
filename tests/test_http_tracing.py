@@ -99,7 +99,9 @@ def test_a_request_span_is_named_by_its_route_template(app, rec):
         "http.route": "/workspaces/{key}/history",
         "http.response.status_code": 200,
     }
-    assert "acme" not in repr(span.to_json()) and "s1gn4ture" not in repr(span.to_json())
+    assert "acme" not in repr(span.to_json()) and "s1gn4ture" not in repr(
+        span.to_json()
+    )
 
 
 def test_the_route_span_is_current_for_the_route(app, rec, seen):
@@ -119,7 +121,8 @@ def test_a_5xx_is_an_error_and_a_2xx_is_not(app, rec):
     client = TestClient(app)
     client.get("/boom"), client.get("/workspaces/a/history")
     by_status = {
-        s.attributes["http.response.status_code"]: s.status for s in rec.spans.get_finished_spans()
+        s.attributes["http.response.status_code"]: s.status
+        for s in rec.spans.get_finished_spans()
     }
     assert by_status[503].status_code is StatusCode.ERROR
     assert by_status[200].status_code is StatusCode.UNSET
@@ -130,7 +133,9 @@ def test_an_app_that_raises_ends_its_span_as_a_500(app, rec):
         TestClient(app).get("/crash")
     [span] = rec.spans.get_finished_spans()
     assert span.attributes["http.response.status_code"] == 500
-    assert span.status.status_code is StatusCode.ERROR and span.status.description is None
+    assert (
+        span.status.status_code is StatusCode.ERROR and span.status.description is None
+    )
     assert len(span.events) == 0 and "secret" not in repr(span.to_json())
 
 
@@ -149,7 +154,9 @@ def test_a_websocket_has_no_span(app, rec):
 def test_a_traceparent_continues_its_trace(app, rec):
     TestClient(app).get(
         "/boom",
-        headers={"traceparent": "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"},
+        headers={
+            "traceparent": "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
+        },
     )
     [span] = rec.spans.get_finished_spans()
     assert span.context.trace_id == 0x0AF7651916CD43DD8448EB211C80319C
@@ -160,7 +167,9 @@ def test_matched_is_the_template_or_none():
     templates = RouteTemplates(ROUTES)
     assert templates.matched("/workspaces/acme/history") == "/workspaces/{key}/history"
     assert templates.matched("/acme-workspace/x") is None
-    assert templates.template("/acme-workspace/x") == "/acme-workspace/…"  # the log's, unchanged
+    assert (
+        templates.template("/acme-workspace/x") == "/acme-workspace/…"
+    )  # the log's, unchanged
 
 
 def test_an_app_that_raises_after_its_answer_began_is_an_error_at_that_status(app, rec):
@@ -168,7 +177,9 @@ def test_an_app_that_raises_after_its_answer_began_is_an_error_at_that_status(ap
         TestClient(app).get("/stream")
     [span] = rec.spans.get_finished_spans()
     assert span.attributes["http.response.status_code"] == 200
-    assert span.status.status_code is StatusCode.ERROR and span.status.description is None
+    assert (
+        span.status.status_code is StatusCode.ERROR and span.status.description is None
+    )
 
 
 class BrokenSpan:
@@ -231,5 +242,7 @@ def test_a_method_outside_the_known_nine_is_other(app, rec):
     TestClient(app).request("ACME-WORKSPACE", "/boom")
     TestClient(app).request("PATCH", "/boom")
     odd, patch = rec.spans.get_finished_spans()
-    assert odd.name == "_OTHER /boom" and odd.attributes["http.request.method"] == "_OTHER"
+    assert (
+        odd.name == "_OTHER /boom" and odd.attributes["http.request.method"] == "_OTHER"
+    )
     assert patch.attributes["http.request.method"] == "PATCH"

@@ -23,11 +23,17 @@ def secrets_dir(tmp_path):
 
 
 def test_the_endpoint_lists_the_catalogue(tmp_path, secrets_dir):
-    srv = SeleniumMCP({
-        "grid": {"url": "http://grid.invalid:4444"}, "auth": {"token": TOKEN},
-        "data": {"dir": str(tmp_path / "flows")}, "secrets": {"dirs": str(secrets_dir)},
-    })
-    body = TestClient(srv.mcp.server.http_app()).get("/admin/secrets", headers=AUTH).json()
+    srv = SeleniumMCP(
+        {
+            "grid": {"url": "http://grid.invalid:4444"},
+            "auth": {"token": TOKEN},
+            "data": {"dir": str(tmp_path / "flows")},
+            "secrets": {"dirs": str(secrets_dir)},
+        }
+    )
+    body = (
+        TestClient(srv.mcp.server.http_app()).get("/admin/secrets", headers=AUTH).json()
+    )
     assert body["enabled"] is True
     demo = next(s for s in body["secrets"] if s["name"] == "demo")
     assert demo["name"] == "demo"
@@ -37,11 +43,16 @@ def test_the_endpoint_lists_the_catalogue(tmp_path, secrets_dir):
 
 
 def test_no_value_is_ever_sent(tmp_path, secrets_dir):
-    srv = SeleniumMCP({
-        "grid": {"url": "http://grid.invalid:4444"}, "auth": {"token": TOKEN},
-        "secrets": {"dirs": str(secrets_dir)},
-    })
-    text = TestClient(srv.mcp.server.http_app()).get("/admin/secrets", headers=AUTH).text
+    srv = SeleniumMCP(
+        {
+            "grid": {"url": "http://grid.invalid:4444"},
+            "auth": {"token": TOKEN},
+            "secrets": {"dirs": str(secrets_dir)},
+        }
+    )
+    text = (
+        TestClient(srv.mcp.server.http_app()).get("/admin/secrets", headers=AUTH).text
+    )
     assert '"u"' not in text and '"p"' not in text
 
 
@@ -49,16 +60,22 @@ def test_it_needs_the_token(tmp_path):
     srv = SeleniumMCP(
         {"grid": {"url": "http://grid.invalid:4444"}, "auth": {"token": TOKEN}}
     )
-    assert TestClient(srv.mcp.server.http_app()).get("/admin/secrets").status_code == 401
+    assert (
+        TestClient(srv.mcp.server.http_app()).get("/admin/secrets").status_code == 401
+    )
 
 
 def test_with_no_catalogue_it_says_off(tmp_path):
     srv = SeleniumMCP(
         {"grid": {"url": "http://grid.invalid:4444"}, "auth": {"token": TOKEN}}
     )
-    body = TestClient(srv.mcp.server.http_app()).get("/admin/secrets", headers=AUTH).json()
+    body = (
+        TestClient(srv.mcp.server.http_app()).get("/admin/secrets", headers=AUTH).json()
+    )
     assert body == {
-        "enabled": False, "count": 0, "secrets": [],
+        "enabled": False,
+        "count": 0,
+        "secrets": [],
         "temp": {"engine": "memory", "encrypted": False, "warn_plaintext": False},
     }
 
@@ -72,10 +89,14 @@ def test_a_broken_store_answers_through_errors_not_a_bare_500(
     gives (AGENTS.md, errors.py)."""
     from kubed.selenium_flow import secrets as secrets_module
 
-    srv = SeleniumMCP({
-        "grid": {"url": "http://grid.invalid:4444"}, "auth": {"token": TOKEN},
-        "data": {"dir": str(tmp_path / "flows")}, "secrets": {"dirs": str(secrets_dir)},
-    })
+    srv = SeleniumMCP(
+        {
+            "grid": {"url": "http://grid.invalid:4444"},
+            "auth": {"token": TOKEN},
+            "data": {"dir": str(tmp_path / "flows")},
+            "secrets": {"dirs": str(secrets_dir)},
+        }
+    )
 
     def boom(self):
         raise OSError("secrets store is unmounted")
@@ -93,13 +114,28 @@ def mapped_server(tmp_path, secrets_dir):
     data = tmp_path / "flows"
     for ws, name in (("a", "app"), ("b", "own")):
         (data / "workspaces" / ws).mkdir(parents=True)
-        (data / "workspaces" / ws / "workspace.yaml").write_text(json.dumps({"secrets": {"entries": {
-            name: {"allowed_urls": ["https://app.example.com"], "keys": {"k": {"env": "K"}}},
-        }}}))
-    srv = SeleniumMCP({
-        "grid": {"url": "http://grid.invalid:4444"}, "auth": {"token": TOKEN},
-        "data": {"dir": str(data)}, "secrets": {"dirs": str(secrets_dir)},
-    })
+        (data / "workspaces" / ws / "workspace.yaml").write_text(
+            json.dumps(
+                {
+                    "secrets": {
+                        "entries": {
+                            name: {
+                                "allowed_urls": ["https://app.example.com"],
+                                "keys": {"k": {"env": "K"}},
+                            },
+                        }
+                    }
+                }
+            )
+        )
+    srv = SeleniumMCP(
+        {
+            "grid": {"url": "http://grid.invalid:4444"},
+            "auth": {"token": TOKEN},
+            "data": {"dir": str(data)},
+            "secrets": {"dirs": str(secrets_dir)},
+        }
+    )
     return TestClient(srv.mcp.server.http_app()), data
 
 
@@ -107,7 +143,10 @@ def test_the_admin_listing_holds_every_workspaces_own(mapped_server):
     client, _ = mapped_server
     body = client.get("/admin/secrets", headers=AUTH).json()
     assert [(s["name"], s["scope"], s.get("workspace")) for s in body["secrets"]] == [
-        ("demo", "global", None), ("app", "workspace", "a"), ("own", "workspace", "b")]
+        ("demo", "global", None),
+        ("app", "workspace", "a"),
+        ("own", "workspace", "b"),
+    ]
     assert body["enabled"] is True and body["count"] == 3
 
 
@@ -125,7 +164,9 @@ def test_a_workspaces_listing_is_its_own_then_the_global_ones(mapped_server):
     body = client.get("/admin/workspaces/a/secrets", headers=AUTH).json()
     assert body["workspace"] == "a"
     assert [(s["name"], s["scope"]) for s in body["secrets"]] == [
-        ("app", "workspace"), ("demo", "global")]
+        ("app", "workspace"),
+        ("demo", "global"),
+    ]
     assert client.get("/admin/workspaces/a/secrets").status_code == 401
 
 
@@ -133,4 +174,6 @@ def test_the_caller_lists_its_own_view(mapped_server):
     client, _ = mapped_server
     listed = client.get("/secrets", headers={**AUTH, "Sf-Workspace": "b"}).json()
     assert [(s["name"], s["scope"]) for s in listed["secrets"]] == [
-        ("demo", "global"), ("own", "workspace")]
+        ("demo", "global"),
+        ("own", "workspace"),
+    ]

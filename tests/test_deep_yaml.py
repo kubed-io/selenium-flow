@@ -113,10 +113,21 @@ def test_a_deeply_nested_flow_placed_by_hand_is_unreadable_not_a_crash(tmp_path,
 def test_tagging_a_deeply_nested_flow_placed_by_hand_is_refused(tmp_path):
     _placed(tmp_path, nested("name: deep\nsteps: "))
     done = subprocess.run(
-        [sys.executable, "-c", SERVE.replace("client.put(path, json={field: text})",
-                                             "client.put(path, json={field: json.loads(text)})"),
-         "/admin/workspaces/desktop/flows/deep/tags", "tags", str(tmp_path)],
-        input='["smoke"]', capture_output=True, text=True, timeout=120,
+        [
+            sys.executable,
+            "-c",
+            SERVE.replace(
+                "client.put(path, json={field: text})",
+                "client.put(path, json={field: json.loads(text)})",
+            ),
+            "/admin/workspaces/desktop/flows/deep/tags",
+            "tags",
+            str(tmp_path),
+        ],
+        input='["smoke"]',
+        capture_output=True,
+        text=True,
+        timeout=120,
     )
     assert done.returncode == 0, (done.returncode, done.stderr[-2000:])
     status, _ = json.loads(done.stdout.strip().splitlines()[-1])

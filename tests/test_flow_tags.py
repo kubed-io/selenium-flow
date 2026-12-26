@@ -24,11 +24,15 @@ GOOD = [{"tool": "navigate", "args": {"url": "https://example.test/"}}]
 @pytest.fixture
 def server(tmp_path, monkeypatch):
     monkeypatch.delenv("DATA_DIR", raising=False)
-    built = untabbed(SeleniumMCP({
-        "grid": {"url": "http://grid.invalid:4444"},
-        "auth": {"token": TOKEN},
-        "data": {"dir": str(tmp_path)},
-    }))
+    built = untabbed(
+        SeleniumMCP(
+            {
+                "grid": {"url": "http://grid.invalid:4444"},
+                "auth": {"token": TOKEN},
+                "data": {"dir": str(tmp_path)},
+            }
+        )
+    )
     calling_as(monkeypatch, NAMED)
     return built
 
@@ -71,8 +75,13 @@ def admin(name: str = "", suffix: str = "", key: str = NAMED) -> str:
 
 async def test_save_flow_writes_the_tags_as_read_after_the_description(server):
     await call(
-        server, flowapi.SAVE_TOOL, name="login", steps=GOOD, description="d",
-        tags=[" Smoke", "auth:LDAP", "smoke"], sites=["example.com"],
+        server,
+        flowapi.SAVE_TOOL,
+        name="login",
+        steps=GOOD,
+        description="d",
+        tags=[" Smoke", "auth:LDAP", "smoke"],
+        sites=["example.com"],
     )
     text = server.flows.read_text(NAMED, "login")
     stored = yaml.safe_load(text)
@@ -83,7 +92,10 @@ async def test_save_flow_writes_the_tags_as_read_after_the_description(server):
 async def test_save_flow_refuses_a_bad_tag_naming_it_and_the_rule(server):
     with pytest.raises(ValueError) as caught:
         await call(
-            server, flowapi.SAVE_TOOL, name="login", steps=GOOD,
+            server,
+            flowapi.SAVE_TOOL,
+            name="login",
+            steps=GOOD,
             tags=["fine", "not fine"],
         )
     assert "'not fine'" in str(caught.value)
@@ -107,9 +119,13 @@ def test_an_http_save_takes_tags_from_the_body(client, server):
 
 
 def test_the_admin_save_keeps_its_text_and_validates_the_tags(client, server):
-    text = "name: login\ndescription: d\ntags: [Smoke, auth:ldap]  # mine\nsteps:\n" \
+    text = (
+        "name: login\ndescription: d\ntags: [Smoke, auth:ldap]  # mine\nsteps:\n"
         "- tool: navigate\n  args: {url: 'https://example.test/'}\n"
-    assert client.put(admin("login"), json={"yaml": text}, headers=AUTH).status_code == 200
+    )
+    assert (
+        client.put(admin("login"), json={"yaml": text}, headers=AUTH).status_code == 200
+    )
     assert server.flows.read_text(NAMED, "login") == text
 
     bad = text.replace("auth:ldap", "auth ldap")
@@ -159,9 +175,11 @@ async def test_a_listing_entry_carries_its_tags_when_it_has_any(server):
     assert by_name["tagged"][TAGS] == ["smoke", "auth:ldap"]
     assert by_name["shared"][TAGS] == ["smoke"]
     assert TAGS not in by_name["plain"]
-    listing = TestClient(server.mcp.server.http_app(), headers=AUTH).get(
-        "/flows", params={"workspace": NAMED}
-    ).json()
+    listing = (
+        TestClient(server.mcp.server.http_app(), headers=AUTH)
+        .get("/flows", params={"workspace": NAMED})
+        .json()
+    )
     by_name = {entry["name"]: entry for entry in listing["flows"]}
     assert by_name["tagged"]["tags"] == ["smoke", "auth:ldap"]
     assert "tags" not in by_name["plain"]
@@ -169,7 +187,9 @@ async def test_a_listing_entry_carries_its_tags_when_it_has_any(server):
 
 
 async def test_a_hand_edit_is_listed_with_its_tags_as_read(server):
-    server.flows.write_text(NAMED, "odd", "name: odd\ntags: [Smoke, smoke]\nsteps: []\n")
+    server.flows.write_text(
+        NAMED, "odd", "name: odd\ntags: [Smoke, smoke]\nsteps: []\n"
+    )
     [row] = await rows(server)
     assert row["_meta"][TAGS] == ["smoke"]
 
@@ -178,7 +198,8 @@ async def test_a_flow_whose_tags_cannot_be_read_is_listed_without_them_and_runs(
     server, monkeypatch
 ):
     server.flows.write_text(
-        NAMED, "odd",
+        NAMED,
+        "odd",
         "name: odd\ntags: [not a tag]\nsteps:\n- tool: navigate\n"
         "  args: {url: 'https://example.test/'}\n",
     )
@@ -246,7 +267,9 @@ def test_a_warm_read_of_the_tags_in_use_parses_no_flow(server, monkeypatch):
     assert server.flows.tags_in_use(NAMED) == {"one": 1, "two": 1}
     reads, real = [], Path.read_text
     monkeypatch.setattr(
-        Path, "read_text", lambda self, *a, **k: reads.append(self) or real(self, *a, **k)
+        Path,
+        "read_text",
+        lambda self, *a, **k: reads.append(self) or real(self, *a, **k),
     )
     assert server.flows.tags_in_use(NAMED) == {"one": 1, "two": 1}
     assert reads == []
@@ -268,7 +291,9 @@ def hiding(server, monkeypatch):
     server.flows.save(GLOBAL_WORKSPACE, "secret", flow("hidden", paths=["/**"]))
     server.flows.save(GLOBAL_WORKSPACE, "open", flow("seen", paths=["/**"]))
     monkeypatch.setattr(
-        server.flows, "offered", lambda workspace: lambda carried: "hidden" not in carried
+        server.flows,
+        "offered",
+        lambda workspace: lambda carried: "hidden" not in carried,
     )
     return server
 
@@ -289,7 +314,9 @@ async def test_a_global_flow_not_offered_lends_no_tags(hiding):
 async def test_a_global_flow_not_offered_reads_as_no_flow_at_all(hiding):
     from mcp.shared.exceptions import MCPError
 
-    with pytest.raises(MCPError, match="no flow called 'secret' in desktop or the shared"):
+    with pytest.raises(
+        MCPError, match="no flow called 'secret' in desktop or the shared"
+    ):
         await resource(hiding, "flow://flows/secret")
 
 
@@ -355,7 +382,10 @@ def test_without_a_description_it_goes_after_the_name(client, server):
     text = "name: login\nsteps: []\n"
     server.flows.write_text(NAMED, "login", text)
     assert put_tags(client, "login", ["smoke"]).status_code == 200
-    assert server.flows.read_text(NAMED, "login") == "name: login\ntags:\n- smoke\nsteps: []\n"
+    assert (
+        server.flows.read_text(NAMED, "login")
+        == "name: login\ntags:\n- smoke\nsteps: []\n"
+    )
 
 
 def test_without_either_it_goes_first(client, server):

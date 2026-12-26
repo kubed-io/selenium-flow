@@ -110,6 +110,11 @@ jobs:
     - name: Lint
       run: ruff check .
 
+    # ruff's layout, at the minor the test extra pins: a file it would
+    # rewrite fails here. Move that pin and reformat in one change.
+    - name: Format
+      run: ruff format --check .
+
     # --junit-xml is what makes the results readable without opening the log:
     # the next step renders it into the run summary, and a failing assertion
     # shows up as a named test rather than a wall of pytest output.

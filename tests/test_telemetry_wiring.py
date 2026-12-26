@@ -33,7 +33,9 @@ def test_with_otel_on_a_telemetry_is_built_on_the_global_providers():
 def test_an_injected_telemetry_hears_every_finished_call():
     rec = recorded()
     server = create_app({"grid": GRID}, telemetry=rec.telemetry)
-    server.bus.publish(CallFinished("ws", "g", "chrome", "navigate", "mcp", "ok", 0.0, 1.5))
+    server.bus.publish(
+        CallFinished("ws", "g", "chrome", "navigate", "mcp", "ok", 0.0, 1.5)
+    )
     [(attributes, point)] = points(rec.metrics, CALL_DURATION)
     assert attributes["selenium_flow.surface"] == "mcp" and point.sum == 1.5
 

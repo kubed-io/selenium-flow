@@ -48,8 +48,12 @@ def make_secret(root, name, **keys):
     return directory
 
 
-def make(root, secrets_: dict[str, dict[str, str]], ttl=secrets.CACHE_SECONDS,
-         clock=time.monotonic) -> Catalogue:
+def make(
+    root,
+    secrets_: dict[str, dict[str, str]],
+    ttl=secrets.CACHE_SECONDS,
+    clock=time.monotonic,
+) -> Catalogue:
     """A catalogue over ``root`` holding each named secret's keys (`_allowed_urls`
     and `_description` are keys like any other)."""
     for name, keys in secrets_.items():
@@ -197,7 +201,7 @@ def test_the_first_directory_wins_like_path(tmp_path):
 
 
 def test_an_entry_says_where_it_came_from(tmp_path):
-    """"Why am I getting the wrong password" is otherwise unanswerable."""
+    """ "Why am I getting the wrong password" is otherwise unanswerable."""
     make_secret(tmp_path, "app", token="t")
     entry = Catalogue([FilesystemSource(tmp_path)]).entry("app")
     assert entry["origins"][0]["source"] == "filesystem"
@@ -219,8 +223,9 @@ def test_the_catalogue_is_cached_but_a_value_is_read_every_time(tmp_path):
     being valid."""
     make_secret(tmp_path, "app", token="first")
     clock = iter([0.0, 1.0, 2.0, 3.0, 4.0, 5.0])
-    catalogue = Catalogue([FilesystemSource(tmp_path)], ttl=100,
-                          clock=lambda: next(clock))
+    catalogue = Catalogue(
+        [FilesystemSource(tmp_path)], ttl=100, clock=lambda: next(clock)
+    )
     assert catalogue.shared_view().listing()["count"] == 1
     make_secret(tmp_path, "added-later", token="t")
     # Still cached.
@@ -256,7 +261,9 @@ def test_the_cache_expires(tmp_path):
 )
 def test_allowed_urls_are_matched_by_origin_never_by_substring(tmp_path, url, expected):
     make_secret(
-        tmp_path, "app", password="p",
+        tmp_path,
+        "app",
+        password="p",
         **{ALLOWED_URLS: "https://nextcloud.example.com"},
     )
     catalogue = Catalogue([FilesystemSource(tmp_path)])
@@ -270,7 +277,10 @@ def test_a_secret_with_no_declaration_is_allowed_nowhere(tmp_path):
 
 
 def test_a_secret_that_does_not_exist_is_allowed_nowhere(tmp_path):
-    assert Catalogue([FilesystemSource(tmp_path)]).allows("nope", "https://x.test") is False
+    assert (
+        Catalogue([FilesystemSource(tmp_path)]).allows("nope", "https://x.test")
+        is False
+    )
 
 
 @pytest.mark.parametrize(
@@ -329,8 +339,10 @@ def test_the_directories_keep_their_order_and_the_config_overlays_them(tmp_path)
     make_secret(first, "app", username="alpha-11", _allowed_urls="https://a.test")
     make_secret(second, "app", username="beta-22", _allowed_urls="https://a.test")
     catalogue = secrets.from_settings(
-        SecretsSettings(dirs=[str(first), str(second)],
-                        entries={"app": SecretEntry(description="from config")}),
+        SecretsSettings(
+            dirs=[str(first), str(second)],
+            entries={"app": SecretEntry(description="from config")},
+        ),
         "/etc/selenium-flow/config.yaml",
     )
     entry = catalogue.entry("app")
@@ -356,7 +368,8 @@ def test_a_registered_kind_is_built_with_nothing_else_configured(tmp_path):
         catalogue = secrets.from_settings(SecretsSettings())
     assert catalogue is not None
     assert catalogue.entry("app")["origins"] == [
-        {"source": "probe", "location": str(tmp_path)}]
+        {"source": "probe", "location": str(tmp_path)}
+    ]
 
 
 def test_a_kind_is_refused_under_another_name_or_outside_the_base():
@@ -370,13 +383,22 @@ def test_a_built_in_kind_missing_stops_the_boot(monkeypatch):
     found = {k.kind: k for k in secrets.kinds()}
     del found["config"]
     monkeypatch.setattr(secrets.SECRET_KINDS, "discover", lambda: found)
-    with pytest.raises(RuntimeError, match="the built-in kind 'config' is not installed"):
+    with pytest.raises(
+        RuntimeError, match="the built-in kind 'config' is not installed"
+    ):
         secrets.kinds()
 
 
-@pytest.mark.parametrize("attrs", [{"role": "cache"}, {"role": None}, {"scope": None},
-                                   {"scope": "tenant"},
-                                   {"scope": "workspace", "role": "overlay"}])
+@pytest.mark.parametrize(
+    "attrs",
+    [
+        {"role": "cache"},
+        {"role": None},
+        {"scope": None},
+        {"scope": "tenant"},
+        {"scope": "workspace", "role": "overlay"},
+    ],
+)
 def test_a_kind_with_no_known_role_or_scope_stops_the_boot(attrs):
     Odd = type("Odd", (FilesystemSource,), {"kind": "odd", **attrs})
     with secrets.SECRET_KINDS.add("odd", Odd), pytest.raises(TypeError, match="'odd'"):
@@ -392,10 +414,19 @@ def test_kinds_in_one_role_go_by_order_then_name():
         kind = "aa-late"
         order = 200
 
-    with secrets.SECRET_KINDS.add("zz-early", Early), secrets.SECRET_KINDS.add("aa-late", Late):
+    with (
+        secrets.SECRET_KINDS.add("zz-early", Early),
+        secrets.SECRET_KINDS.add("aa-late", Late),
+    ):
         assert [k.kind for k in secrets.kinds()] == [
-            "zz-early", "filesystem", "aa-late", "temp", "config", "workspace",
-            "temp-workspace"]
+            "zz-early",
+            "filesystem",
+            "aa-late",
+            "temp",
+            "config",
+            "workspace",
+            "temp-workspace",
+        ]
 
 
 # ---- the surface ---------------------------------------------------------------
@@ -408,16 +439,22 @@ def secret_server(tmp_path, monkeypatch):
     from .conftest import NAMED, TOKEN, calling_as
 
     make_secret(
-        tmp_path / "secrets-src", "nextcloud-admin", username="admin",
+        tmp_path / "secrets-src",
+        "nextcloud-admin",
+        username="admin",
         password="hunter2",
         **{DESCRIPTION: "Homelab Nextcloud", ALLOWED_URLS: "https://nc.example.com"},
     )
-    server = untabbed(SeleniumMCP({
-        "grid": {"url": "http://grid.invalid:4444"},
-        "auth": {"token": TOKEN},
-        "secrets": {"dirs": str(tmp_path / "secrets-src")},
-        "data": {"dir": str(tmp_path / "flows")},
-    }))
+    server = untabbed(
+        SeleniumMCP(
+            {
+                "grid": {"url": "http://grid.invalid:4444"},
+                "auth": {"token": TOKEN},
+                "secrets": {"dirs": str(tmp_path / "secrets-src")},
+                "data": {"dir": str(tmp_path / "flows")},
+            }
+        )
+    )
     calling_as(monkeypatch, NAMED)
     return server
 
@@ -466,7 +503,10 @@ async def test_nothing_readable_on_this_server_returns_a_secret_value(
         steps=[
             {
                 "tool": "write",
-                "args": {"selector": {"css": "#password"}, "secret": {"name": "nextcloud-admin", "key": "password"}},
+                "args": {
+                    "selector": {"css": "#password"},
+                    "secret": {"name": "nextcloud-admin", "key": "password"},
+                },
             }
         ],
     )
@@ -522,7 +562,9 @@ def test_the_endpoint_serves_the_catalogue_and_needs_the_token(secret_server):
 def test_a_declaration_that_parses_to_nothing_allows_nothing(tmp_path):
     """One typo in a metadata file must not turn a leashed credential into an
     unleashed one. A broken leash is still a leash."""
-    make_secret(tmp_path, "app", password="p", **{ALLOWED_URLS: "nextcloud.example.com"})
+    make_secret(
+        tmp_path, "app", password="p", **{ALLOWED_URLS: "nextcloud.example.com"}
+    )
     catalogue = Catalogue([FilesystemSource(tmp_path)])
     assert catalogue.allows("app", "https://nextcloud.example.com/") is False
     assert catalogue.allows("app", "https://anywhere.test/") is False
@@ -542,7 +584,9 @@ def test_one_bad_line_invalidates_the_whole_declaration(tmp_path):
     """Not "use the lines that parsed": the author wrote two permissions and
     only one of them means anything, so the file has to be fixed."""
     make_secret(
-        tmp_path, "app", password="p",
+        tmp_path,
+        "app",
+        password="p",
         **{ALLOWED_URLS: "https://good.example.com\noops\n"},
     )
     catalogue = Catalogue([FilesystemSource(tmp_path)])
@@ -554,7 +598,9 @@ def test_a_declaration_carrying_a_path_is_refused_not_trimmed(tmp_path):
     are the same permission. Quietly widening one into the other makes the file
     say less than its author wrote."""
     make_secret(
-        tmp_path, "app", password="p",
+        tmp_path,
+        "app",
+        password="p",
         **{ALLOWED_URLS: "https://nextcloud.example.com/admin"},
     )
     catalogue = Catalogue([FilesystemSource(tmp_path)])
@@ -575,7 +621,7 @@ def test_a_bare_origin_is_accepted_with_or_without_a_trailing_slash(tmp_path, li
 
 
 def test_an_unreadable_directory_does_not_take_down_the_catalogue(tmp_path):
-    """"Unreadable is absent" is a promise this module makes, and iterdir can
+    """ "Unreadable is absent" is a promise this module makes, and iterdir can
     raise PermissionError."""
     make_secret(tmp_path, "readable", token="t")
     locked = tmp_path / "locked"
@@ -606,17 +652,23 @@ def test_an_unreadable_root_is_no_secrets_rather_than_a_crash(tmp_path):
 @pytest.fixture
 def bindable(tmp_path):
     make_secret(
-        tmp_path, "nextcloud", username="admin", password="hunter2",
+        tmp_path,
+        "nextcloud",
+        username="admin",
+        password="hunter2",
         **{ALLOWED_URLS: "https://nc.example.com"},
     )
     make_secret(tmp_path, "anywhere", token="free")
-    make_secret(tmp_path, "everywhere", token="free", **{ALLOWED_URLS: "https://wherever.test"})
+    make_secret(
+        tmp_path, "everywhere", token="free", **{ALLOWED_URLS: "https://wherever.test"}
+    )
     return Catalogue([FilesystemSource(tmp_path)])
 
 
 def test_a_bind_returns_the_value_to_exactly_one_caller(bindable):
     value = secrets.bind(
-        bindable, {"name": "nextcloud", "key": "password"},
+        bindable,
+        {"name": "nextcloud", "key": "password"},
         "https://nc.example.com/login",
     )
     assert value == "hunter2"
@@ -647,19 +699,24 @@ def test_a_bind_the_leash_does_not_allow_is_refused(bindable, refusal, reference
 def test_the_origin_suffix_attack_is_refused_at_bind_time(bindable):
     with pytest.raises(secrets.Refused):
         secrets.bind(
-            bindable, {"name": "nextcloud", "key": "password"},
+            bindable,
+            {"name": "nextcloud", "key": "password"},
             "https://nc.example.com.evil.test/login",
         )
 
 
 def test_a_leashed_secret_binds_on_its_site(bindable):
-    assert secrets.bind(
-        bindable, {"name": "everywhere", "key": "token"},
-        "https://wherever.test/",
-    ) == "free"
+    assert (
+        secrets.bind(
+            bindable,
+            {"name": "everywhere", "key": "token"},
+            "https://wherever.test/",
+        )
+        == "free"
+    )
 
 
-def test_a_secret_with_no_declaration_is_refused(tmp_path):            # ruling 5
+def test_a_secret_with_no_declaration_is_refused(tmp_path):  # ruling 5
     catalogue = make(tmp_path, {"open": {"password": "x"}})
     entry = catalogue.entry("open")
     assert entry["restricted"] is False
@@ -674,13 +731,21 @@ def test_an_unleashed_secret_is_refused_by_bind_before_the_page_is_read(tmp_path
     catalogue = make(tmp_path, {"open": {"password": "x"}})
     read = []
     with pytest.raises(secrets.Refused, match="cannot be used: no allowed sites"):
-        binding.bind_into({"secret": {"name": "open", "key": "password"}}, catalogue,
-                          lambda: read.append(1) or ("https://a",), "write", binding.DIRECT, workspace="a")
+        binding.bind_into(
+            {"secret": {"name": "open", "key": "password"}},
+            catalogue,
+            lambda: read.append(1) or ("https://a",),
+            "write",
+            binding.DIRECT,
+            workspace="a",
+        )
     assert read == []
 
 
 def test_check_returns_the_entry_of_a_usable_secret(tmp_path):
-    catalogue = make(tmp_path, {"ok": {"password": "x", ALLOWED_URLS: "https://a.example"}})
+    catalogue = make(
+        tmp_path, {"ok": {"password": "x", ALLOWED_URLS: "https://a.example"}}
+    )
     assert secrets.check(catalogue, {"name": "ok", "key": "password"})["name"] == "ok"
 
 
@@ -706,13 +771,17 @@ def test_a_refused_secret_is_logged_once(tmp_path, caplog):
     with caplog.at_level("WARNING"):
         catalogue.shared_view().listing()
         catalogue.shared_view().listing()
-    assert len([r for r in caplog.records if "open cannot be used" in r.getMessage()]) == 1
+    assert (
+        len([r for r in caplog.records if "open cannot be used" in r.getMessage()]) == 1
+    )
 
 
 def test_a_refused_bind_is_logged_without_a_value(tmp_path, caplog):
     catalogue = make(tmp_path, {"open": {"password": "hunter22"}})
     with caplog.at_level("WARNING"), pytest.raises(secrets.Refused):
-        secrets.bind(catalogue, {"name": "open", "key": "password"}, "https://a.example")
+        secrets.bind(
+            catalogue, {"name": "open", "key": "password"}, "https://a.example"
+        )
     text = " ".join(r.getMessage() for r in caplog.records)
     assert "REFUSED binding secret open/password: no usable allowed sites" in text
     assert "hunter22" not in text
@@ -724,8 +793,10 @@ def test_only_write_may_receive_a_secret(bindable, tool):
     own workspace record. Neither may carry a credential."""
     with pytest.raises(secrets.Refused, match="cannot be bound into"):
         secrets.bind(
-            bindable, {"name": "anywhere", "key": "token"},
-            "https://x.test/", tool=tool,
+            bindable,
+            {"name": "anywhere", "key": "token"},
+            "https://x.test/",
+            tool=tool,
         )
 
 
@@ -734,18 +805,20 @@ def test_upload_file_says_not_yet_rather_than_never(bindable):
     which kind of no it is."""
     with pytest.raises(secrets.Refused, match="cannot take a secret yet"):
         secrets.bind(
-            bindable, {"name": "anywhere", "key": "token"},
-            "https://x.test/", tool="upload_file",
+            bindable,
+            {"name": "anywhere", "key": "token"},
+            "https://x.test/",
+            tool="upload_file",
         )
 
 
 def test_a_missing_secret_or_key_says_what_there_is(bindable):
     with pytest.raises(secrets.Refused, match="secret://secrets"):
-        secrets.bind(bindable, {"name": "nope", "key": "k"},
-                     "https://x.test/")
+        secrets.bind(bindable, {"name": "nope", "key": "k"}, "https://x.test/")
     with pytest.raises(secrets.Refused, match="has no key") as caught:
-        secrets.bind(bindable, {"name": "nextcloud", "key": "nope"},
-                     "https://nc.example.com/")
+        secrets.bind(
+            bindable, {"name": "nextcloud", "key": "nope"}, "https://nc.example.com/"
+        )
     assert "password" in str(caught.value)
 
 
@@ -771,6 +844,7 @@ def test_the_binder_still_refuses_a_tool_that_has_no_secret_parameter():
     """
     assert set(secrets.BINDABLE) == {"write"}
 
+
 def test_the_audit_trail_never_contains_a_value(bindable, caplog):
     """The audit line names the secret and the key it was looked up by, which
     is the point of an audit line. Both are read off the catalogue's own entry
@@ -782,7 +856,8 @@ def test_the_audit_trail_never_contains_a_value(bindable, caplog):
 
     with caplog.at_level(logging.INFO, logger="kubed.selenium_flow.secrets"):
         secrets.bind(
-            bindable, {"name": "nextcloud", "key": "password"},
+            bindable,
+            {"name": "nextcloud", "key": "password"},
             "https://nc.example.com/login",
         )
     logged = "\n".join(r.getMessage() for r in caplog.records)
@@ -804,7 +879,8 @@ def test_a_refused_bind_is_logged_loudly_and_still_without_the_value(bindable, c
         pytest.raises(secrets.Refused),
     ):
         secrets.bind(
-            bindable, {"name": "nextcloud", "key": "password"},
+            bindable,
+            {"name": "nextcloud", "key": "password"},
             "https://evil.test/login",
         )
     refusals = [r for r in caplog.records if r.levelno >= logging.WARNING]
@@ -817,14 +893,18 @@ def test_an_unparseable_port_is_a_rejected_line_not_a_crash(tmp_path):
     bad line would have taken down catalogue construction rather than being
     recorded as rejected."""
     make_secret(
-        tmp_path, "app", password="p",
+        tmp_path,
+        "app",
+        password="p",
         **{ALLOWED_URLS: "https://host:99999\nhttps://good.test\n"},
     )
     catalogue = Catalogue([FilesystemSource(tmp_path)])
     entry = catalogue.entry("app")
     # The port is what could not be parsed, so there is no origin to show.
     assert entry["allowed_urls_rejected"] == ["<a line that is not a URL>"]
-    assert catalogue.allows("app", "https://good.test/") is False  # one bad line voids it
+    assert (
+        catalogue.allows("app", "https://good.test/") is False
+    )  # one bad line voids it
 
 
 @pytest.mark.parametrize(
@@ -867,7 +947,9 @@ def test_a_rejected_line_still_says_which_host_it_was(tmp_path):
     """Rebuilt, not blanked: an operator with three permission lines has to be
     able to tell which one is wrong, and the origin is the part that is safe."""
     make_secret(
-        tmp_path, "app", password="p",
+        tmp_path,
+        "app",
+        password="p",
         **{ALLOWED_URLS: "https://good.test\nhttps://other.test:8443/admin\n"},
     )
     entry = Catalogue([FilesystemSource(tmp_path)]).entry("app")
@@ -893,14 +975,24 @@ def bound_http(tmp_path, monkeypatch):
     monkeypatch.delenv("SECRETS_DIRS", raising=False)
     monkeypatch.delenv("DATA_DIR", raising=False)
     make_secret(
-        tmp_path, "nextcloud", password="hunter2",
+        tmp_path,
+        "nextcloud",
+        password="hunter2",
         **{ALLOWED_URLS: "https://nc.example.com"},
     )
     typed = []
 
     def write(
-        self, session_id, text, xpath=None, url=None, clear=True, submit=False,
-        wait_timeout=30, css=None, read_back=True,
+        self,
+        session_id,
+        text,
+        xpath=None,
+        url=None,
+        clear=True,
+        submit=False,
+        wait_timeout=30,
+        css=None,
+        read_back=True,
     ):
         # The signature matters: `routes.py` derives the accepted request fields
         # from it, so a double taking **kwargs would silently drop `url` and
@@ -920,18 +1012,25 @@ def bound_http(tmp_path, monkeypatch):
 
     monkeypatch.setattr(Actions, "write", write)
     monkeypatch.setattr(
-        Actions, "page",
+        Actions,
+        "page",
         lambda self, sid: {"url": "https://nc.example.com/login", "title": "Log in"},
     )
-    server = untabbed(SeleniumMCP({
-        "grid": {"url": "http://grid.invalid:4444"},
-        "auth": {"token": TOKEN},
-        "secrets": {"dirs": str(tmp_path)},
-    }))
+    server = untabbed(
+        SeleniumMCP(
+            {
+                "grid": {"url": "http://grid.invalid:4444"},
+                "auth": {"token": TOKEN},
+                "secrets": {"dirs": str(tmp_path)},
+            }
+        )
+    )
     # A named workspace holding a browser: this surface addresses one by naming
     # itself now, so there is no id to put in the body.
     monkeypatch.setattr(server.workspaces, "resolved", lambda name: ("b1", "chrome"))
-    client = TestClient(server.mcp.server.http_app(), headers={"Sf-Workspace": "desktop"})
+    client = TestClient(
+        server.mcp.server.http_app(), headers={"Sf-Workspace": "desktop"}
+    )
     return client, typed
 
 
@@ -962,8 +1061,9 @@ def test_an_http_caller_can_bind_a_secret_it_never_sees(bound_http):
     assert response.json()["text_from"] == "secret"
 
 
-
-def test_an_http_write_whose_scrub_fails_answers_the_fixed_sentence(bound_http, monkeypatch):
+def test_an_http_write_whose_scrub_fails_answers_the_fixed_sentence(
+    bound_http, monkeypatch
+):
     """Ruling 2 over HTTP: an ordinary 500, saying the fixed sentence."""
     from kubed.selenium_flow import faults
 
@@ -975,11 +1075,15 @@ def test_an_http_write_whose_scrub_fails_answers_the_fixed_sentence(bound_http, 
     monkeypatch.setattr(secrets.View, "revision", broken)
     response = client.post(
         "/browser/write",
-        json={"selector": {"css": "#password"}, "secret": {"name": "nextcloud", "key": "password"}},
+        json={
+            "selector": {"css": "#password"},
+            "secret": {"name": "nextcloud", "key": "password"},
+        },
         headers=AUTH,
     )
     assert response.status_code == 500
     assert response.json() == {"error": faults.SCRUB_FAILED}
+
 
 def test_an_http_bind_on_a_disallowed_page_is_refused(bound_http, monkeypatch):
     client, typed = bound_http
@@ -1083,22 +1187,32 @@ async def test_a_direct_bound_write_never_stores_the_page_it_typed_on(
     monkeypatch.delenv("SECRETS_DIRS", raising=False)
     monkeypatch.delenv("DATA_DIR", raising=False)
     make_secret(
-        tmp_path, "nextcloud", password="[secret:nextcloud/password]",
+        tmp_path,
+        "nextcloud",
+        password="[secret:nextcloud/password]",
         **{ALLOWED_URLS: "https://nc.example.com"},
     )
-    server = untabbed(SeleniumMCP({
-        "grid": {"url": "http://grid.invalid:4444"},
-        "auth": {"token": TOKEN},
-        "secrets": {"dirs": str(tmp_path)},
-    }))
+    server = untabbed(
+        SeleniumMCP(
+            {
+                "grid": {"url": "http://grid.invalid:4444"},
+                "auth": {"token": TOKEN},
+                "secrets": {"dirs": str(tmp_path)},
+            }
+        )
+    )
     calling_as(monkeypatch, NAMED)
-    monkeypatch.setattr(server.workspaces, "resolved", lambda name: ("browser-1", "chrome"))
     monkeypatch.setattr(
-        server.actions, "page",
+        server.workspaces, "resolved", lambda name: ("browser-1", "chrome")
+    )
+    monkeypatch.setattr(
+        server.actions,
+        "page",
         lambda sid: {"url": "https://nc.example.com/login", "title": "Log in"},
     )
     monkeypatch.setattr(
-        server.actions, "write",
+        server.actions,
+        "write",
         lambda sid, text, **kw: {
             "value": None,
             # Submitted, so the page carries what was typed.
@@ -1137,24 +1251,36 @@ async def test_a_direct_bound_write_still_remembers_an_untouched_page(
     monkeypatch.delenv("SECRETS_DIRS", raising=False)
     monkeypatch.delenv("DATA_DIR", raising=False)
     make_secret(
-        tmp_path, "nextcloud", password="hunter2",
+        tmp_path,
+        "nextcloud",
+        password="hunter2",
         **{ALLOWED_URLS: "https://nc.example.com"},
     )
-    server = untabbed(SeleniumMCP({
-        "grid": {"url": "http://grid.invalid:4444"},
-        "auth": {"token": TOKEN},
-        "secrets": {"dirs": str(tmp_path)},
-    }))
+    server = untabbed(
+        SeleniumMCP(
+            {
+                "grid": {"url": "http://grid.invalid:4444"},
+                "auth": {"token": TOKEN},
+                "secrets": {"dirs": str(tmp_path)},
+            }
+        )
+    )
     calling_as(monkeypatch, NAMED)
-    monkeypatch.setattr(server.workspaces, "resolved", lambda name: ("browser-1", "chrome"))
     monkeypatch.setattr(
-        server.actions, "page",
+        server.workspaces, "resolved", lambda name: ("browser-1", "chrome")
+    )
+    monkeypatch.setattr(
+        server.actions,
+        "page",
         lambda sid: {"url": "https://nc.example.com/login", "title": "Log in"},
     )
     monkeypatch.setattr(
-        server.actions, "write",
+        server.actions,
+        "write",
         lambda sid, text, **kw: {
-            "value": None, "url": "https://nc.example.com/home", "title": "Home",
+            "value": None,
+            "url": "https://nc.example.com/home",
+            "title": "Home",
         },
     )
     touched = []
@@ -1180,18 +1306,27 @@ def _direct(tmp_path, monkeypatch, write):
     monkeypatch.delenv("SECRETS_DIRS", raising=False)
     monkeypatch.delenv("DATA_DIR", raising=False)
     make_secret(
-        tmp_path, "nextcloud", password=VALUE,
+        tmp_path,
+        "nextcloud",
+        password=VALUE,
         **{ALLOWED_URLS: "https://nc.example.com"},
     )
-    server = untabbed(SeleniumMCP({
-        "grid": {"url": "http://grid.invalid:4444"},
-        "auth": {"token": TOKEN},
-        "secrets": {"dirs": str(tmp_path)},
-    }))
+    server = untabbed(
+        SeleniumMCP(
+            {
+                "grid": {"url": "http://grid.invalid:4444"},
+                "auth": {"token": TOKEN},
+                "secrets": {"dirs": str(tmp_path)},
+            }
+        )
+    )
     calling_as(monkeypatch, NAMED)
-    monkeypatch.setattr(server.workspaces, "resolved", lambda name: ("browser-1", "chrome"))
     monkeypatch.setattr(
-        server.actions, "page",
+        server.workspaces, "resolved", lambda name: ("browser-1", "chrome")
+    )
+    monkeypatch.setattr(
+        server.actions,
+        "page",
         lambda sid: {"url": "https://nc.example.com/login", "title": "Log in"},
     )
     monkeypatch.setattr(server.actions, "write", write)
@@ -1206,6 +1341,7 @@ async def test_a_direct_bound_write_scrubs_every_spelling_it_comes_back_in(
     """The result scrub of the third surface, with a value that is not the
     marker: a page that echoes what was typed, in its title and encoded in
     its URL, hands back neither."""
+
     def write(sid, text, **kw):
         return {
             "value": None,
@@ -1216,7 +1352,8 @@ async def test_a_direct_bound_write_scrubs_every_spelling_it_comes_back_in(
     server, touched = _direct(tmp_path, monkeypatch, write)
     tool = await server.mcp.get_tool("write")
     result = tool.fn(
-        selector={"css": "#p"}, secret={"name": "nextcloud", "key": "password"},
+        selector={"css": "#p"},
+        secret={"name": "nextcloud", "key": "password"},
         actions=server.actions,
     )
     shown = json.dumps(result)
@@ -1236,7 +1373,8 @@ async def test_a_direct_bound_writes_failure_never_quotes_the_value(
     tool = await server.mcp.get_tool("write")
     with pytest.raises(ValueError) as caught:
         tool.fn(
-            selector={"css": "#p"}, secret={"name": "nextcloud", "key": "password"},
+            selector={"css": "#p"},
+            secret={"name": "nextcloud", "key": "password"},
             actions=server.actions,
         )
     assert VALUE not in str(caught.value)
@@ -1256,31 +1394,50 @@ async def test_a_bound_write_after_a_silent_reopen_says_what_came_back(
     monkeypatch.delenv("SECRETS_DIRS", raising=False)
     monkeypatch.delenv("DATA_DIR", raising=False)
     make_secret(
-        tmp_path, "nextcloud", password="hunter2",
+        tmp_path,
+        "nextcloud",
+        password="hunter2",
         **{ALLOWED_URLS: "https://nc.example.com"},
     )
-    server = untabbed(SeleniumMCP({
-        "grid": {"url": "http://grid.invalid:4444"},
-        "auth": {"token": TOKEN},
-        "secrets": {"dirs": str(tmp_path)},
-    }))
+    server = untabbed(
+        SeleniumMCP(
+            {
+                "grid": {"url": "http://grid.invalid:4444"},
+                "auth": {"token": TOKEN},
+                "secrets": {"dirs": str(tmp_path)},
+            }
+        )
+    )
     calling_as(monkeypatch, NAMED)
-    monkeypatch.setattr(server.workspaces, "resolved", lambda name: ("browser-1", "chrome"))
     monkeypatch.setattr(
-        server.actions, "page",
+        server.workspaces, "resolved", lambda name: ("browser-1", "chrome")
+    )
+    monkeypatch.setattr(
+        server.actions,
+        "page",
         lambda sid: {"url": "https://nc.example.com/login", "title": "Log in"},
     )
     monkeypatch.setattr(
-        server.actions, "write",
+        server.actions,
+        "write",
         lambda sid, text, **kw: {
-            "value": None, "url": "https://nc.example.com/home", "title": "Home",
+            "value": None,
+            "url": "https://nc.example.com/home",
+            "title": "Home",
         },
     )
-    report = {"restored": ["nc.example.com"], "skipped": [], "uri": "workspace://site-data"}
+    report = {
+        "restored": ["nc.example.com"],
+        "skipped": [],
+        "uri": "workspace://site-data",
+    }
     monkeypatch.setattr(
-        server.workspaces, "_touch",
+        server.workspaces,
+        "_touch",
         lambda name, url, browser=None, **kw: (
-            {"cause": "lost", "report": report}, None, None
+            {"cause": "lost", "report": report},
+            None,
+            None,
         ),
     )
 
@@ -1333,7 +1490,10 @@ def test_a_workspace_in_use_is_kept_alive_even_when_its_page_is_withheld():
     clock = [1000.0]
     store = MemoryStore(ttl=60, clock=lambda: clock[0])
     seated(
-        store, NAMED, record=Session(session_id="browser-1"), history=visits("https://nc.test/home")
+        store,
+        NAMED,
+        record=Session(session_id="browser-1"),
+        history=visits("https://nc.test/home"),
     )
     workspaces = manager(store=store)
 
@@ -1430,9 +1590,7 @@ def test_a_reference_with_a_field_the_binder_ignores_is_refused(bindable, refere
     reference could run as a different binding than it described — while the
     validator and the MCP model both refused the same shape."""
     with pytest.raises(secrets.Refused):
-        secrets.bind(
-            bindable, {"secret": reference}, "https://nc.example.com/login"
-        )
+        secrets.bind(bindable, {"secret": reference}, "https://nc.example.com/login")
 
 
 async def test_the_http_catalogue_is_in_the_published_contract(secret_server):
@@ -1450,9 +1608,14 @@ async def test_the_http_catalogue_is_in_the_published_contract(secret_server):
     operation = spec["paths"]["/secrets"]["get"]
     assert operation["x-mcp-resource"] == secrets.LIST_URI
 
-    body = TestClient(secret_server.mcp.server.http_app()).get(
-        "/secrets", headers={"Authorization": f"Bearer {TOKEN}", "Sf-Workspace": NAMED}
-    ).json()
+    body = (
+        TestClient(secret_server.mcp.server.http_app())
+        .get(
+            "/secrets",
+            headers={"Authorization": f"Bearer {TOKEN}", "Sf-Workspace": NAMED},
+        )
+        .json()
+    )
     schemas = spec["components"]["schemas"]
     assert not set(body) - set(schemas["SecretList"]["properties"])
     for entry in body["secrets"]:
@@ -1470,10 +1633,14 @@ def write_host():
     """The `Workspaces` a bound write asks of, for a browser ``b1``: secrets
     off, nothing recorded, and its tabs never checked."""
     return SimpleNamespace(
-        resolved=lambda name: ("b1", "chrome"), settle=lambda *a, **k: None,
-        failed=lambda *a, **k: None, followed=lambda *a, **k: {},
+        resolved=lambda name: ("b1", "chrome"),
+        settle=lambda *a, **k: None,
+        failed=lambda *a, **k: None,
+        followed=lambda *a, **k: {},
         _arrived=lambda *a: None,
-        calls=Calls(), origins=Origins(), scrubber=Scrubber(None, ttl=60),
+        calls=Calls(),
+        origins=Origins(),
+        scrubber=Scrubber(None, ttl=60),
     )
 
 
@@ -1500,17 +1667,28 @@ def framed(tmp_path):
             scripts = {"window.self": False, **scripts}
         driver = ScriptedDriver(url=f"{top}/login", title="Log in", scripts=scripts)
         actions = Actions(SimpleNamespace(reconnect=lambda session_id: driver))
-        actions.write = lambda session_id, text, **_: typed.append(text) or {
-            "value": None, "url": f"{ALLOWED}/login", "title": "Log in",
-        }
+        actions.write = lambda session_id, text, **_: (
+            typed.append(text)
+            or {
+                "value": None,
+                "url": f"{ALLOWED}/login",
+                "title": "Log in",
+            }
+        )
         return actions
 
     held = write_host()
 
     def write(frame_origin=None, top=ALLOWED, forged=False):
         return secrets.perform_write(
-            catalogue, build(frame_origin, top, forged), held, "desktop",
-            {"selector": {"css": "#p"}, "secret": {"name": "nextcloud", "key": "password"}},
+            catalogue,
+            build(frame_origin, top, forged),
+            held,
+            "desktop",
+            {
+                "selector": {"css": "#p"},
+                "secret": {"name": "nextcloud", "key": "password"},
+            },
         )
 
     return write, typed
@@ -1539,7 +1717,9 @@ def test_an_allowed_frame_inside_a_page_that_is_not_allowed_is_refused(framed):
     assert typed == []
 
 
-@pytest.mark.parametrize("frame_origin,named", [(ELSEWHERE, ELSEWHERE), ("null", "this page")])
+@pytest.mark.parametrize(
+    "frame_origin,named", [(ELSEWHERE, ELSEWHERE), ("null", "this page")]
+)
 def test_a_frame_that_forges_self_is_still_checked(framed, frame_origin, named):
     """A hostile frame runs `self = top`. The origin is read whatever any frame
     check says, so the frame is still refused, and an opaque one too."""
@@ -1563,7 +1743,8 @@ def test_the_top_page_is_checked_when_no_frame_is_selected(framed):
 
 
 @pytest.mark.parametrize(
-    "top,frame,named", [(ALLOWED, ELSEWHERE, ELSEWHERE), (ELSEWHERE, ALLOWED, ELSEWHERE)]
+    "top,frame,named",
+    [(ALLOWED, ELSEWHERE, ELSEWHERE), (ELSEWHERE, ALLOWED, ELSEWHERE)],
 )
 def test_a_flow_step_is_held_to_the_page_and_the_frame(tmp_path, top, frame, named):
     """The other place a secret is bound reads the page the same way, and needs
@@ -1579,12 +1760,19 @@ def test_a_flow_step_is_held_to_the_page_and_the_frame(tmp_path, top, frame, nam
             return {"url": f"{top}/login", "title": "Log in", "frame_origin": frame}
 
     actions = InAFrame()
-    step = {"tool": "write", "args": {
-        "selector": {"css": "#p"}, "secret": {"name": "nextcloud", "key": "password"},
-    }}
+    step = {
+        "tool": "write",
+        "args": {
+            "selector": {"css": "#p"},
+            "secret": {"name": "nextcloud", "key": "password"},
+        },
+    }
     report = run(
-        actions, {"name": "login", "steps": [step]}, "b",
-        catalogue=Catalogue([FilesystemSource(tmp_path)]), library="a",
+        actions,
+        {"name": "login", "steps": [step]},
+        "b",
+        catalogue=Catalogue([FilesystemSource(tmp_path)]),
+        library="a",
     )
     assert report["status"] == "failed"
     assert f"may not be used on {named}" in report["steps"][0]["error"]
@@ -1635,9 +1823,13 @@ def test_a_direct_bound_write_never_types_into_a_frame_element(targeting, tag):
     held = write_host()
     with pytest.raises(ValueError) as refused:
         secrets.perform_write(
-            catalogue, actions, held, "desktop",
+            catalogue,
+            actions,
+            held,
+            "desktop",
             {
-                "selector": {"css": "iframe#xo"}, "clear": False,
+                "selector": {"css": "iframe#xo"},
+                "clear": False,
                 "secret": {"name": "nextcloud", "key": "password"},
             },
         )
@@ -1652,10 +1844,20 @@ def test_a_flow_step_never_types_a_secret_into_a_frame_element(targeting):
 
     catalogue, driver, actions = targeting
     driver.element.tag = "iframe"
-    step = {"tool": "write", "args": {
-        "selector": {"css": "iframe#xo"}, "secret": {"name": "nextcloud", "key": "password"},
-    }}
-    report = run(actions, {"name": "login", "steps": [step]}, "b", catalogue=catalogue, library="a")
+    step = {
+        "tool": "write",
+        "args": {
+            "selector": {"css": "iframe#xo"},
+            "secret": {"name": "nextcloud", "key": "password"},
+        },
+    }
+    report = run(
+        actions,
+        {"name": "login", "steps": [step]},
+        "b",
+        catalogue=catalogue,
+        library="a",
+    )
     assert report["status"] == "failed"
     assert report["steps"][0]["error"] == FRAME_REFUSAL
     assert typed_into(driver) == []
@@ -1667,7 +1869,10 @@ def test_a_bound_write_into_a_field_still_types(targeting, tag):
     driver.element.tag = tag
     held = write_host()
     shown = secrets.perform_write(
-        catalogue, actions, held, "desktop",
+        catalogue,
+        actions,
+        held,
+        "desktop",
         {"selector": {"css": "#p"}, "secret": {"name": "nextcloud", "key": "password"}},
     )
     assert typed_into(driver) == [("hunter2",)]
@@ -1699,13 +1904,13 @@ async def test_a_direct_bound_writes_dead_browser_keeps_its_type_and_status(
     tool = await server.mcp.get_tool("write")
     with pytest.raises(InvalidSessionIdException) as caught:
         tool.fn(
-            selector={"css": "#p"}, secret={"name": "nextcloud", "key": "password"},
+            selector={"css": "#p"},
+            secret={"name": "nextcloud", "key": "password"},
             actions=server.actions,
         )
     assert errors.status_for(caught.value) == 404
     assert VALUE not in str(caught.value)
     assert "[secret:nextcloud/password]" in str(caught.value)
-
 
 
 async def test_a_failed_bound_write_keeps_its_status(tmp_path, monkeypatch):
@@ -1720,7 +1925,8 @@ async def test_a_failed_bound_write_keeps_its_status(tmp_path, monkeypatch):
     tool = await server.mcp.get_tool("write")
     with pytest.raises(faults.NoSession) as caught:
         tool.fn(
-            selector={"css": "#p"}, secret={"name": "nextcloud", "key": "password"},
+            selector={"css": "#p"},
+            secret={"name": "nextcloud", "key": "password"},
             actions=server.actions,
         )
     assert type(caught.value) is faults.NoSession
@@ -1729,7 +1935,6 @@ async def test_a_failed_bound_write_keeps_its_status(tmp_path, monkeypatch):
     assert "[secret:nextcloud/password]" in faults.message(caught.value)
     assert touched == []
     server.workspaces.scrubber.close()
-
 
 
 async def test_an_mcp_write_whose_scrub_fails_answers_the_fixed_sentence(
@@ -1752,7 +1957,10 @@ async def test_an_mcp_write_whose_scrub_fails_answers_the_fixed_sentence(
     async with Client(server.mcp.server) as client:
         result = await client.call_tool(
             "write",
-            {"selector": {"css": "#p"}, "secret": {"name": "nextcloud", "key": "password"}},
+            {
+                "selector": {"css": "#p"},
+                "secret": {"name": "nextcloud", "key": "password"},
+            },
             raise_on_error=False,
         )
     assert result.is_error
@@ -1760,9 +1968,11 @@ async def test_an_mcp_write_whose_scrub_fails_answers_the_fixed_sentence(
     assert text.endswith(faults.SCRUB_FAILED) and VALUE not in text
     assert "ScrubFailed" in caplog.text and VALUE not in caplog.text
 
+
 async def test_a_bound_write_marks_the_value_in_its_result(tmp_path, monkeypatch):
     """The value comes back as its marker wherever the page echoes it, and the
     URL it reached is withheld from the record."""
+
     def write(sid, text, **kw):
         return {
             "value": None,
@@ -1774,7 +1984,8 @@ async def test_a_bound_write_marks_the_value_in_its_result(tmp_path, monkeypatch
     server, touched = _direct(tmp_path, monkeypatch, write)
     tool = await server.mcp.get_tool("write")
     result = tool.fn(
-        selector={"css": "#p"}, secret={"name": "nextcloud", "key": "password"},
+        selector={"css": "#p"},
+        secret={"name": "nextcloud", "key": "password"},
         actions=server.actions,
     )
     assert result["html"] == "<p>[secret:nextcloud/password]</p>"
@@ -1794,28 +2005,39 @@ def swap(path, text):
 
 
 def test_forms_for_an_origin_are_the_secrets_allowed_there(tmp_path):
-    catalogue = make(tmp_path, {
-        "a": {"password": "alpha-1", "_allowed_urls": "https://a.test"},
-        "b": {"password": "bravo-2", "_allowed_urls": "https://b.test"},
-        "open": {"password": "open-3"}})
+    catalogue = make(
+        tmp_path,
+        {
+            "a": {"password": "alpha-1", "_allowed_urls": "https://a.test"},
+            "b": {"password": "bravo-2", "_allowed_urls": "https://b.test"},
+            "open": {"password": "open-3"},
+        },
+    )
     forms = catalogue.forms_for("https://a.test")
     assert forms.ids == {("a", "password")}
     assert not catalogue.forms_for("https://nowhere.test")
 
 
 def test_leashed_is_every_usable_secret_and_never_a_refused_one(tmp_path):
-    catalogue = make(tmp_path, {
-        "a": {"password": "alpha-1", "_allowed_urls": "https://a.test"},
-        "b": {"password": "bravo-2", "_allowed_urls": "https://b.test"},
-        "open": {"password": "open-3"},
-        "broken": {"password": "broken-4", "_allowed_urls": "not a url"}})
+    catalogue = make(
+        tmp_path,
+        {
+            "a": {"password": "alpha-1", "_allowed_urls": "https://a.test"},
+            "b": {"password": "bravo-2", "_allowed_urls": "https://b.test"},
+            "open": {"password": "open-3"},
+            "broken": {"password": "broken-4", "_allowed_urls": "not a url"},
+        },
+    )
     assert catalogue.leashed().ids == {("a", "password"), ("b", "password")}
 
 
 def test_the_revision_moves_when_a_key_file_is_replaced(tmp_path):
     clock = [0.0]
-    catalogue = make(tmp_path, {"a": {"password": "one", "_allowed_urls": "https://a.test"}},
-                     clock=lambda: clock[0])
+    catalogue = make(
+        tmp_path,
+        {"a": {"password": "one", "_allowed_urls": "https://a.test"}},
+        clock=lambda: clock[0],
+    )
     before = catalogue.revision()
     swap(tmp_path / "a" / "password", "two")
     assert catalogue.revision() == before
@@ -1824,8 +2046,16 @@ def test_the_revision_moves_when_a_key_file_is_replaced(tmp_path):
 
 
 def test_a_key_that_cannot_be_read_adds_nothing(tmp_path, monkeypatch):
-    catalogue = make(tmp_path, {"a": {
-        "password": "alpha-1", "username": "alice-9", "_allowed_urls": "https://a.test"}})
+    catalogue = make(
+        tmp_path,
+        {
+            "a": {
+                "password": "alpha-1",
+                "username": "alice-9",
+                "_allowed_urls": "https://a.test",
+            }
+        },
+    )
     real = catalogue.value
 
     def flaky(name, key):
@@ -1840,13 +2070,18 @@ def test_a_key_that_cannot_be_read_adds_nothing(tmp_path, monkeypatch):
 
 
 def test_forms_for_never_reads_a_refused_secret(tmp_path, monkeypatch):
-    catalogue = make(tmp_path, {
-        "a": {"password": "alpha-1", "_allowed_urls": "https://a.test"},
-        "open": {"password": "open-3"}})
+    catalogue = make(
+        tmp_path,
+        {
+            "a": {"password": "alpha-1", "_allowed_urls": "https://a.test"},
+            "open": {"password": "open-3"},
+        },
+    )
     read = []
     real = catalogue.value
-    monkeypatch.setattr(catalogue, "value",
-                        lambda name, key: read.append(name) or real(name, key))
+    monkeypatch.setattr(
+        catalogue, "value", lambda name, key: read.append(name) or real(name, key)
+    )
     catalogue.forms_for("https://a.test")
     catalogue.leashed()
     assert set(read) == {"a"}
@@ -1858,11 +2093,20 @@ def test_config_keys_that_never_rotate_keep_the_revision(tmp_path):
     keyfile = tmp_path / "cert"
     keyfile.write_text("one")
     clock = [0.0]
-    conf = ConfigEntries({"a": SecretEntry(
-        allowed_urls=["https://a.test"],
-        keys={"token": FromEnv(env="A_TOKEN"), "pin": FromValue(value="4321"),
-              "cert": FromFile(file=str(keyfile))},
-    )}, None, environ={"A_TOKEN": "tok-123456"})
+    conf = ConfigEntries(
+        {
+            "a": SecretEntry(
+                allowed_urls=["https://a.test"],
+                keys={
+                    "token": FromEnv(env="A_TOKEN"),
+                    "pin": FromValue(value="4321"),
+                    "cert": FromFile(file=str(keyfile)),
+                },
+            )
+        },
+        None,
+        environ={"A_TOKEN": "tok-123456"},
+    )
     catalogue = Catalogue([], clock=lambda: clock[0], config=conf)
     before = catalogue.revision()
     clock[0] += secrets.CACHE_SECONDS + 1
@@ -1889,12 +2133,15 @@ def test_a_directory_secret_with_a_config_file_key_lists_and_rotates(tmp_path):
     keyfile.write_text("one")
     clock = [0.0]
     conf = ConfigEntries(
-        {"a": SecretEntry(keys={"password": FromFile(file=str(keyfile))})}, None)
+        {"a": SecretEntry(keys={"password": FromFile(file=str(keyfile))})}, None
+    )
     catalogue = Catalogue([FilesystemSource(root)], clock=lambda: clock[0], config=conf)
     assert catalogue.shared_view().listing()["count"] == 1
     assert catalogue.allows("a", "https://a.test/x")
     assert catalogue.forms_for("https://a.test").ids == {
-        ("a", "username"), ("a", "password")}
+        ("a", "username"),
+        ("a", "password"),
+    }
     before = catalogue.revision()
     swap(keyfile, "two")
     clock[0] += secrets.CACHE_SECONDS + 1
@@ -1904,8 +2151,13 @@ def test_a_directory_secret_with_a_config_file_key_lists_and_rotates(tmp_path):
 def ldap(tmp_path, **keys):
     """``ldap`` from a directory, leashed to a.test, with ``keys`` over it."""
     root = tmp_path / "dir"
-    make_secret(root, "ldap", username="drk-user", password="hunter2",
-                _allowed_urls="https://a.test")
+    make_secret(
+        root,
+        "ldap",
+        username="drk-user",
+        password="hunter2",
+        _allowed_urls="https://a.test",
+    )
     conf = ConfigEntries({"ldap": SecretEntry(keys=keys)}, None)
     return Catalogue([FilesystemSource(root)], config=conf)
 
@@ -1942,8 +2194,11 @@ def test_masked_on_a_key_no_directory_has_is_unresolved(tmp_path):
 def test_a_key_is_masked_unless_set_otherwise(tmp_path):
     keyfile = tmp_path / "pw"
     keyfile.write_text("other-pw")
-    catalogue = ldap(tmp_path, username=KeySettings(masked=True),
-                     password=FromFile(file=str(keyfile)))
+    catalogue = ldap(
+        tmp_path,
+        username=KeySettings(masked=True),
+        password=FromFile(file=str(keyfile)),
+    )
     assert catalogue.leashed().ids == {("ldap", "password"), ("ldap", "username")}
     sources = catalogue.entry("ldap")["key_sources"]
     assert all("masked" not in s for s in sources.values())
@@ -1970,9 +2225,11 @@ def test_a_leash_edit_moves_the_revision_and_the_origins_forms(tmp_path, leash):
 def test_a_leash_edit_rebuilds_the_browsers_set(tmp_path):
     """Through the scrubber: a set built before the edit is not taken as current."""
     clock = [0.0]
-    catalogue = make(tmp_path, {"a": {
-        "password": "alpha-1", "_allowed_urls": "https://b.test"}},
-        clock=lambda: clock[0])
+    catalogue = make(
+        tmp_path,
+        {"a": {"password": "alpha-1", "_allowed_urls": "https://b.test"}},
+        clock=lambda: clock[0],
+    )
     scrubber = Scrubber(catalogue, ttl=60)
     try:
         scrubber.build("w", "g1", "https://a.test").result(5)

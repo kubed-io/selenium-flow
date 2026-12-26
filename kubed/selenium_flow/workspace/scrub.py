@@ -603,7 +603,8 @@ class Scrubber:
                     and held.revision == revision
                     and origin in held.sets
                     for held in (
-                        self._entries.get(workspace), self._parked.get(workspace)
+                        self._entries.get(workspace),
+                        self._parked.get(workspace),
                     )
                 )
             if origin and not known:

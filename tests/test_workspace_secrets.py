@@ -55,10 +55,17 @@ def mapping(tmp_path, ws, **entries):
 
 def test_a_view_holds_the_global_secrets_and_its_own_never_another_workspaces(tmp_path):
     make_secret(tmp_path, "shared", password="glob-111", _allowed_urls=A)
-    mapped = MappedSource({"a": {"mine": ([A], {"password": "mine-222"})},
-                           "b": {"theirs": ([A], {"password": "their-333"})}})
+    mapped = MappedSource(
+        {
+            "a": {"mine": ([A], {"password": "mine-222"})},
+            "b": {"theirs": ([A], {"password": "their-333"})},
+        }
+    )
     cat = Catalogue([FilesystemSource(tmp_path)], workspace_sources=[mapped])
-    assert scoped(cat.view("a").listing()) == [("mine", "workspace"), ("shared", "global")]
+    assert scoped(cat.view("a").listing()) == [
+        ("mine", "workspace"),
+        ("shared", "global"),
+    ]
     assert cat.view("a").entry("mine")["workspace"] == "a"
     assert cat.view("a").entry("theirs") is None
     assert cat.shared_view().entry("mine") is None
@@ -76,19 +83,23 @@ def test_a_view_needs_a_workspace_name(tmp_path):
 def test_a_clash_leaves_the_global_secret_whole_and_refuses_the_workspaces(tmp_path):
     make_secret(tmp_path, "shared", password="glob-111", _allowed_urls=A)
     alone = Catalogue([FilesystemSource(tmp_path)]).view("a").entry("shared")
-    mapped = MappedSource({"a": {"shared": (["https://b.example.com"], {"pin": "ws-444"})}})
+    mapped = MappedSource(
+        {"a": {"shared": (["https://b.example.com"], {"pin": "ws-444"})}}
+    )
     view = Catalogue([FilesystemSource(tmp_path)], workspace_sources=[mapped]).view("a")
     assert view.entry("shared") == alone
     assert view.value("shared", "pin") is None
     assert scoped(view.listing()) == [("shared", "global"), ("shared", "workspace")]
     assert view.own()[0]["refused"] == (
-        "a global secret is named `shared`: rename this one in the workspace's config")
+        "a global secret is named `shared`: rename this one in the workspace's config"
+    )
 
 
 def test_a_global_secret_added_later_refuses_the_workspaces_at_the_next_view(tmp_path):
     mapped = MappedSource({"a": {"app": ([A], {"password": "ws-555"})}})
-    cat = Catalogue([FilesystemSource(tmp_path)], clock=lambda: clock[0],
-                    workspace_sources=[mapped])
+    cat = Catalogue(
+        [FilesystemSource(tmp_path)], clock=lambda: clock[0], workspace_sources=[mapped]
+    )
     assert cat.view("a").entry("app")["scope"] == "workspace"
     make_secret(tmp_path, "app", password="glob-666", _allowed_urls=A)
     clock[0] += secrets.CACHE_SECONDS + 1
@@ -142,7 +153,9 @@ def test_a_view_reads_each_token_once_however_many_keys_it_reads(tmp_path):
             calls.append(1)
             return "one"
 
-    mapped = MappedSource({"a": {"w": ([A], {"user": "w-user-1", "password": "w-pass-1"})}})
+    mapped = MappedSource(
+        {"a": {"w": ([A], {"user": "w-user-1", "password": "w-pass-1"})}}
+    )
     view = Catalogue([Tokened(tmp_path)], workspace_sources=[mapped]).view("a")
     view.leashed(), view.forms_for(A), view.revision(), view.value("g", "password")
     assert (len(calls), mapped.tokens) == (1, 1)
@@ -195,21 +208,31 @@ def test_a_workspace_secret_naming_no_site_is_told_to_fix_its_workspace_yaml():
     entry = Catalogue([], workspace_sources=[mapped]).view("a").entry("app")
     assert entry["refused"] == (
         "its allowed sites do not parse, so it cannot be used: fix "
-        "`secrets.entries.app.allowed_urls` in a/workspace.yaml, which names no usable site.")
+        "`secrets.entries.app.allowed_urls` in a/workspace.yaml, which names no usable site."
+    )
 
 
 # ---- the mapping kind: a workspace.yaml's secrets.entries --------------------
 
 
 def mapped_catalogue(configs):
-    return Catalogue([], clock=lambda: clock[0], workspace_sources=WorkspaceMappings.build(
-        SecretsSettings(), config_file=None, configs=configs))
+    return Catalogue(
+        [],
+        clock=lambda: clock[0],
+        workspace_sources=WorkspaceMappings.build(
+            SecretsSettings(), config_file=None, configs=configs
+        ),
+    )
 
 
 def test_a_mapped_file_is_a_secret_of_its_workspace_alone(tmp_path, configs):
     key = tmp_path / "pw"
     key.write_text("mapped-123\n")
-    mapping(tmp_path, "a", app={"allowed_urls": [A], "keys": {"password": {"file": str(key)}}})
+    mapping(
+        tmp_path,
+        "a",
+        app={"allowed_urls": [A], "keys": {"password": {"file": str(key)}}},
+    )
     catalogue = secrets.from_settings(SecretsSettings(), None, configs)
     assert catalogue.active
     entry = catalogue.view("a").entry("app")
@@ -223,15 +246,22 @@ def test_a_saved_mapping_is_seen_at_the_next_view(tmp_path, configs):
     mapping(tmp_path, "a", app={"allowed_urls": [A], "keys": {"p": {"env": "P"}}})
     catalogue = mapped_catalogue(configs)
     assert catalogue.view("a").entry("app")["allowed_urls"] == [A]
-    mapping(tmp_path, "a", app={"allowed_urls": ["https://b.example.com"],
-                                "keys": {"p": {"env": "P"}}})
+    mapping(
+        tmp_path,
+        "a",
+        app={"allowed_urls": ["https://b.example.com"], "keys": {"p": {"env": "P"}}},
+    )
     assert catalogue.view("a").entry("app")["allowed_urls"] == ["https://b.example.com"]
 
 
 def test_a_rotated_mapped_file_moves_the_revision(tmp_path, configs):
     key = tmp_path / "pw"
     key.write_text("mapped-123\n")
-    mapping(tmp_path, "a", app={"allowed_urls": [A], "keys": {"password": {"file": str(key)}}})
+    mapping(
+        tmp_path,
+        "a",
+        app={"allowed_urls": [A], "keys": {"password": {"file": str(key)}}},
+    )
     catalogue = mapped_catalogue(configs)
     before = catalogue.view("a").revision()
     fresh = tmp_path / "pw.new"
@@ -249,15 +279,24 @@ def test_a_refused_config_or_an_unfoldered_name_maps_nothing(tmp_path, configs):
 
 
 def test_a_scrub_reads_its_own_workspaces_secrets_and_never_anothers():
-    mapped = MappedSource({"a": {"x": ([A], {"password": "alpha-value-1"})},
-                           "b": {"y": ([A], {"password": "bravo-value-2"})}})
+    mapped = MappedSource(
+        {
+            "a": {"x": ([A], {"password": "alpha-value-1"})},
+            "b": {"y": ([A], {"password": "bravo-value-2"})},
+        }
+    )
     scrubber = Scrubber(Catalogue([], workspace_sources=[mapped]), ttl=60)
     try:
         text = "alpha-value-1 bravo-value-2"
-        assert scrubber.resource("a/default", text) == "[secret:x/password] bravo-value-2"
-        assert scrubber.resource("b/default", text) == "alpha-value-1 [secret:y/password]"
+        assert (
+            scrubber.resource("a/default", text) == "[secret:x/password] bravo-value-2"
+        )
+        assert (
+            scrubber.resource("b/default", text) == "alpha-value-1 [secret:y/password]"
+        )
         assert redaction.scrub(text, scrubber.every("a/default").result(5)) == (
-            "[secret:x/password] bravo-value-2")
+            "[secret:x/password] bravo-value-2"
+        )
     finally:
         scrubber.close()
 
@@ -289,9 +328,14 @@ def test_an_emptied_view_still_masks_what_the_browser_kept():
 def test_a_slow_read_in_one_workspace_never_serves_another():
     gate = threading.Event()
     entered = threading.Event()
-    mapped = MappedSource({"a": {"x": ([A], {"password": "alpha-value-1"})},
-                           "b": {"y": ([A], {"password": "bravo-value-2"})}},
-                          gate={"a": gate}, entered={"a": entered})
+    mapped = MappedSource(
+        {
+            "a": {"x": ([A], {"password": "alpha-value-1"})},
+            "b": {"y": ([A], {"password": "bravo-value-2"})},
+        },
+        gate={"a": gate},
+        entered={"a": entered},
+    )
     scrubber = Scrubber(Catalogue([], workspace_sources=[mapped]), ttl=60)
     slow = threading.Thread(target=scrubber.resource, args=("a/default", "x"))
     slow.start()
@@ -332,7 +376,9 @@ def test_a_bind_types_its_own_workspaces_secret_and_no_one_elses():
     ref = {"secret": {"name": "x", "key": "password"}, "selector": {"css": "#p"}}
     given, _ = binding.bind_into(ref, cat, f"{A}/login", "write", workspace="a")
     assert given[binding.SUPPLIES] == "alpha-value-1"
-    with pytest.raises(secrets.Refused, match="secrets are not enabled for this workspace"):
+    with pytest.raises(
+        secrets.Refused, match="secrets are not enabled for this workspace"
+    ):
         binding.bind_into(ref, cat, f"{A}/login", "write", workspace="b")
 
 
@@ -343,11 +389,17 @@ def test_a_bound_write_reads_the_view_of_its_workspace():
     typed = []
     actions = SimpleNamespace(
         page=lambda _sid: {"url": f"{A}/login"},
-        write=lambda _sid, text, **_: typed.append(text) or {"value": None, "url": f"{A}/login"},
+        write=lambda _sid, text, **_: (
+            typed.append(text) or {"value": None, "url": f"{A}/login"}
+        ),
     )
-    secrets.perform_write(Catalogue([], workspace_sources=[mapped]), actions, write_host(),
-                          "a/default", {"selector": {"css": "#p"},
-                                        "secret": {"name": "x", "key": "password"}})
+    secrets.perform_write(
+        Catalogue([], workspace_sources=[mapped]),
+        actions,
+        write_host(),
+        "a/default",
+        {"selector": {"css": "#p"}, "secret": {"name": "x", "key": "password"}},
+    )
     assert typed == ["alpha-value-1"]
 
 
@@ -357,9 +409,12 @@ def test_a_workspace_whose_view_cannot_be_built_is_left_out_of_the_admin_listing
     make_secret(tmp_path, "shared", password="glob-111", _allowed_urls=A)
     mapped = MappedSource({"a": {"y": ([A], {"k": "ay-1"})}})
     mapped.broken = True
-    listed = Catalogue([FilesystemSource(tmp_path)], workspace_sources=[mapped]).listing_all(
-        ["a"])
-    assert [(e["name"], e["scope"]) for e in listed["secrets"]] == [("shared", "global")]
+    listed = Catalogue(
+        [FilesystemSource(tmp_path)], workspace_sources=[mapped]
+    ).listing_all(["a"])
+    assert [(e["name"], e["scope"]) for e in listed["secrets"]] == [
+        ("shared", "global")
+    ]
     assert "workspace a cannot be listed" in caplog.text
 
 
@@ -375,8 +430,14 @@ def test_a_global_failure_mid_listing_fails_the_listing_not_the_workspaces(tmp_p
                 raise OSError("store unreachable")
             return 0
 
-    mapped = MappedSource({"a": {"x": ([A], {"password": "ws-a-1"})},
-                           "b": {"y": ([A], {"password": "ws-b-1"})}})
-    cat = Catalogue([Breaks(tmp_path)], clock=lambda: clock[0], workspace_sources=[mapped])
+    mapped = MappedSource(
+        {
+            "a": {"x": ([A], {"password": "ws-a-1"})},
+            "b": {"y": ([A], {"password": "ws-b-1"})},
+        }
+    )
+    cat = Catalogue(
+        [Breaks(tmp_path)], clock=lambda: clock[0], workspace_sources=[mapped]
+    )
     with pytest.raises(OSError):
         cat.listing_all(["a", "b"])

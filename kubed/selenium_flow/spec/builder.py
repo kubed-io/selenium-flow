@@ -127,10 +127,7 @@ async def build_spec(
     browser_root = f"{prefix}/browser"
     # get_tool, never list_tools: a listing is shaped for whoever is asking.
     # Not guarded: an action in the route table with no tool is a broken build.
-    tools = {
-        action: await mcp.get_tool(action)
-        for action in set(endpoints.values())
-    }
+    tools = {action: await mcp.get_tool(action) for action in set(endpoints.values())}
 
     schemas: dict[str, dict] = {"Error": ERROR, "Health": HEALTH}
     paths: dict[str, dict] = {}
@@ -458,9 +455,7 @@ def _request_content(action: str, request_name: str, request: dict) -> dict:
                     "wait_timeout": {"type": "integer"},
                     "session": {
                         "type": "string",
-                        "description": request["properties"]["session"][
-                            "description"
-                        ],
+                        "description": request["properties"]["session"]["description"],
                     },
                 },
                 # Nothing is required: `browser.locator` refuses a bad selector

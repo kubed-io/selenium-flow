@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from kubed.mcp import Component, LoadedConfig, QuickMCP
+from kubed.mcp import auth as mcp_auth
 from starlette.middleware import Middleware
 
 from . import capture as capture_module
@@ -211,10 +212,13 @@ class SeleniumMCP:
             )
             loading["sections"] = SECTIONS
             # Handed this server before it has built what they read: each
-            # reads it only when called, at start or on a probe.
+            # reads it only when called, at start or on a probe. kubed-mcp's
+            # sign-in is `/mcp`'s auth (AUTH-55).
             loading["components"] = [
                 WorkspaceStoreComponent(self),
                 GridComponent(self),
+                mcp_auth.TokenAuth(),
+                mcp_auth.OidcAuth(),
             ]
         try:
             # The name is the skill's namespace too: skill://<SERVER_NAME>/<skill>.
@@ -348,9 +352,7 @@ class SeleniumMCP:
                     settings.redis.password
                     and settings.redis.password.get_secret_value()
                 ),
-                environ=(
-                    environ if environ is not None else secrets.process_environ()
-                ),
+                environ=(environ if environ is not None else secrets.process_environ()),
             )
         except ValueError as exc:
             raise ConfigError(str(exc)) from None
@@ -482,7 +484,9 @@ class SeleniumMCP:
         self.telemetry = (
             telemetry
             if telemetry is not None
-            else Telemetry() if settings.telemetry.otel else None
+            else Telemetry()
+            if settings.telemetry.otel
+            else None
         )
         if self.telemetry is not None:
             grid = self.grid
@@ -508,10 +512,9 @@ class SeleniumMCP:
         )
 
         # The token turns on auth for both surfaces; without one the server is
-        # open. `oidc` adds a JWT beside it on /mcp, and the admin door also
+        # open. `/mcp` is kubed-mcp's sign-in, a component; the admin door also
         # admits an admin-UI JWT when `oidc.client_id` is set.
-        self.doors = http_auth.doors(settings)
-        self.mcp.auth = self.doors.mcp
+        self.admin_door = http_auth.admin_door(settings)
 
         # Built above, because the routes and the workspaces hold it too; the
         # tools are handed it as `Inject[Actions]`.
@@ -605,6 +608,7 @@ class SeleniumMCP:
             folder,
             ttl=settings.link_ttl,
         )
+
         # For `upload_file(file=...)`: a download is the session the call acts
         # in, or the one its URI names if the caller's subject holds it, the
         # rest the workspace's.
@@ -646,7 +650,10 @@ class SeleniumMCP:
             schemas=schemas,
         )
         secrets.register(
-            self.mcp, self.secrets, auth_token, prefix=self.prefix,
+            self.mcp,
+            self.secrets,
+            auth_token,
+            prefix=self.prefix,
             configs=self.configs,
         )
         self.mcp.add_middleware(apps.HideApps(app_tools, apps_enabled))
@@ -683,7 +690,7 @@ class SeleniumMCP:
             settings_payload=lambda: describe(self.settings, self.sources),
             link_ttl=settings.link_ttl,
             frame_ancestors=settings.security.frame_ancestors,
-            door=self.doors.admin,
+            door=self.admin_door,
             oidc_page=admin_page.sign_in(settings.oidc),
             capture=self.capture,
             live=settings.live,

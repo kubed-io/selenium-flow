@@ -38,8 +38,7 @@ SAID = f"the host {HOST}, or a host it redirected to, did not resolve: check the
 # the smoke test saw them: the driver's `msg`, Chrome's session furniture and
 # Firefox's error-page URL included.
 CHROME_DNS = (
-    "unknown error: net::ERR_NAME_NOT_RESOLVED\n"
-    "  (Session info: chrome=141.0.7390.54)"
+    "unknown error: net::ERR_NAME_NOT_RESOLVED\n  (Session info: chrome=141.0.7390.54)"
 )
 FIREFOX_DNS = (
     "Reached error page: about:neterror?e=dnsNotFound&u=https%3A//nonexistent.invalid/"
@@ -109,14 +108,25 @@ def test_the_refusal_says_the_host_and_nothing_else_of_the_url_or_the_error(name
         browser.go(Unreachable(DNS[name]), url)
     said = faults.message(caught.value)
     assert said == SAID
-    for leaked in ("hunter2", "user", "private", "s3cret", "frag", "8443", "neterror", "net::"):
+    for leaked in (
+        "hunter2",
+        "user",
+        "private",
+        "s3cret",
+        "frag",
+        "8443",
+        "neterror",
+        "net::",
+    ):
         assert leaked not in said
     # Nor anywhere a traceback could reach: the browser's exception is dropped.
     assert caught.value.__cause__ is None and caught.value.__suppress_context__
 
 
 @pytest.mark.parametrize("name", sorted(DNS))
-def test_a_redirect_to_a_host_that_does_not_resolve_does_not_blame_the_callers_alone(name):
+def test_a_redirect_to_a_host_that_does_not_resolve_does_not_blame_the_callers_alone(
+    name,
+):
     """`fine.test` resolves and redirects to a host that does not; Chrome says
     ERR_NAME_NOT_RESOLVED all the same. Still a 400 - the retry fails the same
     way - but the caller is not told their own host failed when it did not."""
@@ -290,7 +300,10 @@ async def test_over_mcp_a_net_error_that_is_ours_keeps_its_traceback(
 ):
     opens_to(server, monkeypatch, OTHER_NET_ERRORS["chrome refused"])
     said = await open_over_mcp(server, monkeypatch)
-    assert said == "Error calling tool 'open_session': unknown error: net::ERR_CONNECTION_REFUSED"
+    assert (
+        said
+        == "Error calling tool 'open_session': unknown error: net::ERR_CONNECTION_REFUSED"
+    )
     calls = [r for r in mcp_log if "Error calling tool" in r[1]]
     assert len(calls) == 1, calls
     level, text, _ = calls[0]

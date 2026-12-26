@@ -30,11 +30,15 @@ GOOD = [{"tool": "navigate", "args": {"url": "https://example.test/"}}]
 @pytest.fixture
 def flow_server(tmp_path, monkeypatch):
     monkeypatch.delenv("DATA_DIR", raising=False)
-    server = untabbed(SeleniumMCP({
-        "grid": {"url": "http://grid.invalid:4444"},
-        "auth": {"token": TOKEN},
-        "data": {"dir": str(tmp_path)},
-    }))
+    server = untabbed(
+        SeleniumMCP(
+            {
+                "grid": {"url": "http://grid.invalid:4444"},
+                "auth": {"token": TOKEN},
+                "data": {"dir": str(tmp_path)},
+            }
+        )
+    )
     acting_as(monkeypatch, server, NAMED)
     return server
 
@@ -117,8 +121,9 @@ async def test_every_flow_tool_declares_honest_annotations(flow_server):
 
 
 async def test_a_flow_saves_and_reads_back(flow_server, store):
-    await call(flow_server, flowapi.SAVE_TOOL, name="login", steps=GOOD,
-               description="Log in")
+    await call(
+        flow_server, flowapi.SAVE_TOOL, name="login", steps=GOOD, description="Log in"
+    )
     assert store.names("desktop") == ["login"]
     read = await resource(flow_server, "flow://flows/login")
     assert read["description"] == "Log in"
@@ -168,8 +173,12 @@ async def test_a_broken_flow_is_refused_at_save_with_every_reason(flow_server, s
 
 
 async def test_saving_the_same_name_replaces_it(flow_server, store):
-    await call(flow_server, flowapi.SAVE_TOOL, name="login", steps=GOOD, description="a")
-    await call(flow_server, flowapi.SAVE_TOOL, name="login", steps=GOOD, description="b")
+    await call(
+        flow_server, flowapi.SAVE_TOOL, name="login", steps=GOOD, description="a"
+    )
+    await call(
+        flow_server, flowapi.SAVE_TOOL, name="login", steps=GOOD, description="b"
+    )
     assert store.names("desktop") == ["login"]
     assert store.get("desktop", "login")["description"] == "b"
 
@@ -178,7 +187,9 @@ async def test_saving_the_same_name_replaces_it(flow_server, store):
 
 
 async def test_reads_see_the_shared_library(flow_server, store):
-    store.save(GLOBAL_WORKSPACE, "cookie-banner", {"steps": GOOD, "description": "shared"})
+    store.save(
+        GLOBAL_WORKSPACE, "cookie-banner", {"steps": GOOD, "description": "shared"}
+    )
     listing = await rows(flow_server)
     assert [f["name"] for f in listing] == ["cookie-banner"]
     assert shared(listing[0]) is True
@@ -187,8 +198,9 @@ async def test_reads_see_the_shared_library(flow_server, store):
 
 async def test_your_own_flow_wins_a_name_collision(flow_server, store):
     store.save(GLOBAL_WORKSPACE, "login", {"steps": GOOD, "description": "shared"})
-    await call(flow_server, flowapi.SAVE_TOOL, name="login", steps=GOOD,
-               description="mine")
+    await call(
+        flow_server, flowapi.SAVE_TOOL, name="login", steps=GOOD, description="mine"
+    )
     [row] = await rows(flow_server)
     assert row["description"] == "mine"
     assert shared(row) is False
@@ -200,8 +212,9 @@ async def test_your_own_flow_wins_a_name_collision(flow_server, store):
 async def test_a_save_never_writes_to_the_shared_library(flow_server, store):
     """An agent cannot publish. Promotion to global is an admin action."""
     store.save(GLOBAL_WORKSPACE, "login", {"steps": GOOD, "description": "shared"})
-    await call(flow_server, flowapi.SAVE_TOOL, name="login", steps=GOOD,
-               description="mine")
+    await call(
+        flow_server, flowapi.SAVE_TOOL, name="login", steps=GOOD, description="mine"
+    )
     assert store.get(GLOBAL_WORKSPACE, "login")["description"] == "shared"
 
 
@@ -351,11 +364,15 @@ def unkeyed_client(tmp_path, monkeypatch):
     """A client the server cannot identify, which is the ordinary case for an
     n8n HTTP node: no workspace name anywhere, so it reads and runs the shared
     `global` library and has no library of its own to write to."""
-    server = untabbed(SeleniumMCP({
-        "grid": {"url": "http://grid.invalid:4444"},
-        "auth": {"token": TOKEN},
-        "data": {"dir": str(tmp_path)},
-    }))
+    server = untabbed(
+        SeleniumMCP(
+            {
+                "grid": {"url": "http://grid.invalid:4444"},
+                "auth": {"token": TOKEN},
+                "data": {"dir": str(tmp_path)},
+            }
+        )
+    )
     acting_as(monkeypatch, server, None)
     return TestClient(server.mcp.server.http_app())
 
@@ -390,7 +407,9 @@ def test_the_workspace_can_be_named_in_the_query_string_too(client):
     """Whichever one a caller can set. `?workspace=` is what an n8n HTTP node has;
     the header is what an admin pins inside a credential."""
     client.put(
-        "/flows/theirs", json={"steps": GOOD}, params={"workspace": "workflow"},
+        "/flows/theirs",
+        json={"steps": GOOD},
+        params={"workspace": "workflow"},
         headers=AUTH,
     )
     listing = client.get("/flows", params={"workspace": "workflow"}, headers=AUTH)
@@ -475,9 +494,7 @@ def test_the_reserved_libraries_cannot_be_named(client):
     library and `global` is the shared one, so neither is a name a caller may
     claim — and reading one that way is the same leak as writing it."""
     for reserved in (STDIO_WORKSPACE, GLOBAL_WORKSPACE):
-        saved = client.put(
-            "/flows/x", json={"steps": GOOD}, headers=named(reserved)
-        )
+        saved = client.put("/flows/x", json={"steps": GOOD}, headers=named(reserved))
         assert saved.status_code == 400
         assert "reserved" in saved.json()["error"]
         assert client.get("/flows", headers=named(reserved)).status_code == 400
@@ -508,7 +525,9 @@ def ran(flow_server, monkeypatch):
 
     for tool in ("navigate", "write", "interact"):
         monkeypatch.setattr(flow_server.actions, tool, record(tool))
-    monkeypatch.setattr(flow_server.workspaces, "resolved", lambda name: ("browser-1", "chrome"))
+    monkeypatch.setattr(
+        flow_server.workspaces, "resolved", lambda name: ("browser-1", "chrome")
+    )
     return flow_server, calls
 
 
@@ -521,7 +540,10 @@ async def test_a_saved_flow_runs_end_to_end(ran):
         steps=[
             {"tool": "navigate", "args": {"url": "https://example.test/login"}},
             {"tool": "write", "args": {"selector": {"css": "#email"}, "text": "a@b.c"}},
-            {"tool": "interact", "args": {"action": "click", "selector": {"css": "button"}}},
+            {
+                "tool": "interact",
+                "args": {"action": "click", "selector": {"css": "button"}},
+            },
         ],
     )
     report = await call(server, flowapi.RUN_TOOL, name="login")
@@ -564,8 +586,9 @@ async def test_parameters_reach_the_step_that_names_them(ran):
             }
         ],
     )
-    await call(server, flowapi.RUN_TOOL, name="login",
-               params={"email": "someone@example.test"})
+    await call(
+        server, flowapi.RUN_TOOL, name="login", params={"email": "someone@example.test"}
+    )
     assert calls[0][2]["text"] == "someone@example.test"
 
 
@@ -579,8 +602,9 @@ def test_running_over_http_needs_a_named_workspace(client):
     assert "name your workspace" in response.json()["error"]
 
 
-def test_verbose_false_over_http_does_not_turn_verbose_on(client, flow_server,
-                                                          monkeypatch):
+def test_verbose_false_over_http_does_not_turn_verbose_on(
+    client, flow_server, monkeypatch
+):
     """bool("false") is True. Over HTTP everything arrives as a string, so the
     boundary has to coerce — the reason as_bool exists at all."""
     monkeypatch.setattr(
@@ -588,7 +612,9 @@ def test_verbose_false_over_http_does_not_turn_verbose_on(client, flow_server,
         "navigate",
         lambda session_id, **kw: {"url": "u", "title": "t", "big": "x" * 100},
     )
-    monkeypatch.setattr(flow_server.workspaces, "resolved", lambda name: ("b", "chrome"))
+    monkeypatch.setattr(
+        flow_server.workspaces, "resolved", lambda name: ("b", "chrome")
+    )
     client.put("/flows/f", json={"steps": GOOD}, headers=named("workflow"))
     response = client.post(
         "/flows/f/runs", json={"verbose": "false"}, headers=named("workflow")
@@ -607,15 +633,29 @@ def _traced(tmp_path, monkeypatch):
 
     rec = recorded()
     # On the class, before the server: the routes bind the action at registration.
-    monkeypatch.setattr(Actions, "navigate", lambda self, session_id, url: {"url": url, "title": "t"})
-    server = untabbed(SeleniumMCP({"grid": {"url": "http://grid.invalid:4444"},
-                                           "auth": {"token": TOKEN}, "data": {"dir": str(tmp_path)}},
-                                  telemetry=rec.telemetry))
+    monkeypatch.setattr(
+        Actions, "navigate", lambda self, session_id, url: {"url": url, "title": "t"}
+    )
+    server = untabbed(
+        SeleniumMCP(
+            {
+                "grid": {"url": "http://grid.invalid:4444"},
+                "auth": {"token": TOKEN},
+                "data": {"dir": str(tmp_path)},
+            },
+            telemetry=rec.telemetry,
+        )
+    )
     acting_as(monkeypatch, server, NAMED)
     monkeypatch.setattr(server.workspaces, "resolved", lambda name: ("b", "chrome"))
     templates = RouteTemplates(server.mcp.server.http_app().routes)
-    client = TestClient(server.mcp.server.http_app(
-        middleware=http_middleware(rec.telemetry, templates=templates, prefix=server.prefix)))
+    client = TestClient(
+        server.mcp.server.http_app(
+            middleware=http_middleware(
+                rec.telemetry, templates=templates, prefix=server.prefix
+            )
+        )
+    )
     return rec, client
 
 
@@ -639,8 +679,11 @@ def test_an_http_tool_call_is_a_child_of_its_route_span(tmp_path, monkeypatch):
     from opentelemetry.trace import SpanKind
 
     rec, client = _traced(tmp_path, monkeypatch)
-    response = client.post("/browser/navigate", json={"url": "https://example.test/"},
-                           headers=named("workflow"))
+    response = client.post(
+        "/browser/navigate",
+        json={"url": "https://example.test/"},
+        headers=named("workflow"),
+    )
     assert response.status_code == 200, response.text
     spans = rec.spans.get_finished_spans()
     [route] = [s for s in spans if s.kind is SpanKind.SERVER]
@@ -655,10 +698,16 @@ async def test_a_resize_step_is_written_back_to_the_workspace(flow_server, monke
     monkeypatch.setattr(
         flow_server.actions,
         "resize",
-        lambda session_id, **kw: {"width": kw["width"], "height": kw["height"],
-                                  "url": "u", "title": "t"},
+        lambda session_id, **kw: {
+            "width": kw["width"],
+            "height": kw["height"],
+            "url": "u",
+            "title": "t",
+        },
     )
-    monkeypatch.setattr(flow_server.workspaces, "resolved", lambda name: ("browser-1", "chrome"))
+    monkeypatch.setattr(
+        flow_server.workspaces, "resolved", lambda name: ("browser-1", "chrome")
+    )
     flow_server.workspaces.remember(NAMED_KEY, "browser-1", "", {"browser": "firefox"})
     await call(
         flow_server,
@@ -709,7 +758,12 @@ async def test_a_flow_that_starts_on_whatever_page_you_are_on_is_warned_about(
         flow_server,
         flowapi.SAVE_TOOL,
         name="risky",
-        steps=[{"tool": "interact", "args": {"action": "click", "selector": {"css": "#go"}}}],
+        steps=[
+            {
+                "tool": "interact",
+                "args": {"action": "click", "selector": {"css": "#go"}},
+            }
+        ],
     )
     assert saved["saved"] is True, "a warning is not a refusal"
     assert store.names("desktop") == ["risky"], "and it is kept"
@@ -725,7 +779,11 @@ async def test_a_flow_that_starts_on_whatever_page_you_are_on_is_warned_about(
         {"tool": "assert", "args": {"script": "return location.pathname === '/x'"}},
         {
             "tool": "interact",
-            "args": {"action": "click", "selector": {"css": "#go"}, "url": "https://example.test/"},
+            "args": {
+                "action": "click",
+                "selector": {"css": "#go"},
+                "url": "https://example.test/",
+            },
         },
     ],
     ids=["navigates", "asserts", "carries a url"],
@@ -777,7 +835,9 @@ async def test_a_run_reads_a_kept_file_from_the_callers_own_library(
     monkeypatch.setattr(
         "kubed.selenium_flow.core.browser.wait_for_element", lambda *a, **k: _Element()
     )
-    monkeypatch.setattr(flow_server.workspaces, "resolved", lambda *a, **k: ("browser-1", "chrome"))
+    monkeypatch.setattr(
+        flow_server.workspaces, "resolved", lambda *a, **k: ("browser-1", "chrome")
+    )
 
     # Seeded in the SHARED library, deliberately. If the flow were saved into
     # this caller's own, `document["workspace"]` and the caller's library would
@@ -810,9 +870,12 @@ async def test_a_run_reads_a_kept_file_from_the_callers_own_library(
     assert sent["name"] == "export.csv"
 
 
-def test_a_null_place_over_http_is_absent(client, store):  # a null is unset, as timeout's is
+def test_a_null_place_over_http_is_absent(
+    client, store
+):  # a null is unset, as timeout's is
     response = client.put(
-        "/flows/login", headers=named("acme"),
+        "/flows/login",
+        headers=named("acme"),
         json={"sites": None, "paths": ["/login"], "steps": GOOD},
     )
     assert response.status_code == 200
@@ -826,8 +889,13 @@ async def test_a_saved_flow_lists_its_keys_in_document_order(flow_server, store)
     from kubed.selenium_flow.flows import document as flowdoc
 
     await call(
-        flow_server, flowapi.SAVE_TOOL, name="login", steps=GOOD, description="d",
-        sites=["example.com"], paths=["/login"],
+        flow_server,
+        flowapi.SAVE_TOOL,
+        name="login",
+        steps=GOOD,
+        description="d",
+        sites=["example.com"],
+        paths=["/login"],
         parameters={"type": "object", "properties": {}},
     )
     text = store.read_text(NAMED, "login")
@@ -901,7 +969,12 @@ def _tabbed_run(catalogue, steps, *, actions=None, binds=False, prepare=None):
     if prepare is not None:
         prepare(workspaces)
     report = flowapi.run_for(
-        store, actions, workspaces, "w", "f", verbose=True,
+        store,
+        actions,
+        workspaces,
+        "w",
+        "f",
+        verbose=True,
         secrets_catalogue=catalogue if binds else None,
     )
     return workspaces, actions, report
@@ -921,8 +994,13 @@ def test_a_run_reaches_a_popup_its_step_opened_and_leaves_the_session_there():
     actions = Watching()
     actions.checks = [
         {},
-        {"opened": [{"tab": "t2", "url": popup}], "tab": "t2", "url": popup,
-         "title": "Sign in", "in_frame": False},
+        {
+            "opened": [{"tab": "t2", "url": popup}],
+            "tab": "t2",
+            "url": popup,
+            "title": "Sign in",
+            "in_frame": False,
+        },
     ]
     steps = [
         {"tool": "interact", "args": {"action": "click", "selector": {"css": "a"}}},
@@ -946,10 +1024,17 @@ def test_a_steps_opened_url_is_scrubbed_with_every_leashed_secret():
     actions.result = {"url": f"{shop}/", "title": "Shop"}
     actions.checks = [
         {},
-        {"opened": [{"tab": "t2", "url": f"{other}/?t=gamma-33"}],
-         "tab": "t2", "url": f"{other}/?t=gamma-33", "title": "C", "in_frame": False},
+        {
+            "opened": [{"tab": "t2", "url": f"{other}/?t=gamma-33"}],
+            "tab": "t2",
+            "url": f"{other}/?t=gamma-33",
+            "title": "C",
+            "in_frame": False,
+        },
     ]
-    steps = [{"tool": "interact", "args": {"action": "click", "selector": {"css": "a"}}}]
+    steps = [
+        {"tool": "interact", "args": {"action": "click", "selector": {"css": "a"}}}
+    ]
     workspaces, _, report = _tabbed_run(
         FakeCatalogue({other: {("c", "token"): "gamma-33"}, shop: {}}),
         steps,
@@ -965,8 +1050,13 @@ def test_a_steps_opened_url_is_scrubbed_with_every_leashed_secret():
 
 
 SSO = "https://sso.example.test"
-MOVED_TO_SSO = {"opened": [{"tab": "t2", "url": f"{SSO}/login"}], "tab": "t2",
-                "url": f"{SSO}/login", "title": "Sign in", "in_frame": False}
+MOVED_TO_SSO = {
+    "opened": [{"tab": "t2", "url": f"{SSO}/login"}],
+    "tab": "t2",
+    "url": f"{SSO}/login",
+    "title": "Sign in",
+    "in_frame": False,
+}
 
 
 def test_a_tab_step_is_scrubbed_with_every_leashed_secret():
@@ -979,8 +1069,12 @@ def test_a_tab_step_is_scrubbed_with_every_leashed_secret():
     class Switching(TabbedActions):
         def tab(self, session_id, action="list", id=None, url=None):
             self.calls.append("tab")
-            return {"tab": "t2", "url": f"{shop}/", "title": "token gamma-33",
-                    "in_frame": False}
+            return {
+                "tab": "t2",
+                "url": f"{shop}/",
+                "title": "token gamma-33",
+                "in_frame": False,
+            }
 
     steps = [{"tool": "tab", "args": {"action": "switch", "id": "t2"}}]
     workspaces, _, report = _tabbed_run(
@@ -1010,9 +1104,15 @@ def test_a_secret_bound_after_a_move_is_scoped_to_the_popup(allowed_on):
     catalogue = BindingCatalogue(
         {allowed_on: {("p", "password"): "pi-314159"}}, on=allowed_on
     )
-    steps = [{"tool": "write", "args": {
-        "selector": {"css": "#p"}, "secret": {"name": "p", "key": "password"},
-    }}]
+    steps = [
+        {
+            "tool": "write",
+            "args": {
+                "selector": {"css": "#p"},
+                "secret": {"name": "p", "key": "password"},
+            },
+        }
+    ]
     workspaces, _, report = _tabbed_run(catalogue, steps, actions=actions, binds=True)
     try:
         assert "pi-314159" not in json.dumps(report)

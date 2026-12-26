@@ -39,12 +39,25 @@ def test_the_actions_the_readme_names_exist_and_are_counted_right():
 
     text = README.read_text()
     names = {c.name for c in CAPABILITIES}
-    linked = set(re.findall(r"\[`(\w+)`\]\(https://github\.com/kubed-io/selenium-flow/wiki/(\w+)\)", text))
+    linked = set(
+        re.findall(
+            r"\[`(\w+)`\]\(https://github\.com/kubed-io/selenium-flow/wiki/(\w+)\)",
+            text,
+        )
+    )
     assert linked, "the README links no action pages"
     flows = {"run_flow", "save_flow", "delete_flow", "keep_file"}
     for name, page in linked:
         assert name == page, f"[`{name}`] links the {page} page"
-        assert name in names | flows, f"the README links `{name}`, which is not an action"
+        assert name in names | flows, (
+            f"the README links `{name}`, which is not an action"
+        )
     assert "https://github.com/kubed-io/selenium-flow/wiki/Actions" in text
-    words = {17: "Seventeen", 18: "Eighteen", 19: "Nineteen", 20: "Twenty", 21: "Twenty-one"}
+    words = {
+        17: "Seventeen",
+        18: "Eighteen",
+        19: "Nineteen",
+        20: "Twenty",
+        21: "Twenty-one",
+    }
     assert f"{words[len(CAPABILITIES)]} actions," in text

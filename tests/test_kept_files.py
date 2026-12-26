@@ -112,9 +112,7 @@ def test_a_re_keep_never_changes_a_file_already_being_read(store):
     assert store.read_file(WORKSPACE, "report.pdf") == b"second, and longer"
 
 
-def test_a_re_keep_that_fails_leaves_the_kept_file_and_no_temporary(
-    store, monkeypatch
-):
+def test_a_re_keep_that_fails_leaves_the_kept_file_and_no_temporary(store, monkeypatch):
     store.write_file(WORKSPACE, "report.pdf", b"first")
 
     def broken(fd):
@@ -320,15 +318,15 @@ async def test_every_file_action_is_reachable_from_both_surfaces(
     uris = {str(r.uri) for r in await data_server.mcp.server.list_resources()}
     for path, (kind, target) in MCP_FOR.items():
         method, template = files.FILE_ROUTES[path]
-        route = (
-            template
-            .replace("{folder}", "downloads")
-            .replace("{name}", "report.pdf")
+        route = template.replace("{folder}", "downloads").replace(
+            "{name}", "report.pdf"
         )
         assert target in (names if kind == "tool" else uris), f"{route} has no {kind}"
         # 401 rather than 404: the route exists and refused the credential,
         # which is what proves it is bound.
-        assert getattr(client, method)(route).status_code == 401, f"{target} has no route"
+        assert getattr(client, method)(route).status_code == 401, (
+            f"{target} has no route"
+        )
 
 
 async def test_the_file_actions_are_not_counted_as_browser_actions(data_server):
@@ -369,10 +367,8 @@ async def test_deleting_a_kept_file_is_not_offered_to_an_agent(
 
 def test_the_endpoints_need_the_token(client):
     for method, template in files.FILE_ROUTES.values():
-        route = (
-            template
-            .replace("{folder}", "downloads")
-            .replace("{name}", "report.pdf")
+        route = template.replace("{folder}", "downloads").replace(
+            "{name}", "report.pdf"
         )
         call = getattr(client, method)
         assert call(route).status_code == 401, route
@@ -572,9 +568,7 @@ def test_a_grid_outage_is_an_error_not_an_empty_download_list(client, live):
     assert response.status_code == 503
 
 
-def test_a_grid_refusal_over_the_admin_surface_does_not_echo_the_grid_url(
-    client, live
-):
+def test_a_grid_refusal_over_the_admin_surface_does_not_echo_the_grid_url(client, live):
     """The same leak `test_a_grid_refusal_does_not_echo_the_grid_url` proves for
     `faults.message` in isolation, proven end to end over the one route that
     used to bypass `errors.py` entirely and return ``str(exc)`` — a Grid
@@ -629,7 +623,12 @@ def test_such_a_workspace_shows_unknown_counts_not_the_shared_librarys(
     with patch.object(browser.Grid, "sessions", return_value=[]):
         body = client.get("/admin/workspaces", headers=AUTH).json()
     row = next(r for r in body["workspaces"] if r["key"] == BAD_KEY)
-    assert row["counts"] == {"downloads": None, "screenshots": None, "recordings": None, "files": None}
+    assert row["counts"] == {
+        "downloads": None,
+        "screenshots": None,
+        "recordings": None,
+        "files": None,
+    }
     assert row["files_count"] is None and row["flows_count"] is None
 
 
@@ -856,7 +855,9 @@ def _stage_upload(server, monkeypatch):
         def execute_script(self, *_a, **_k):
             return None
 
-    monkeypatch.setattr(server.workspaces, "resolved", lambda name: ("browser-1", "chrome"))
+    monkeypatch.setattr(
+        server.workspaces, "resolved", lambda name: ("browser-1", "chrome")
+    )
     monkeypatch.setattr(server.actions, "_at", lambda *a, **k: _Driver())
     monkeypatch.setattr(browser, "accept_local_files", lambda _d: None)
     monkeypatch.setattr(

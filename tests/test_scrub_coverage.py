@@ -189,14 +189,20 @@ def server(tmp_path, leaky, monkeypatch):
     secret.mkdir(parents=True)
     (secret / "password").write_text(VALUE)
     (secret / "_allowed_urls").write_text(f"{A}\n")
-    made = untabbed(SeleniumMCP({
-        "grid": {"url": "http://grid.invalid:4444"},
-        "auth": {"token": TOKEN},
-        "data": {"dir": str(tmp_path / "data")},
-        "secrets": {"dirs": str(tmp_path / "secrets")},
-    }))
+    made = untabbed(
+        SeleniumMCP(
+            {
+                "grid": {"url": "http://grid.invalid:4444"},
+                "auth": {"token": TOKEN},
+                "data": {"dir": str(tmp_path / "data")},
+                "secrets": {"dirs": str(tmp_path / "secrets")},
+            }
+        )
+    )
     made.actions.grid = leaky.grid
-    monkeypatch.setattr(made.actions.grid, "session_timeout", lambda _s: None, raising=False)
+    monkeypatch.setattr(
+        made.actions.grid, "session_timeout", lambda _s: None, raising=False
+    )
     yield made
     made.workspaces.scrubber.close()
 
@@ -209,12 +215,17 @@ def seed(server):
     def capturing(r):
         settings = {**(r.settings or {}), "capture": True}
         set_by = {**(r.set_by or {}), "capture": "caller"}
-        return replace(r, settings=settings, set_by=set_by, site_data={
-            "cookies": [{"name": "sid", "value": ALL, "domain": "a.test"}],
-            "origins": {A: {"local": {"token": ALL}}},
-            "session": {"origin": A, "items": {"k": ALL}},
-            "saved_at": 1000.0,
-        })
+        return replace(
+            r,
+            settings=settings,
+            set_by=set_by,
+            site_data={
+                "cookies": [{"name": "sid", "value": ALL, "domain": "a.test"}],
+                "origins": {A: {"local": {"token": ALL}}},
+                "session": {"origin": A, "items": {"k": ALL}},
+                "saved_at": 1000.0,
+            },
+        )
 
     store.update(NAMED_KEY, capturing)
     # The token's HTTP calls reach its own session, on the same browser.
@@ -228,9 +239,14 @@ def seed(server):
     server.actions.grid.alive.add(SESSION_ID)
     server.flows.write_file(NAMED, "notes.txt", ALL.encode(), files_module.FILES)
     # A flow edited by hand, its description the page's words: a row says it.
-    server.flows.save(NAMED, "described", {
-        "description": ALL, "steps": [{"tool": "navigate", "args": {"url": f"{A}/"}}],
-    })
+    server.flows.save(
+        NAMED,
+        "described",
+        {
+            "description": ALL,
+            "steps": [{"tool": "navigate", "args": {"url": f"{A}/"}}],
+        },
+    )
     # A plain image: pixels pass unscrubbed (ruling 16), so it holds no value.
     server.flows.write_file(
         NAMED, "shot.png", b"\x89PNG\r\n\x1a\n" + bytes(8), files_module.SCREENSHOTS
@@ -247,14 +263,23 @@ def seed(server):
         nav_started(f"{A}/"),
         log(ALL, level="error"),
         req(
-            "r1", f"{A}/api?q={ALL}", method="POST",
+            "r1",
+            f"{A}/api?q={ALL}",
+            method="POST",
             headers=[("authorization", f"Basic {basic}"), ("x-echo", ALL)],
         ),
-        done("r1", 200, headers=[("x-echo", ALL), ("content-type", "application/json")]),
+        done(
+            "r1", 200, headers=[("x-echo", ALL), ("content-type", "application/json")]
+        ),
         # A fetch that failed and an XHR, so `network/failed` and `/xhr` hold rows.
         req("r2", f"{A}/fails?q={ALL}", initiator="fetch", headers=[("x-echo", ALL)]),
         fail("r2", error=f"net::ERR_FAILED {ALL}"),
-        req("r3", f"{A}/xhr?q={ALL}", initiator="xmlhttprequest", headers=[("x-echo", ALL)]),
+        req(
+            "r3",
+            f"{A}/xhr?q={ALL}",
+            initiator="xmlhttprequest",
+            headers=[("x-echo", ALL)],
+        ),
         done("r3", 200, headers=[("x-echo", ALL)]),
     ):
         for key, sid in held.items():
@@ -351,7 +376,9 @@ async def _folders_and_completions(c, answers, folders, templates) -> None:
     for folder in folders:
         try:
             rows = await request(c, "resources/directory/read", uri=folder)
-            answers.append((f"directory {folder}", json.dumps(rows, ensure_ascii=False)))
+            answers.append(
+                (f"directory {folder}", json.dumps(rows, ensure_ascii=False))
+            )
         except Exception as exc:  # noqa: BLE001 - a refusal is an answer too
             answers.append((f"directory {folder} (error)", str(exc)))
     for template in templates:
@@ -375,7 +402,8 @@ def _named(monkeypatch):
     """Name the workspace for selenium-flow, over HTTP too. The resources mode is
     kubed-mcp's, read from the real request: send ``X-MCP-Resources`` over HTTP."""
     monkeypatch.setattr(
-        clients_module, "request_values",
+        clients_module,
+        "request_values",
         lambda: http({"workspace": NAMED}),
     )
 
@@ -462,8 +490,7 @@ ROUTE_EXEMPT = {
     # masked in the listing, signed `url` included.
     "/files/{session_id}/{name}": "a download's bytes: binary passes (ruling 16)",
     "/kept/{workspace}/{name}": (
-        "a kept file's bytes, a kept download or screenshot: binary passes "
-        "(ruling 16)"
+        "a kept file's bytes, a kept download or screenshot: binary passes (ruling 16)"
     ),
     "/screenshots/{workspace}/{name}": "a screenshot's pixels (rulings 12, 16)",
     "/recordings/{workspace}/{name}": "a video's bytes: binary passes (ruling 16)",
@@ -495,10 +522,14 @@ async def every_answer(server, leaky, monkeypatch) -> Answers:
     _recorded_progress(monkeypatch, answers)
     ids: dict = {}
     async with Client(server.mcp.server) as c:
-        await answers.call(c, "open_session", ARGS["open_session"], "mcp open_session ok")
+        await answers.call(
+            c, "open_session", ARGS["open_session"], "mcp open_session ok"
+        )
         seed(server)
-        for key, uri in (("request", "workspace://network"),
-                         ("named request", f"session://{SESSION}/network")):
+        for key, uri in (
+            ("request", "workspace://network"),
+            ("named request", f"session://{SESSION}/network"),
+        ):
             network = json.loads((await c.read_resource(uri))[0].text)
             ids[key] = network["requests"][0]["id"]
         saved = await answers.call(
@@ -506,7 +537,10 @@ async def every_answer(server, leaky, monkeypatch) -> Answers:
         )
         assert not saved.is_error, _text_of(saved)
         kept = await answers.call(
-            c, "keep_file", {"uri": f"session://downloads/{DOWNLOAD}"}, "mcp keep_file ok"
+            c,
+            "keep_file",
+            {"uri": f"session://downloads/{DOWNLOAD}"},
+            "mcp keep_file ok",
         )
         assert not kept.is_error, _text_of(kept)
 
@@ -517,7 +551,9 @@ async def every_answer(server, leaky, monkeypatch) -> Answers:
             for row in CAPABILITIES:
                 if row.name in ("open_session", "end_browser"):
                     continue
-                await answers.call(c, row.name, ARGS[row.name], f"mcp {row.name} {said}")
+                await answers.call(
+                    c, row.name, ARGS[row.name], f"mcp {row.name} {said}"
+                )
             await answers.call(c, "write", BOUND, f"mcp write(secret) {said}")
             await answers.call(
                 c, "run_flow", {"name": FLOW, "verbose": True}, f"mcp run_flow {said}"
@@ -531,7 +567,8 @@ async def every_answer(server, leaky, monkeypatch) -> Answers:
         concrete = {str(r.uri) for r in listed_now}
         folders = _folders(listed_now, templates, ids)
         indexes = [
-            f"{folder}/{index}" for folder in folders
+            f"{folder}/{index}"
+            for folder in folders
             for index in ("_index.json", "_index.md")
         ]
         uris = [
@@ -540,7 +577,9 @@ async def every_answer(server, leaky, monkeypatch) -> Answers:
         assert len(uris) > 15, uris
         for uri in uris:
             try:
-                answers.append((f"resource {uri}", _contents(await c.read_resource(uri))))
+                answers.append(
+                    (f"resource {uri}", _contents(await c.read_resource(uri)))
+                )
             except Exception as exc:  # noqa: BLE001 - a refusal is an answer too
                 answers.append((f"resource {uri} (error)", str(exc)))
             await answers.call(c, "show", {"uri": uri}, f"show {uri}")
@@ -573,12 +612,26 @@ async def every_answer(server, leaky, monkeypatch) -> Answers:
     q = f"?workspace={NAMED}"
     with TestClient(server.mcp.server.http_app(), headers=AUTH) as client:
         http_ = functools.partial(answers.http, client)
-        http_("POST", "/browser", f"/browser{q}", "http open_session ok",
-              json=ARGS["open_session"])
-        http_("PUT", "/flows/{name}", f"/flows/{FLOW}{q}", "http save_flow ok",
-              json=FLOW_DOCUMENT)
-        http_("PUT", "/files/{folder}/{name}/kept",
-              f"/files/downloads/{quote(DOWNLOAD)}/kept{q}", "http keep_file ok")
+        http_(
+            "POST",
+            "/browser",
+            f"/browser{q}",
+            "http open_session ok",
+            json=ARGS["open_session"],
+        )
+        http_(
+            "PUT",
+            "/flows/{name}",
+            f"/flows/{FLOW}{q}",
+            "http save_flow ok",
+            json=FLOW_DOCUMENT,
+        )
+        http_(
+            "PUT",
+            "/files/{folder}/{name}/kept",
+            f"/files/downloads/{quote(DOWNLOAD)}/kept{q}",
+            "http keep_file ok",
+        )
         for template, url in (
             ("/browser", "/browser"),
             ("/site-data", "/site-data"),
@@ -602,18 +655,39 @@ async def every_answer(server, leaky, monkeypatch) -> Answers:
                 if row.in_path:
                     template += "/{action}"
                     url += f"/{body.pop('action')}"
-                http_(row.http_method, template, url + q, f"http {row.name} {said}",
-                      route=row.name, json=body)
-            http_("POST", "/browser/write", f"/browser/write{q}",
-                  f"http write(secret) {said}", json=BOUND)
-            http_("POST", "/flows/{name}/runs", f"/flows/{FLOW}/runs{q}",
-                  f"http run_flow {said}", json={"verbose": True})
+                http_(
+                    row.http_method,
+                    template,
+                    url + q,
+                    f"http {row.name} {said}",
+                    route=row.name,
+                    json=body,
+                )
+            http_(
+                "POST",
+                "/browser/write",
+                f"/browser/write{q}",
+                f"http write(secret) {said}",
+                json=BOUND,
+            )
+            http_(
+                "POST",
+                "/flows/{name}/runs",
+                f"/flows/{FLOW}/runs{q}",
+                f"http run_flow {said}",
+                json={"verbose": True},
+            )
         leaky.raises = False
         http_("DELETE", "/flows/{name}", f"/flows/{FLOW}{q}", "http delete_flow ok")
         http_("DELETE", "/browser", f"/browser{q}", "http end_browser ok")
         leaky.raises = True
-        http_("POST", "/browser", f"/browser{q}", "http open_session error",
-              json=ARGS["open_session"])
+        http_(
+            "POST",
+            "/browser",
+            f"/browser{q}",
+            "http open_session error",
+            json=ARGS["open_session"],
+        )
         leaky.raises = False
     return answers
 
@@ -628,10 +702,13 @@ async def test_no_spelling_survives_any_surface(server, leaky, monkeypatch, capl
     caplog.set_level(logging.INFO)
     answers = await every_answer(server, leaky, monkeypatch)
     leaked = {where: found for where, text in answers if (found := leaks(text))}
-    assert leaked == {}, "leaked:\n" + "\n".join(f"  {w}: {f}" for w, f in leaked.items())
+    assert leaked == {}, "leaked:\n" + "\n".join(
+        f"  {w}: {f}" for w, f in leaked.items()
+    )
     # `httpx` is the test's own client, saying the URL it asked for.
     logged = [
-        r.getMessage() for r in caplog.records
+        r.getMessage()
+        for r in caplog.records
         if not r.name.startswith("httpx") and leaks(r.getMessage())
     ]
     assert logged == [], "logged:\n" + "\n".join(logged)
@@ -652,7 +729,9 @@ async def test_every_tool_and_route_is_covered(server, leaky, monkeypatch):
     )
 
 
-async def test_the_value_reached_every_surface_it_was_checked_on(server, leaky, monkeypatch):
+async def test_the_value_reached_every_surface_it_was_checked_on(
+    server, leaky, monkeypatch
+):
     """Not vacuous: each capability's answer, and each seeded resource, carried
     the value - shown as its marker - so the check above looked at something."""
     answers = dict(await every_answer(server, leaky, monkeypatch))
@@ -662,16 +741,27 @@ async def test_the_value_reached_every_surface_it_was_checked_on(server, leaky, 
         for where in (f"mcp {row.name} ok", f"http {row.name} ok"):
             assert MARKED in answers[where], where
     for where in (
-        "mcp run_flow ok", "mcp run_flow error", "http run_flow ok",
-        "mcp run_flow progress", "mcp save_flow ok", "http save_flow ok",
-        "mcp keep_file ok", "http keep_file ok",
-        "mcp write(secret) ok", "resource workspace://site-data/a.test",
-        "resource workspace://files/notes.txt", "resource session://downloads/dl.txt",
+        "mcp run_flow ok",
+        "mcp run_flow error",
+        "http run_flow ok",
+        "mcp run_flow progress",
+        "mcp save_flow ok",
+        "http save_flow ok",
+        "mcp keep_file ok",
+        "http keep_file ok",
+        "mcp write(secret) ok",
+        "resource workspace://site-data/a.test",
+        "resource workspace://files/notes.txt",
+        "resource session://downloads/dl.txt",
         "resource session://downloads/_index.json",
-        "directory session://downloads", "directory workspace://files",
-        "directory flow://flows", "resource session://downloads/_index.md",
-        "resource workspace://files/_index.md", "resource flow://flows/_index.md",
-        "resource workspace://network/failed", "resource workspace://network/xhr",
+        "directory session://downloads",
+        "directory workspace://files",
+        "directory flow://flows",
+        "resource session://downloads/_index.md",
+        "resource workspace://files/_index.md",
+        "resource flow://flows/_index.md",
+        "resource workspace://network/failed",
+        "resource workspace://network/xhr",
         f"resource session://{SESSION}/network/failed",
         f"resource session://{SESSION}/network/xhr",
         f"resource session://{SESSION}/console",
@@ -682,8 +772,10 @@ async def test_the_value_reached_every_surface_it_was_checked_on(server, leaky, 
         f"directory session://{SESSION}/downloads",
         "read_resource workspace://files/notes.txt",
         "show workspace://site-data/a.test",
-        "http GET /site-data/a.test", "http GET /flows/" + FLOW,
-        "http GET /browser/downloads", "http GET /files",
+        "http GET /site-data/a.test",
+        "http GET /flows/" + FLOW,
+        "http GET /browser/downloads",
+        "http GET /files",
     ):
         assert MARKED in answers[where], where
     # The one request by its id: `network/failed` and `/xhr` share the prefix.
@@ -736,7 +828,9 @@ async def _through(middleware, uri, contents):
 SCOPES = {A: {("a", "password"): VALUE}}
 
 
-async def test_a_read_naming_no_workspace_is_scrubbed_with_every_leashed_secret(monkeypatch):
+async def test_a_read_naming_no_workspace_is_scrubbed_with_every_leashed_secret(
+    monkeypatch,
+):
     from fastmcp.resources import ResourceContent
 
     middleware, workspaces, catalogue = _scrubbed_server(monkeypatch, SCOPES, name=None)
@@ -756,12 +850,16 @@ async def test_a_value_json_escapes_again_is_found_value_by_value(monkeypatch):
     from fastmcp.resources import ResourceContent
 
     quoted = 'ab"cd-99é'
-    middleware, workspaces, _ = _scrubbed_server(monkeypatch, {A: {("a", "password"): quoted}})
+    middleware, workspaces, _ = _scrubbed_server(
+        monkeypatch, {A: {("a", "password"): quoted}}
+    )
     try:
         document = json.dumps({"rows": [{"text": quoted[::-1]}]})
         assert quoted[::-1] not in document  # escaped: `\"` and `é`
         _, read = await _through(
-            middleware, "workspace://network", [ResourceContent(document, "application/json")]
+            middleware,
+            "workspace://network",
+            [ResourceContent(document, "application/json")],
         )
         assert json.loads(read.contents[0].content) == {"rows": [{"text": MARKED}]}
     finally:
@@ -774,23 +872,38 @@ async def test_text_served_as_bytes_is_scrubbed_and_an_image_passes(monkeypatch)
     middleware, workspaces, _ = _scrubbed_server(monkeypatch, SCOPES)
     image = b"\x89PNG\r\n\x1a\n" + VALUE.encode()
     try:
-        _, read = await _through(middleware, "workspace://files/notes.txt", [
-            ResourceContent(f"a {VALUE}".encode(), "application/octet-stream"),
-        ])
+        _, read = await _through(
+            middleware,
+            "workspace://files/notes.txt",
+            [
+                ResourceContent(f"a {VALUE}".encode(), "application/octet-stream"),
+            ],
+        )
         assert read.contents[0].content == f"a {MARKED}".encode()
-        _, read = await _through(middleware, "workspace://files/screenshots/x.png", [
-            ResourceContent(image, "image/png"),
-        ])
+        _, read = await _through(
+            middleware,
+            "workspace://files/screenshots/x.png",
+            [
+                ResourceContent(image, "image/png"),
+            ],
+        )
         assert read.contents[0].content == image  # ruling 12: pixels pass
     finally:
         workspaces.scrubber.close()
 
 
-@pytest.mark.parametrize("uri", ["skill://selenium-flow/driving-a-browser/SKILL.md", "flow://schema",
-                                 "secret://secrets", "ui://selenium-flow/component",
-                                 "prompt://selenium-flow/build_flow.md",
-                                 "agent://selenium-flow/explorer.md",
-                                 "prompt://selenium-flow/_index.json"])
+@pytest.mark.parametrize(
+    "uri",
+    [
+        "skill://selenium-flow/driving-a-browser/SKILL.md",
+        "flow://schema",
+        "secret://secrets",
+        "ui://selenium-flow/component",
+        "prompt://selenium-flow/build_flow.md",
+        "agent://selenium-flow/explorer.md",
+        "prompt://selenium-flow/_index.json",
+    ],
+)
 async def test_what_the_server_wrote_is_not_scanned(monkeypatch, uri):  # ruling 16
     from fastmcp.resources import ResourceContent
 
@@ -802,7 +915,9 @@ async def test_what_the_server_wrote_is_not_scanned(monkeypatch, uri):  # ruling
         workspaces.scrubber.close()
 
 
-async def test_with_secrets_off_a_read_is_the_very_result(monkeypatch):  # Review Focus 1
+async def test_with_secrets_off_a_read_is_the_very_result(
+    monkeypatch,
+):  # Review Focus 1
     from fastmcp.resources import ResourceContent
 
     middleware, workspaces, _ = _scrubbed_server(monkeypatch, None)
@@ -835,7 +950,9 @@ async def test_a_read_whose_scrub_fails_answers_the_fixed_sentence(monkeypatch, 
         workspaces.scrubber.close()
 
 
-async def test_a_read_whose_scrub_fails_reaches_the_client_as_the_sentence(server, monkeypatch):
+async def test_a_read_whose_scrub_fails_reaches_the_client_as_the_sentence(
+    server, monkeypatch
+):
     """Through the whole server: `Explained` passes the sentence on, and
     `read_resource` says it too."""
     from kubed.selenium_flow import faults
@@ -852,7 +969,9 @@ async def test_a_read_whose_scrub_fails_reaches_the_client_as_the_sentence(serve
             await c.read_resource("workspace://files/notes.txt")
         assert faults.SCRUB_FAILED in str(raised.value)
         mirrored = await c.call_tool(
-            "read_resource", {"uri": "workspace://files/notes.txt"}, raise_on_error=False
+            "read_resource",
+            {"uri": "workspace://files/notes.txt"},
+            raise_on_error=False,
         )
     assert mirrored.is_error and faults.SCRUB_FAILED in _text_of(mirrored)
     assert not leaks(_text_of(mirrored))
@@ -870,7 +989,9 @@ async def test_a_kept_file_read_as_text_is_scrubbed_whatever_its_extension(
     uri = f"workspace://files/{name}"
     async with Client(server.mcp.server) as c:
         read = _contents(await c.read_resource(uri))
-        tool = _text_of(await c.call_tool("read_resource", {"uri": uri}, raise_on_error=False))
+        tool = _text_of(
+            await c.call_tool("read_resource", {"uri": uri}, raise_on_error=False)
+        )
     for said in (read, tool):
         assert not leaks(said), said
         assert MARKED in said, said
@@ -881,9 +1002,13 @@ async def test_bytes_of_any_type_that_are_utf8_are_scrubbed(monkeypatch):
 
     middleware, workspaces, _ = _scrubbed_server(monkeypatch, SCOPES)
     try:
-        _, read = await _through(middleware, "workspace://files/x.bin", [
-            ResourceContent(f"a {VALUE}".encode(), "application/x-unknown"),
-        ])
+        _, read = await _through(
+            middleware,
+            "workspace://files/x.bin",
+            [
+                ResourceContent(f"a {VALUE}".encode(), "application/x-unknown"),
+            ],
+        )
         assert read.contents[0].content == f"a {MARKED}".encode()
     finally:
         workspaces.scrubber.close()
@@ -896,9 +1021,13 @@ async def test_binary_bytes_that_are_not_utf8_pass_as_the_same_object(monkeypatc
     image = b"\x89PNG\r\n\x1a\n" + VALUE.encode()
     try:
         for media in ("image/png", "application/octet-stream"):
-            served, read = await _through(middleware, "workspace://files/x.png", [
-                ResourceContent(image, media),
-            ])
+            served, read = await _through(
+                middleware,
+                "workspace://files/x.png",
+                [
+                    ResourceContent(image, media),
+                ],
+            )
             assert read is served and read.contents[0].content is image
     finally:
         workspaces.scrubber.close()
@@ -913,9 +1042,13 @@ async def test_text_bytes_that_are_not_utf8_are_scrubbed_all_the_same(monkeypatc
     data = "caf\xe9 ".encode("latin-1") + VALUE.encode()
     try:
         _, read = await _through(
-            middleware, "workspace://files/notes.txt", [ResourceContent(data, "text/plain")]
+            middleware,
+            "workspace://files/notes.txt",
+            [ResourceContent(data, "text/plain")],
         )
-        assert read.contents[0].content == "caf\xe9 ".encode("latin-1") + MARKED.encode()
+        assert (
+            read.contents[0].content == "caf\xe9 ".encode("latin-1") + MARKED.encode()
+        )
     finally:
         workspaces.scrubber.close()
 

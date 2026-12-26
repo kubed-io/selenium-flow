@@ -22,6 +22,7 @@ PLACEHOLDER = (
     "<h1>Selenium Flow</h1>\n"
 )
 
+
 # Sent with the page, placeholder included. A page that can drive every browser
 # is not one to let any site frame (clickjacking), so framing is off unless an
 # origin is listed in `security.frame_ancestors`.
@@ -179,9 +180,7 @@ def mount(
         """
         if not ui_built("admin"):
             return HTMLResponse(PLACEHOLDER, headers=secure)
-        html, etag = page_with_etag(
-            "admin", CONSOLE=console, MOUNT=prefix, OIDC=oidc
-        )
+        html, etag = page_with_etag("admin", CONSOLE=console, MOUNT=prefix, OIDC=oidc)
         # no-cache is "ask every time", and the ETag makes the ask cheap: a
         # rebuilt UI is picked up on the next load, an unchanged one is a 304.
         headers = {"Cache-Control": "no-cache", "ETag": etag, **secure}

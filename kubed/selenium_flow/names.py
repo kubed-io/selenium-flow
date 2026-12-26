@@ -225,9 +225,9 @@ def retired_uri(uri) -> None:
     text = str(uri or "")
     for old, new in MOVED:
         if old.endswith("://"):
-            rest = text[len(old):] if text.startswith(old) else None
+            rest = text[len(old) :] if text.startswith(old) else None
         elif text == old or text.startswith((old + "/", old + "?")):
-            rest = text[len(old):]
+            rest = text[len(old) :]
         else:
             rest = None
         if rest is None:

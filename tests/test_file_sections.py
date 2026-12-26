@@ -91,7 +91,9 @@ def test_the_root_lists_files_and_names_two_folders(store):
 
 
 def test_a_moved_download_uri_says_where_it_went():  # Review Focus 1
-    with pytest.raises(ValueError, match=re.escape("is now `session://downloads/export.csv`")):
+    with pytest.raises(
+        ValueError, match=re.escape("is now `session://downloads/export.csv`")
+    ):
         files.parse_uri("workspace://files/downloads/export.csv")
 
 
@@ -99,14 +101,19 @@ def test_the_root_never_asks_the_grid(store):  # ruling 10, Review Focus 4
     class Down:
         def files(self, _session_id):
             raise requests.ConnectionError("grid down")
+
     store.write_file(S, "report.pdf", b"p")
     got = files.root(actions(Down()), FakeWorkspaces(), store, TOKEN, S)
     assert [f["name"] for f in got["files"]] == ["report.pdf"]
 
 
 def test_without_a_data_dir_files_is_off_even_with_a_browser():
-    for read in (lambda: files.root(actions(), FakeWorkspaces(), None, TOKEN, S),
-                 lambda: files.folder(actions(), FakeWorkspaces(), None, TOKEN, S, "screenshots")):
+    for read in (
+        lambda: files.root(actions(), FakeWorkspaces(), None, TOKEN, S),
+        lambda: files.folder(
+            actions(), FakeWorkspaces(), None, TOKEN, S, "screenshots"
+        ),
+    ):
         with pytest.raises(ValueError, match=re.escape(files.OFF)):
             read()
 
@@ -115,7 +122,9 @@ def test_downloads_with_no_session_say_so(store):  # rulings 3, 8
     idle = FakeWorkspaces(browser="")
     for call in (
         lambda: files.folder(actions(), idle, store, TOKEN, S, "downloads"),
-        lambda: files.read_file(actions(), idle, store, "session://downloads/export.csv", S),
+        lambda: files.read_file(
+            actions(), idle, store, "session://downloads/export.csv", S
+        ),
         lambda: files.keep(actions(), idle, store, "session://downloads/export.csv", S),
     ):
         with pytest.raises(NoSession) as exc:
@@ -147,7 +156,9 @@ def test_the_admins_sections_still_answer_with_no_browser(store):  # Review Focu
 
 def test_every_entry_carries_its_own_uri_and_no_kept_flag(store):
     store.create_file(S, "shot.png", b"s", SCREENSHOTS_DIR)
-    shot = files.folder(actions(), FakeWorkspaces(), store, TOKEN, S, "screenshots")["files"][0]
+    shot = files.folder(actions(), FakeWorkspaces(), store, TOKEN, S, "screenshots")[
+        "files"
+    ][0]
     assert shot["uri"] == "workspace://files/screenshots/shot.png"
     assert "kept" not in shot
     assert shot["keep_with"] == 'keep_file("workspace://files/screenshots/shot.png")'
@@ -164,7 +175,9 @@ def test_the_same_name_in_two_folders_is_two_entries(store):
     store.create_file(S, "shot.png", b"new", SCREENSHOTS_DIR)
     got = files.sections(actions(), FakeWorkspaces(), store, TOKEN, S)
     assert [f["uri"] for f in got["files"]] == ["workspace://files/shot.png"]
-    assert [f["uri"] for f in got["screenshots"]] == ["workspace://files/screenshots/shot.png"]
+    assert [f["uri"] for f in got["screenshots"]] == [
+        "workspace://files/screenshots/shot.png"
+    ]
 
 
 def test_sections_are_newest_first_and_name_the_app_component(store, tmp_path):
@@ -172,7 +185,9 @@ def test_sections_are_newest_first_and_name_the_app_component(store, tmp_path):
 
     for i, n in enumerate(["old.png", "new.png"]):
         store.create_file(S, n, b"x", SCREENSHOTS_DIR)
-        os.utime(tmp_path / S / "screenshots" / n, (1_700_000_000 + i, 1_700_000_000 + i))
+        os.utime(
+            tmp_path / S / "screenshots" / n, (1_700_000_000 + i, 1_700_000_000 + i)
+        )
     got = files.sections(actions(), FakeWorkspaces(), store, TOKEN, S)
     assert got["component"] == "fileSections"
     assert [f["name"] for f in got["screenshots"]] == ["new.png", "old.png"]
@@ -193,7 +208,9 @@ def test_each_folder_signs_its_own_route(store):
 
 def test_keeping_a_screenshot_moves_it_into_files(store):
     store.create_file(S, "shot.png", b"png", SCREENSHOTS_DIR)
-    got = files.keep(actions(), FakeWorkspaces(), store, "workspace://files/screenshots/shot.png", S)
+    got = files.keep(
+        actions(), FakeWorkspaces(), store, "workspace://files/screenshots/shot.png", S
+    )
     assert got["uri"] == "workspace://files/shot.png"
     assert got["from"] == "workspace://files/screenshots/shot.png"
     assert store.read_file(S, "shot.png") == b"png"
@@ -203,7 +220,9 @@ def test_keeping_a_screenshot_moves_it_into_files(store):
 def test_a_moved_screenshot_never_overwrites_a_kept_file(store):
     store.write_file(S, "shot.png", b"kept earlier")
     store.create_file(S, "shot.png", b"new", SCREENSHOTS_DIR)
-    got = files.keep(actions(), FakeWorkspaces(), store, "workspace://files/screenshots/shot.png", S)
+    got = files.keep(
+        actions(), FakeWorkspaces(), store, "workspace://files/screenshots/shot.png", S
+    )
     assert got["name"] == "shot (1).png"
     assert store.read_file(S, "shot.png") == b"kept earlier"
     assert store.read_file(S, "shot (1).png") == b"new"
@@ -212,7 +231,9 @@ def test_a_moved_screenshot_never_overwrites_a_kept_file(store):
 def test_keeping_a_download_copies_it_and_replaces_a_same_named_file(store):
     store.write_file(S, "export.csv", b"old copy")
     grid = FakeGrid(DOWNLOADS, b"fresh")
-    got = files.keep(actions(grid), FakeWorkspaces(), store, "session://downloads/export.csv", S)
+    got = files.keep(
+        actions(grid), FakeWorkspaces(), store, "session://downloads/export.csv", S
+    )
     assert got["uri"] == "workspace://files/export.csv"
     assert store.read_file(S, "export.csv") == b"fresh"
     assert grid.reads == [("abc", "export.csv")]
@@ -220,29 +241,47 @@ def test_keeping_a_download_copies_it_and_replaces_a_same_named_file(store):
 
 @pytest.mark.parametrize("name", ["screenshots", "downloads"])
 def test_a_reserved_name_lands_beside_itself(store, name):
-    got = files.keep(actions(), FakeWorkspaces(), store, f"session://downloads/{name}", S)
+    got = files.keep(
+        actions(), FakeWorkspaces(), store, f"session://downloads/{name}", S
+    )
     assert got["name"] == f"{name} (1)"
 
 
 def test_keeping_a_file_already_in_files_answers_with_it(store):
     store.write_file(S, "report.pdf", b"p")
-    got = files.keep(actions(), FakeWorkspaces(), store, "workspace://files/report.pdf", S)
+    got = files.keep(
+        actions(), FakeWorkspaces(), store, "workspace://files/report.pdf", S
+    )
     assert got["uri"] == "workspace://files/report.pdf"
 
 
 def test_keeping_a_screenshot_that_is_gone_says_where_to_look(store):
     with pytest.raises(ValueError, match="workspace://files/screenshots"):
-        files.keep(actions(), FakeWorkspaces(), store, "workspace://files/screenshots/nope.png", S)
+        files.keep(
+            actions(),
+            FakeWorkspaces(),
+            store,
+            "workspace://files/screenshots/nope.png",
+            S,
+        )
 
 
 def test_keeping_a_download_with_no_browser_is_refused(store):
     with pytest.raises(ValueError, match=re.escape(files.NO_DOWNLOADS)):
-        files.keep(actions(), FakeWorkspaces(browser=""), store, "session://downloads/export.csv", S)
+        files.keep(
+            actions(),
+            FakeWorkspaces(browser=""),
+            store,
+            "session://downloads/export.csv",
+            S,
+        )
 
 
 def test_keeping_refuses_when_there_is_nowhere_to_keep():
     with pytest.raises(ValueError, match="DATA_DIR"):
-        files.keep(actions(), FakeWorkspaces(), None, "workspace://files/screenshots/a.png", S)
+        files.keep(
+            actions(), FakeWorkspaces(), None, "workspace://files/screenshots/a.png", S
+        )
 
 
 def test_a_screenshot_that_cannot_be_removed_leaves_no_copy_behind(store, monkeypatch):
@@ -261,7 +300,13 @@ def test_a_screenshot_that_cannot_be_removed_leaves_no_copy_behind(store, monkey
     monkeypatch.setattr(flows.LocalFlowStore, "delete_file", refuse)
 
     with pytest.raises(PermissionError):
-        files.keep(actions(), FakeWorkspaces(), store, "workspace://files/screenshots/shot.png", S)
+        files.keep(
+            actions(),
+            FakeWorkspaces(),
+            store,
+            "workspace://files/screenshots/shot.png",
+            S,
+        )
     assert store.files(S) == []
     assert [f["name"] for f in store.files(S, SCREENSHOTS_DIR)] == ["shot.png"]
 
@@ -288,7 +333,13 @@ def test_a_screenshot_removed_by_someone_else_during_the_move_leaves_no_copy_beh
     monkeypatch.setattr(flows.LocalFlowStore, "delete_file", raced)
 
     with pytest.raises(ValueError, match="no screenshot called"):
-        files.keep(actions(), FakeWorkspaces(), store, "workspace://files/screenshots/shot.png", S)
+        files.keep(
+            actions(),
+            FakeWorkspaces(),
+            store,
+            "workspace://files/screenshots/shot.png",
+            S,
+        )
     assert store.files(S) == []
     assert store.files(S, SCREENSHOTS_DIR) == []
 
@@ -299,7 +350,9 @@ def test_a_screenshot_removed_by_someone_else_during_the_move_leaves_no_copy_beh
 def test_a_screenshot_is_kept_in_screenshots_with_a_link(store):
     got = files.keep_made(S, store, "screenshot.png", b"p", TOKEN, folder="screenshots")
     assert got["uri"] == "workspace://files/screenshots/screenshot.png"
-    again = files.keep_made(S, store, "screenshot.png", b"q", TOKEN, folder="screenshots")
+    again = files.keep_made(
+        S, store, "screenshot.png", b"q", TOKEN, folder="screenshots"
+    )
     assert again["name"] == "screenshot (1).png"
 
 
@@ -327,7 +380,9 @@ def test_any_file_can_be_read_back_by_its_uri(store, uri, expected):
 
 def test_reading_a_name_nobody_has_is_the_callers_mistake(store):
     with pytest.raises(ValueError, match=r"workspace://files"):
-        files.read_file(actions(), FakeWorkspaces(), store, "workspace://files/nope.pdf", S)
+        files.read_file(
+            actions(), FakeWorkspaces(), store, "workspace://files/nope.pdf", S
+        )
 
 
 def test_clearing_screenshots_reports_how_many(store):
@@ -339,6 +394,8 @@ def test_clearing_screenshots_reports_how_many(store):
 
 def test_json_for_keep_with_survives_a_quote_in_a_name(store):
     store.create_file(S, 'Q4 "final".png', b"1", SCREENSHOTS_DIR)
-    entry = files.folder(actions(), FakeWorkspaces(), store, TOKEN, S, "screenshots")["files"][0]
+    entry = files.folder(actions(), FakeWorkspaces(), store, TOKEN, S, "screenshots")[
+        "files"
+    ][0]
     call = entry["keep_with"]
-    assert json.loads(call[len("keep_file("):-1]) == entry["uri"]
+    assert json.loads(call[len("keep_file(") : -1]) == entry["uri"]

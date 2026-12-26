@@ -229,13 +229,17 @@ class Subscriber:
                         # page data.
                         log.warning(
                             "bidi: subscriber %s's on_drop failed (%s)",
-                            self.name, type(exc).__name__,
+                            self.name,
+                            type(exc).__name__,
                         )
             if not self._full:
                 self._full = True
                 log.warning(
                     "bidi: subscriber %s fell behind (%d events, %d bytes waiting); "
-                    "dropping until it catches up", self.name, self._depth, self._bytes,
+                    "dropping until it catches up",
+                    self.name,
+                    self._depth,
+                    self._bytes,
                 )
             return
         self._queue.append((method, params, at, size))
@@ -305,7 +309,8 @@ class Subscriber:
                 log.warning(
                     "bidi: subscriber %s's handler failed (%s); failures of "
                     "that type are not logged again until one succeeds",
-                    self.name, kind,
+                    self.name,
+                    kind,
                 )
         else:
             self._failing = None

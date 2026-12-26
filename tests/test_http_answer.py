@@ -21,7 +21,7 @@ from starlette.routing import Route
 from starlette.testclient import TestClient
 
 from kubed.selenium_flow.http import answer
-from kubed.selenium_flow.principal import ADMIN
+from kubed.selenium_flow.principal import TOKEN as TOKEN_PRINCIPAL
 
 from .conftest import TOKEN
 
@@ -137,7 +137,9 @@ def _probe(token, seen):
     return Starlette(routes=[Route("/p", route, methods=["POST"])])
 
 
-@pytest.mark.parametrize(("token", "principal"), [(TOKEN, ADMIN), (None, None)])
+@pytest.mark.parametrize(
+    ("token", "principal"), [(TOKEN, TOKEN_PRINCIPAL), (None, None)]
+)
 def test_a_rest_caller_is_the_admin_when_there_is_a_token(token, principal):
     """Only a token holder gets past the check, so that is who is calling."""
     seen = []
@@ -170,7 +172,9 @@ def test_a_malformed_json_body_does_not_open_a_browser(server, monkeypatch):
 
 def test_a_deeply_nested_json_body_is_400_not_a_plain_text_500(client):
     response = client.post(
-        "/browser", content=b"[" * 200_000, headers={**AUTH, "Content-Type": "application/json"}
+        "/browser",
+        content=b"[" * 200_000,
+        headers={**AUTH, "Content-Type": "application/json"},
     )
     assert response.status_code == 400
     assert "error" in response.json()
