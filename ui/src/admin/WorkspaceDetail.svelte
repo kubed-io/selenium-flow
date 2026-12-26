@@ -488,11 +488,11 @@
   <!-- The session tabs, a divider, then the workspace's: only the first five follow the chips. -->
   <div class="tabs subtabs" id="workspaceTabs" role="tablist">
     <button id="tabSession" role="tab" aria-selected={tab === 'session'} onclick={() => to('session')}>Session</button>
-    <button id="tabLive" role="tab" aria-selected={tab === 'live'} aria-disabled={!!unavailable} title={unavailable ?? undefined} class:muted={!!unavailable}
+    <button id="tabLive" role="tab" aria-selected={tab === 'live'} aria-disabled={!!unavailable} title={unavailable ?? undefined} class={{ muted: !!unavailable }}
             onclick={() => { if (!unavailable) to('live') }}>Live</button>
-    <button id="tabConsole" role="tab" aria-selected={tab === 'console'} aria-disabled={captureOff} title={captureOff ? CAPTURE_OFF : undefined} class:muted={captureOff}
+    <button id="tabConsole" role="tab" aria-selected={tab === 'console'} aria-disabled={captureOff} title={captureOff ? CAPTURE_OFF : undefined} class={{ muted: captureOff }}
             onclick={() => { if (!captureOff) to('console') }}>Console <span id="consoleTotal" class="count">{consoleTotal}</span></button>
-    <button id="tabNetwork" role="tab" aria-selected={tab === 'network'} aria-disabled={captureOff} title={captureOff ? CAPTURE_OFF : undefined} class:muted={captureOff}
+    <button id="tabNetwork" role="tab" aria-selected={tab === 'network'} aria-disabled={captureOff} title={captureOff ? CAPTURE_OFF : undefined} class={{ muted: captureOff }}
             onclick={() => { if (!captureOff) to('network') }}>Network <span id="networkTotal" class="count">{networkTotal}</span></button>
     <button id="tabSiteData" role="tab" aria-selected={tab === 'site-data'} onclick={() => to('site-data')}>Site data <span id="siteDataTotal" class="count">{siteDataTotal}</span></button>
     <span class="divider" aria-hidden="true"></span>

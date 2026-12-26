@@ -54,7 +54,7 @@
 
 {#snippet line(r: RequestRow)}
   <span class="method small">{r.method}</span>
-  <span class="status small" class:bad={isFailed(r)}>{statusText(r)}</span>
+  <span class={['status small', { bad: isFailed(r) }]}>{statusText(r)}</span>
   <span class="url grow">{hostPath(r.url)}</span>
   {#if r.took_ms !== null}<span class="small muted">{r.took_ms} ms</span>{/if}
 {/snippet}

@@ -82,7 +82,7 @@
   </span>
 {/snippet}
 
-<div class="livepane" class:full bind:this={pane}>
+<div class={['livepane', { full }]} bind:this={pane}>
   {#if view?.unavailable}
     <p class="empty">{view.unavailable}</p>
   {:else}
@@ -96,7 +96,7 @@
         <span class="pill">connecting</span>
       {/if}
       <span class="grow"></span>
-      <span class="controls row" class:dim={!up}>
+      <span class={['controls row', { dim: !up }]}>
         {@render toggle()}
         {@render paste()}
         {#if full}
@@ -107,7 +107,7 @@
       </span>
     </div>
     <div class="screenbox">
-      <div class="screen" class:connecting={view?.state === 'connecting'} class:connected={up} class:control class:down={view?.state === 'disconnected'} bind:this={screen}></div>
+      <div class={['screen', { connecting: view?.state === 'connecting', connected: up, control, down: view?.state === 'disconnected' }]} bind:this={screen}></div>
       {#if view?.state === 'disconnected'}
         <button type="button" class="reconnect" onclick={() => void view?.connect()}>Reconnect</button>
       {/if}

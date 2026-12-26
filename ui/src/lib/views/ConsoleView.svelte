@@ -31,7 +31,7 @@
     <ul class="entries">
       {#each rows as e (e.seq)}
         <li class="entry">
-          <span class="pill level" class:warn={e.level === 'warn' || e.level === 'warning'} class:err={isError(e)}>{e.level}</span>
+          <span class={['pill level', { warn: e.level === 'warn' || e.level === 'warning', err: isError(e) }]}>{e.level}</span>
           <span class="text grow">{e.text}</span>
           <span class="small muted">{clock(e.at)}</span>
         </li>
