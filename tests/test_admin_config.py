@@ -271,7 +271,6 @@ def test_a_sensitive_setting_set_in_place_cannot_be_mapped_by_name(
     )
 
 
-@pytest.mark.xfail(strict=True, reason="SEC-84: not built yet")
 def test_a_link_pointed_at_a_denied_file_after_the_load_is_refused_at_the_read(
     tmp_path, monkeypatch, caplog
 ):

@@ -407,6 +407,12 @@ class Configs:
     def enabled(self) -> bool:
         return self._layout is not None
 
+    @property
+    def denied(self) -> Denied:
+        """What no mapping may name, whose rule also runs at every read of a
+        mapped key (SEC-84)."""
+        return self._denied
+
     def _path(self, name: str) -> Path:
         if self._layout is None:
             raise Conflict(OFF)

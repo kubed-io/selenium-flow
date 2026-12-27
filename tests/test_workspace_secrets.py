@@ -9,14 +9,14 @@ from types import SimpleNamespace
 import pytest
 
 from kubed.selenium_flow import binding, faults, redaction, secrets
-from kubed.selenium_flow.config import SecretsSettings
+from kubed.selenium_flow.config import SecretsSettings, leaves
 from kubed.selenium_flow.flows.store import LocalFlowStore
 from kubed.selenium_flow.names import CONFIG_FILE
 from kubed.selenium_flow.secrets import Catalogue, FilesystemSource, WorkspaceMappings
-from kubed.selenium_flow.workspace.config import Configs
+from kubed.selenium_flow.workspace.config import Configs, server_credentials
 from kubed.selenium_flow.workspace.scrub import Scrubber
 
-from .fakes import MappedSource
+from .fakes import MappedSource, quick
 from .test_secrets import make_secret
 
 A = "https://a.example.com"
@@ -215,12 +215,20 @@ def test_a_workspace_secret_naming_no_site_is_told_to_fix_its_workspace_yaml():
 # ---- the mapping kind: a workspace.yaml's secrets.entries --------------------
 
 
-def mapped_catalogue(configs):
+def connections(environ=None):
+    """kubed-mcp's connections, reading ``environ`` for an `env://` key."""
+    return quick(environ=environ or {}).connections
+
+
+def mapped_catalogue(configs, environ=None):
     return Catalogue(
         [],
         clock=lambda: clock[0],
         workspace_sources=WorkspaceMappings.build(
-            SecretsSettings(), config_file=None, configs=configs
+            SecretsSettings(),
+            config_file=None,
+            configs=configs,
+            connections=connections(environ),
         ),
     )
 
@@ -233,7 +241,9 @@ def test_a_mapped_file_is_a_secret_of_its_workspace_alone(tmp_path, configs):
         "a",
         app={"allowed_urls": [A], "keys": {"password": {"file": str(key)}}},
     )
-    catalogue = secrets.from_settings(SecretsSettings(), None, configs)
+    catalogue = secrets.from_settings(
+        SecretsSettings(), None, configs, connections=connections()
+    )
     assert catalogue.active
     entry = catalogue.view("a").entry("app")
     assert entry["origins"] == [{"source": "workspace", "location": "a/workspace.yaml"}]
@@ -273,9 +283,109 @@ def test_a_rotated_mapped_file_moves_the_revision(tmp_path, configs):
 
 def test_a_refused_config_or_an_unfoldered_name_maps_nothing(tmp_path, configs):
     write_config(tmp_path, "a", "secrets: [")
-    catalogue = secrets.from_settings(SecretsSettings(), None, configs)
+    catalogue = secrets.from_settings(
+        SecretsSettings(), None, configs, connections=connections()
+    )
     assert catalogue.view("a").listing()["count"] == 0
     assert catalogue.view("../x").listing()["count"] == 0
+
+
+def test_a_key_file_that_appears_later_binds(tmp_path, configs):
+    """SEC-15: listed missing, then read once it is there."""
+    key = tmp_path / "late"
+    mapping(tmp_path, "a", app={"allowed_urls": [A], "keys": {"p": {"file": str(key)}}})
+    catalogue = mapped_catalogue(configs)
+    assert catalogue.view("a").entry("app")["keys_unresolved"] == [
+        {"key": "p", "reason": f"file {key} is missing"}
+    ]
+    assert catalogue.view("a").value("app", "p") is None
+    key.write_text("late-123\n")
+    assert catalogue.view("a").value("app", "p") == "late-123"
+    clock[0] += secrets.CACHE_SECONDS + 1
+    assert "keys_unresolved" not in catalogue.view("a").entry("app")
+
+
+def test_an_env_key_reads_the_environment_the_server_loaded(tmp_path, configs):
+    mapping(tmp_path, "a", app={"allowed_urls": [A], "keys": {"p": {"env": "APP_P"}}})
+    catalogue = mapped_catalogue(configs, {"APP_P": "env-123"})
+    assert catalogue.view("a").value("app", "p") == "env-123"
+
+
+def _hopping(tmp_path):
+    """A workspace `a` whose secret maps `k` through the link `hop`, now at an
+    allowed file, and `j` to a plain file; the server's config references
+    `token`."""
+    (tmp_path / "token").write_text("t0ken-1")
+    (tmp_path / "allowed").write_text("allowed-1")
+    (tmp_path / "plain").write_text("plain-1")
+    (tmp_path / "hop").symlink_to(tmp_path / "allowed")
+    configs = Configs(
+        LocalFlowStore(tmp_path / "data"),
+        denied=server_credentials(
+            {"auth.token": f"file://{tmp_path}/token"}, leaves(), tmp_path
+        ),
+    )
+    mapping(
+        tmp_path,
+        "a",
+        app={
+            "allowed_urls": [A],
+            "keys": {
+                "k": {"file": str(tmp_path / "hop")},
+                "j": {"file": str(tmp_path / "plain")},
+            },
+        },
+    )
+    return mapped_catalogue(configs)
+
+
+def _repoint(link, at):
+    link.unlink()
+    link.symlink_to(at)
+
+
+def test_a_key_the_rule_refuses_at_the_read_is_listed_with_its_reason(tmp_path):
+    """SEC-84, SEC-15: the read runs the rule, so a repoint after the load is
+    caught; the secret's other key still binds."""
+    catalogue = _hopping(tmp_path)
+    assert catalogue.view("a").value("app", "k") == "allowed-1"
+    _repoint(tmp_path / "hop", tmp_path / "token")
+    clock[0] += secrets.CACHE_SECONDS + 1
+    view = catalogue.view("a")
+    assert view.entry("app")["keys_unresolved"] == [
+        {
+            "key": "k",
+            "reason": "it names one of the server's own credentials "
+            "(what auth.token references)",
+        }
+    ]
+    assert (view.value("app", "k"), view.value("app", "j")) == (None, "plain-1")
+    _repoint(tmp_path / "hop", tmp_path / "allowed")
+    clock[0] += secrets.CACHE_SECONDS + 1
+    assert "keys_unresolved" not in catalogue.view("a").entry("app")
+
+
+def test_a_refused_key_is_logged_once_per_reason(tmp_path, caplog):
+    """ERR-30: by its workspace, secret and key, never a path or a value."""
+    catalogue = _hopping(tmp_path)
+    assert catalogue.view("a").value("app", "k") == "allowed-1"  # loaded, then
+    _repoint(tmp_path / "hop", tmp_path / "token")
+    caplog.set_level(logging.WARNING)
+    for _ in range(10):
+        assert catalogue.view("a").value("app", "k") is None
+    _repoint(tmp_path / "hop", "/proc/self/environ")
+    assert catalogue.view("a").value("app", "k") is None
+    warned = [
+        r.getMessage()
+        for r in caplog.records
+        if r.levelname == "WARNING" and "credentials" in r.getMessage()
+    ]
+    assert len(warned) == 2
+    assert "(what auth.token references)" in warned[0]
+    assert "(the server's environment)" in warned[1]
+    for line in warned:
+        assert line.startswith("workspace a: secret app key k cannot be read: ")
+    assert str(tmp_path) not in caplog.text and "t0ken-1" not in caplog.text
 
 
 def test_a_scrub_reads_its_own_workspaces_secrets_and_never_anothers():
