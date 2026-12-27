@@ -218,6 +218,8 @@ def _referencing(tmp_path, monkeypatch, auth_token, extra=None):
         # Relative: taken against the working directory, as the load reads it.
         ("file://token", "file://{t}/token", "what auth.token references"),
         ("file://{t}/token", "env://VNC_PW", "what live.password references"),
+        # The file itself may hold a credential in place, such as `auth.token: abc`.
+        ("file://{t}/token", "file://{t}/conf.json", "the server's config file"),
     ],
 )
 def test_a_mapping_of_what_the_servers_config_references_is_refused(

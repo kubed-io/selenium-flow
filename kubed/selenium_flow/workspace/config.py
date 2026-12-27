@@ -322,12 +322,19 @@ class Denied(NamedTuple):
         if scheme == "env":
             which = self._env(rest)
         else:
+            given = self._absolute(Path(rest))
             try:
-                where = _real(self._absolute(Path(rest)))
+                real = _real(given)
             except (OSError, ValueError, RuntimeError):
                 return UNRESOLVABLE
+            # The path as written counts too: `/proc/self/fd/N` of a deleted
+            # file resolves to `<path> (deleted)`, yet opens the live file.
+            wheres = (real, Path(os.path.normpath(given)))
             paths = [(_resolved(self._absolute(p)), w) for p, w in self.paths]
-            which = next((w for p, w in paths if where.is_relative_to(p)), None)
+            which = next(
+                (w for p, w in paths if any(x.is_relative_to(p) for x in wheres)),
+                None,
+            )
         return None if which is None else CREDENTIAL.format(which=which)
 
     def refusal(self, config: WorkspaceConfig | None) -> str | None:
@@ -376,14 +383,18 @@ def _resolved(path: Path) -> Path:
 
 
 def server_credentials(
-    references: Mapping[str, str], settings: Iterable[Leaf], cwd: Path | None = None
+    references: Mapping[str, str],
+    settings: Iterable[Leaf],
+    cwd: Path | None = None,
+    config_file: str | None = None,
 ) -> Denied:
     """What a workspace may not map (SEC-84): the env name of each of
     ``settings`` the Settings tab hides (`config.hidden`), every `OTEL_`
-    variable, and, from the loaded config's record of its references, the
-    variable or the file each one names outside `secrets.entries`, whose
-    secrets a workspace may map. A relative path is resolved at each check
-    against ``cwd``, the working directory the load read it from."""
+    variable, ``config_file``, the file the config was read from, and, from
+    the loaded config's record of its references, the variable or the file
+    each one names outside `secrets.entries`, whose secrets a workspace may
+    map. A relative path is resolved at each check against ``cwd``, the
+    working directory the load read it from."""
     envs = [
         (leaf.env, f"the server's {leaf.path}") for leaf in settings if hidden(leaf)
     ]
@@ -393,6 +404,9 @@ def server_credentials(
         # (`/proc/self/environ`) would name them as surely as `env:` does.
         (PROC, "the server's environment"),
     ]
+    if config_file:
+        # It may hold any setting in place, such as `auth.token: abc`.
+        paths.append((Path(config_file), "the server's config file"))
     for path, reference in sorted(references.items()):
         if path.startswith("secrets.entries."):
             continue

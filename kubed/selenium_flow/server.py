@@ -331,7 +331,10 @@ class SeleniumMCP:
             admin=base + self.prefix if base else "",
             # The load read a relative `file://` against the working directory.
             denied=workspace_config.server_credentials(
-                self.mcp.config_references, leaves(), cwd=Path.cwd()
+                self.mcp.config_references,
+                leaves(),
+                cwd=Path.cwd(),
+                config_file=config_file(self.sources),
             ),
         )
         self.keepers = Keepers(

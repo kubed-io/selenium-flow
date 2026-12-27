@@ -500,6 +500,17 @@ def test_the_rule_resolves_the_path_itself(tmp_path, how):
     assert denied.rule(f"file://{tmp_path}/token2") is None
 
 
+def test_a_deleted_file_held_open_is_refused_by_its_path_under_proc(tmp_path):
+    """`/proc/self/fd/N` resolves to `<path> (deleted)`, yet opens the live file."""
+    held = tmp_path / "held"
+    held.write_text("t")
+    denied = config_module.server_credentials({}, settings.leaves(), tmp_path)
+    with held.open() as f:
+        held.unlink()
+        reason = denied.rule(f"file:///proc/self/fd/{f.fileno()}")
+    assert reason == OWN.format("the server's environment")
+
+
 def test_a_path_the_rule_cannot_resolve_is_refused(tmp_path):
     (tmp_path / "x").symlink_to(tmp_path / "y")
     (tmp_path / "y").symlink_to(tmp_path / "x")
