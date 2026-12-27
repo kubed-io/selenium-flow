@@ -831,6 +831,8 @@ def test_check_prints_no_credential_the_startup_log_scrubs(tmp_path, capsys, lis
     [
         ("oidc:\n  client_id: x\n", None, "oidc.client_id and oidc.admin_roles"),
         ("", {"REDIS_URL": "redis://r.example.com"}, "(env REDIS_URL)"),
+        # The load reads every reference, so check reads them too (CFG-39).
+        ("", {"AUTH_TOKEN": "file:///run/none-here/token"}, "auth.token (env "),
     ],
 )
 def test_check_refuses_what_the_build_refuses(

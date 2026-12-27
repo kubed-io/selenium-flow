@@ -6,12 +6,20 @@ cache; nothing is shadowed silently; only a bind slides the TTL; and a store
 that fails fails the view and the scrub.
 """
 
+import base64
+import re
 from types import SimpleNamespace
 
 import pytest
+from kubed.mcp import load_config
 
 from kubed.selenium_flow import faults, main, secrets
-from kubed.selenium_flow.config import ConfigError, SecretEntry, SecretsSettings
+from kubed.selenium_flow.config import (
+    SECTIONS,
+    ConfigError,
+    SecretEntry,
+    SecretsSettings,
+)
 from kubed.selenium_flow.secrets import (
     SHADOWED,
     Catalogue,
@@ -298,17 +306,37 @@ def test_a_kind_that_wants_what_the_server_does_not_give_stops_the_boot():
         secrets.from_settings(SecretsSettings())
 
 
-def test_a_bad_temp_key_stops_the_boot_without_its_content(tmp_path):
+def _keyed(tmp_path, text):
+    """The temp key's file holding ``text``, and the flags of a config whose
+    `secrets.temp.key` references it."""
     key = tmp_path / "temp.key"
-    key.write_text("c2hvcnQ=")
+    key.write_text(text)
+    conf = tmp_path / "c.yaml"
+    conf.write_text(f"secrets:\n  temp:\n    key: file://{key}\n")
+    return key, ["--config-file", str(conf)]
+
+
+def test_a_temp_key_not_of_32_bytes_stops_the_boot_naming_its_reference(tmp_path):
+    short = base64.b64encode(bytes(31)).decode()
+    key, argv = _keyed(tmp_path, short)
     with pytest.raises(ConfigError) as refused:
-        SeleniumMCP(
-            {
-                "grid": {"url": "http://grid.invalid:4444"},
-                "secrets": {"temp": {"key": {"file": str(key)}}},
-            }
-        )
-    assert str(key) in str(refused.value) and "c2hvcnQ" not in str(refused.value)
+        SeleniumMCP(argv=argv, environ={})
+    assert str(refused.value) == (
+        f"secrets.temp.key: the key in file://{key} is not base64 of 32 bytes"
+    )
+
+
+def test_a_temp_key_of_32_bytes_seals(tmp_path):
+    _key, argv = _keyed(tmp_path, base64.b64encode(bytes(range(32))).decode())
+    assert SeleniumMCP(argv=argv, environ={}).temp_secrets.encrypted
+
+
+def test_a_temp_key_gone_between_the_load_and_the_build_stops_the_boot(tmp_path):
+    key, argv = _keyed(tmp_path, base64.b64encode(bytes(range(32))).decode())
+    loaded = load_config(sections=SECTIONS, argv=argv, environ={})
+    key.unlink()
+    with pytest.raises(ConfigError, match=re.escape("secrets.temp.key (file ")):
+        SeleniumMCP(loaded=loaded, components=())
 
 
 def test_a_server_always_has_the_temp_kinds():

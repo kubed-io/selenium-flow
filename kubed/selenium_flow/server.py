@@ -328,7 +328,7 @@ class SeleniumMCP:
         self.configs = workspace_config.Configs(
             self.flows,
             admin=base + self.prefix if base else "",
-            denied=workspace_config.server_credentials(settings),
+            denied=workspace_config.server_credentials(self.mcp.config_references),
         )
         self.keepers = Keepers(
             [
@@ -352,7 +352,7 @@ class SeleniumMCP:
                     settings.redis.password
                     and settings.redis.password.get_secret_value()
                 ),
-                environ=(environ if environ is not None else secrets.process_environ()),
+                reference=self.mcp.config_references.get("secrets.temp.key"),
             )
         except ValueError as exc:
             raise ConfigError(str(exc)) from None

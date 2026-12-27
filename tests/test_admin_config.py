@@ -150,70 +150,100 @@ def _mapping(ref):
     )
 
 
-@pytest.mark.parametrize(
-    "kind", ["token", "service-account", "temp-file", "temp-env", "environ"]
-)
+@pytest.mark.parametrize("kind", ["token", "service-account", "environ"])
 def test_a_save_that_names_a_server_credential_is_a_400_and_keeps_the_file(
     tmp_path, kind
 ):
     from kubed.selenium_flow.server import SeleniumMCP
 
-    key = tmp_path / "temp.key"
-    key.write_text(TEMP_KEY)
-    which, ref, secrets, environ, value = {
-        "token": ("the server token", {"env": "AUTH_TOKEN"}, {}, None, TOKEN),
+    which, ref = {
+        "token": ("the server token", {"env": "AUTH_TOKEN"}),
         "service-account": (
             "the service-account token",
             {"file": SERVICE_ACCOUNT_TOKEN},
-            {},
-            None,
-            None,
-        ),
-        "temp-file": (
-            "the temp-secret key",
-            {"file": str(key)},
-            {"temp": {"key": {"file": str(key)}}},
-            None,
-            TEMP_KEY,
-        ),
-        "temp-env": (
-            "the temp-secret key",
-            {"env": "SF_TEMP_KEY"},
-            {"temp": {"key": {"env": "SF_TEMP_KEY"}}},
-            {"SF_TEMP_KEY": TEMP_KEY},
-            TEMP_KEY,
         ),
         # The process's environment holds AUTH_TOKEN: a file naming it is refused too.
-        "environ": (
-            "the server's environment",
-            {"file": "/proc/self/environ"},
-            {},
-            None,
-            TOKEN,
-        ),
+        "environ": ("the server's environment", {"file": "/proc/self/environ"}),
     }[kind]
-    conf = {
-        "grid": {"url": "http://grid.invalid:4444"},
-        "auth": {"token": TOKEN},
-        "data": {"dir": str(tmp_path / "flows")},
-        "secrets": secrets,
-    }
-    if environ:
-        # A server handed an environment reads its settings from a file.
-        (tmp_path / "conf.json").write_text(json.dumps(conf))
-        server = SeleniumMCP(
-            argv=[], environ=environ | {"CONFIG_FILE": str(tmp_path / "conf.json")}
-        )
-    else:
-        server = SeleniumMCP(conf)
+    server = SeleniumMCP(
+        {
+            "grid": {"url": "http://grid.invalid:4444"},
+            "auth": {"token": TOKEN},
+            "data": {"dir": str(tmp_path / "flows")},
+        }
+    )
     client = TestClient(server.mcp.server.http_app())
     assert client.put(url(), json={"text": VALID}, headers=AUTH).status_code == 200
     resp = client.put(url(), headers=AUTH, json={"text": _mapping(ref)})
     assert resp.status_code == 400
     assert _clause("k", which) in resp.json()["error"]
-    if value:
-        assert value not in resp.json()["error"]
+    assert TOKEN not in resp.json()["error"]
     assert client.get(url(), headers=AUTH).json()["text"] == VALID
+
+
+def _referencing(tmp_path, monkeypatch, auth_token):
+    """A server whose config references its token and VNC password, with a
+    secret of its own read from `served`; the working directory is
+    ``tmp_path``."""
+    from kubed.selenium_flow.server import SeleniumMCP
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "token").write_text(TOKEN)
+    (tmp_path / "served").write_text("s3rved")
+    (tmp_path / "link").symlink_to(tmp_path / "token")
+    conf = {
+        "data": {"dir": str(tmp_path / "flows")},
+        "secrets": {
+            "entries": {"app": {"keys": {"password": f"file://{tmp_path}/served"}}}
+        },
+    }
+    (tmp_path / "conf.json").write_text(json.dumps(conf))
+    environ = {
+        "CONFIG_FILE": str(tmp_path / "conf.json"),
+        "GRID_URL": "http://grid.invalid:4444",
+        "AUTH_TOKEN": auth_token,
+        "LIVE_PASSWORD": "env://VNC_PW",
+        "VNC_PW": "vnc-pw",
+    }
+    return SeleniumMCP(argv=[], environ=environ)
+
+
+@pytest.mark.parametrize(
+    "auth_token, mapped, which",
+    [
+        ("file://{t}/token", {"file": "{t}/token"}, "what auth.token references"),
+        ("file://{t}/token", {"file": "{t}/link"}, "what auth.token references"),
+        # Relative: taken against the working directory, as the load reads it.
+        ("file://token", {"file": "{t}/token"}, "what auth.token references"),
+        ("file://{t}/token", {"env": "VNC_PW"}, "what live.password references"),
+    ],
+)
+def test_a_mapping_of_what_the_servers_config_references_is_refused(
+    tmp_path, monkeypatch, auth_token, mapped, which
+):
+    """SEC-84: on save, and on load from a file placed by hand (WS-68)."""
+    server = _referencing(tmp_path, monkeypatch, auth_token.format(t=tmp_path))
+    ref = {kind: where.format(t=tmp_path) for kind, where in mapped.items()}
+    client = TestClient(server.mcp.server.http_app())
+    resp = client.put(url(), headers=AUTH, json={"text": _mapping(ref)})
+    assert (resp.status_code, _clause("k", which) in resp.json()["error"]) == (
+        400,
+        True,
+    )
+    folder = tmp_path / "flows" / "workspaces" / KEY
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / CONFIG_FILE).write_text(_mapping(ref))
+    assert _clause("k", which) in str(server.configs.refusal(KEY))
+
+
+def test_a_mapping_of_a_file_only_a_served_secret_references_is_saved(
+    tmp_path, monkeypatch
+):
+    server = _referencing(tmp_path, monkeypatch, f"file://{tmp_path}/token")
+    client = TestClient(server.mcp.server.http_app())
+    text = _mapping({"file": f"{tmp_path}/served"})
+    resp = client.put(url(), headers=AUTH, json={"text": text})
+    assert (resp.status_code, resp.json()["error"]) == (200, None)
 
 
 @pytest.mark.parametrize(

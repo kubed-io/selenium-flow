@@ -177,22 +177,37 @@ class SecretEntry(Section):
         return key_names(keys)
 
 
-class TempKeyFile(Section):
-    file: str
-
-
-class TempKeyEnv(Section):
-    env: str
-
-
 class TempSettings(Section):
     """Temp secrets' settings: the key that seals their values, if any.
 
-    A file or an env var naming the key, never the key: `{value}` matches
-    neither and is refused. `temp_secrets.read_key` reads it at boot.
+    A reference only, which must find the key at boot (CFG-63);
+    `temp_secrets.read_key` reads it when the server is built.
     """
 
-    key: TempKeyFile | TempKeyEnv | None = None
+    key: SecretStr | None = Field(None, references=True)
+
+    @field_validator("key", mode="before")
+    @classmethod
+    def _a_reference(cls, value):
+        """A reference arrives as a secret string; text in place as a `str`,
+        and the old mappings as a `dict`. Never quotes what it refuses."""
+        if isinstance(value, dict) and "file" in value:
+            raise ValueError(
+                "secrets.temp.key: `{file: <path>}` is no longer read: "
+                "write `file://<path>`"
+            )
+        if isinstance(value, dict) and "env" in value:
+            raise ValueError(
+                "secrets.temp.key: `{env: <NAME>}` is no longer read: "
+                "write `env://<NAME>`"
+            )
+        if isinstance(value, str) and not value.strip():
+            return None
+        if isinstance(value, (str, dict)):
+            raise ValueError(
+                "secrets.temp.key must be a reference: write env://NAME or file://PATH"
+            )
+        return value
 
 
 # Both sections are kubed-mcp's, extended where this server adds to them (AUTH-60).

@@ -704,6 +704,42 @@ def test_live_password_file_in_the_file_is_refused_in_its_own_words(tmp_path):
         loaded(["--config-file", path])
 
 
+# ---- the temp secrets' key (CFG-63) ----
+
+IN_PLACE = "secrets.temp.key must be a reference: write env://NAME or file://PATH"
+
+
+@pytest.mark.parametrize(
+    "shape, says",
+    [
+        ("hunter2", IN_PLACE),
+        (
+            "{file: /run/hunter2}",
+            "secrets.temp.key: `{file: <path>}` is no longer read: write `file://<path>`",
+        ),
+        (
+            "{env: HUNTER2}",
+            "secrets.temp.key: `{env: <NAME>}` is no longer read: write `env://<NAME>`",
+        ),
+        ("{value: hunter2}", IN_PLACE),
+    ],
+)
+def test_a_temp_key_that_is_no_reference_is_refused_without_its_value(
+    tmp_path, shape, says
+):
+    path = _file(tmp_path, f"secrets:\n  temp:\n    key: {shape}\n")
+    with pytest.raises(ValueError) as caught:
+        loaded(["--config-file", path])
+    text = str(caught.value)
+    assert says in text and "hunter2" not in text.lower()
+
+
+def test_a_temp_key_whose_reference_finds_nothing_stops_the_load(tmp_path):
+    path = _file(tmp_path, f"secrets:\n  temp:\n    key: file://{tmp_path}/none\n")
+    with pytest.raises(ValueError, match=re.escape("secrets.temp.key (file ")):
+        loaded(["--config-file", path])
+
+
 # ---- telemetry ----
 
 TELEMETRY = "http://pyroscope.example.com:4040"
