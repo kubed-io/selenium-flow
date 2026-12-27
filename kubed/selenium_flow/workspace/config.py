@@ -63,6 +63,10 @@ PROC = Path("/proc")
 # With `telemetry.otel` on, the standard OpenTelemetry variables configure the
 # server, `OTEL_EXPORTER_OTLP_HEADERS` a collector's login among them.
 OTEL_PREFIX = "OTEL_"
+# SEC-84's reasons.
+CREDENTIAL = "it names one of the server's own credentials ({which})"
+UNRESOLVABLE = "it names a path the server cannot resolve"
+ONLY_ENV_AND_FILE = "a workspace reads only `env://` and `file://`"
 
 
 class _Strict(BaseModel):
@@ -258,6 +262,8 @@ class Denied(NamedTuple):
     paths: tuple[tuple[Path, str], ...] = ()
     # Env name prefixes, matched with their case, as an env name is.
     env_prefixes: tuple[tuple[str, str], ...] = ()
+    # Where a relative path is taken from; None takes the process's at each check.
+    cwd: Path | None = None
 
     def _env(self, name: str) -> str | None:
         """What the variable ``name`` is, if it is denied, or None."""
@@ -266,30 +272,45 @@ class Denied(NamedTuple):
             return which
         return next((w for p, w in self.env_prefixes if name.startswith(p)), None)
 
+    def _absolute(self, path: Path) -> Path:
+        """``path`` taken against the working directory the load used."""
+        return path if path.is_absolute() else (self.cwd or Path.cwd()) / path
+
+    def rule(self, url: str) -> str | None:
+        """Why a workspace may not read ``url`` (SEC-84), or None. The reason
+        never holds the URL, a path or a value."""
+        scheme, sep, rest = url.partition("://")
+        scheme = scheme.lower()
+        if not sep or scheme not in ("env", "file"):
+            return ONLY_ENV_AND_FILE
+        if scheme == "env":
+            which = self._env(rest)
+        else:
+            try:
+                where = _real(self._absolute(Path(rest)))
+            except (OSError, ValueError, RuntimeError):
+                return UNRESOLVABLE
+            paths = [(_resolved(self._absolute(p)), w) for p, w in self.paths]
+            which = next((w for p, w in paths if where.is_relative_to(p)), None)
+        return None if which is None else CREDENTIAL.format(which=which)
+
     def refusal(self, config: WorkspaceConfig | None) -> str | None:
-        """The sentence refusing a config that maps one of them, or None.
-        It names keys, never a value or a path."""
+        """The sentence refusing a config that maps one of them, with one
+        clause per key the rule refuses, or None. It names keys, never a value
+        or a path."""
         section = None if config is None else config.secrets
         if section is None or not section.entries:
             return None
-        paths = [(_resolved(p), w) for p, w in self.paths]
         said = []
         for name, entry in sorted(section.entries.items()):
             for key, ref in sorted(entry.keys.items()):
-                which = None
                 if isinstance(ref, FromEnv):
-                    which = self._env(ref.env)
+                    reason = self.rule(f"env://{ref.env}")
                 else:
-                    try:
-                        where = Path(ref.file).resolve()
-                    except (OSError, ValueError, RuntimeError):
-                        # unresolvable: the server cannot open it either
-                        continue
-                    which = next((w for p, w in paths if where.is_relative_to(p)), None)
-                if which is not None:
+                    reason = self.rule(f"file://{ref.file}")
+                if reason is not None:
                     said.append(
-                        f"`secrets.entries.{name}.keys.{key}`: it names one of "
-                        f"the server's own credentials ({which}), "
+                        f"`secrets.entries.{name}.keys.{key}`: {reason}, "
                         "so a workspace cannot map it"
                     )
         return "; ".join(said) or None
@@ -297,25 +318,39 @@ class Denied(NamedTuple):
 
 DENIES_NOTHING = Denied()
 
+# A link loop raises here, as on every Python: `Path.resolve()` stopped
+# raising on one in 3.13. A missing file does not raise, since it may appear
+# later. A patch release without `ALLOW_MISSING` (before mid-2025) falls back
+# to `resolve()`; there a loop it lets through cannot be opened either.
+_ALLOW_MISSING = getattr(os.path, "ALLOW_MISSING", None)
+
+
+def _real(path: Path) -> Path:
+    """``path`` with `..` and every link resolved, or an `OSError`,
+    `RuntimeError` or `ValueError` when it cannot be."""
+    if _ALLOW_MISSING is None:
+        return path.resolve()
+    return Path(os.path.realpath(path, strict=_ALLOW_MISSING))
+
 
 def _resolved(path: Path) -> Path:
     """``path`` resolved, or as it is when it cannot be: a denied path is never
     dropped."""
     try:
-        return path.resolve()
-    except (OSError, RuntimeError):
+        return _real(path)
+    except (OSError, RuntimeError, ValueError):
         return path
 
 
 def server_credentials(
-    references: Mapping[str, str], settings: Iterable[Leaf]
+    references: Mapping[str, str], settings: Iterable[Leaf], cwd: Path | None = None
 ) -> Denied:
     """What a workspace may not map (SEC-84): the env name of each of
     ``settings`` the Settings tab hides (`config.hidden`), every `OTEL_`
     variable, and, from the loaded config's record of its references, the
     variable or the file each one names outside `secrets.entries`, whose
     secrets a workspace may map. A relative path is resolved at each check
-    against the working directory, as the load read it."""
+    against ``cwd``, the working directory the load read it from."""
     envs = [
         (leaf.env, f"the server's {leaf.path}") for leaf in settings if hidden(leaf)
     ]
@@ -333,7 +368,12 @@ def server_credentials(
             envs.append((reference.removeprefix("env://"), which))
         elif reference.startswith("file://"):
             paths.append((Path(reference.removeprefix("file://")), which))
-    return Denied(tuple(envs), tuple(paths), ((OTEL_PREFIX, "the server's telemetry"),))
+    return Denied(
+        tuple(envs),
+        tuple(paths),
+        ((OTEL_PREFIX, "the server's telemetry"),),
+        cwd,
+    )
 
 
 class Configs:

@@ -314,7 +314,7 @@ def test_a_path_trick_into_a_denied_directory_is_refused(
         "`secrets.entries.app.keys.k`: it names one of the server's own credentials "
         "(the service-account token), so a workspace cannot map it"
     )
-    assert not (tmp_path / "store" / "workspaces" / NAME / CONFIG_FILE).exists()
+    assert not (tmp_path / "store" / NAME / CONFIG_FILE).exists()
 
 
 def test_a_key_on_a_secret_volume_stays_denied_after_the_secret_is_updated(tmp_path):
@@ -432,13 +432,69 @@ def test_a_near_miss_is_not_refused_and_saves(tmp_path, sa):
     assert configs.read_text(NAME) == text
 
 
-def test_a_path_that_cannot_resolve_is_not_refused_and_loads(tmp_path, sa):
+def test_a_path_that_cannot_resolve_is_refused_on_save_and_load(tmp_path, sa):
     configs = _refusing(sa)
     text = mapped(allowed_urls=LEASH, keys={"k": {"file": "a\u0000b"}})
     assert "\\u0000" in text
-    configs.save(NAME, text)
-    assert configs.read_text(NAME) == text
-    assert configs.load(NAME).error is None
+    clause = (
+        "`secrets.entries.app.keys.k`: it names a path the server cannot resolve, "
+        "so a workspace cannot map it"
+    )
+    with pytest.raises(ValueError) as refused:
+        configs.save(NAME, text)
+    assert str(refused.value) == clause
+    (tmp_path / "store").mkdir()
+    write(tmp_path / "store", text)
+    assert configs.load(NAME).error == clause
+
+
+OWN = "it names one of the server's own credentials ({})"
+
+
+@pytest.mark.parametrize("how", ["dotdot", "relative", "symlink"])
+def test_the_rule_resolves_the_path_itself(tmp_path, how):
+    """SEC-84: the rule never trusts the URL as written."""
+    (tmp_path / "token").write_text("t")
+    (tmp_path / "ok").mkdir()
+    (tmp_path / "hop").symlink_to(tmp_path / "token")
+    denied = config_module.server_credentials(
+        {"auth.token": f"file://{tmp_path}/token"}, settings.leaves(), tmp_path
+    )
+    url = {
+        "dotdot": f"file://{tmp_path}/ok/../token",
+        # Against the server's working directory, not this process's.
+        "relative": "file://./token",
+        "symlink": f"file://{tmp_path}/hop",
+    }[how]
+    assert denied.rule(url) == OWN.format("what auth.token references")
+    assert denied.rule(f"file://{tmp_path}/token2") is None
+
+
+def test_a_path_the_rule_cannot_resolve_is_refused(tmp_path):
+    (tmp_path / "x").symlink_to(tmp_path / "y")
+    (tmp_path / "y").symlink_to(tmp_path / "x")
+    denied = config_module.server_credentials({}, settings.leaves(), tmp_path)
+    unresolvable = "it names a path the server cannot resolve"
+    assert denied.rule("file:///a\x00b") == unresolvable
+    assert denied.rule(f"file://{tmp_path}/x") == unresolvable
+
+
+def test_the_rule_matches_any_case_and_refuses_other_schemes():
+    denied = config_module.server_credentials({}, settings.leaves())
+    assert {
+        url: denied.rule(url)
+        for url in (
+            "ENV://AUTH_TOKEN",
+            "env://OTEL_EXPORTER_OTLP_HEADERS",
+            "https://example.com/x",
+            "env://AUTH_TOKEN_2",
+        )
+    } == {
+        "ENV://AUTH_TOKEN": OWN.format("the server's auth.token"),
+        "env://OTEL_EXPORTER_OTLP_HEADERS": OWN.format("the server's telemetry"),
+        "https://example.com/x": "a workspace reads only `env://` and `file://`",
+        "env://AUTH_TOKEN_2": None,
+    }
 
 
 def test_kept_names_are_the_workspaces_with_a_config(configs, tmp_path):
