@@ -283,7 +283,7 @@ def test_an_item_hidden_in_part_is_hidden_from_the_tab_and_denied(monkeypatch):
                 "entries": {
                     "app": {
                         "allowed_urls": ["https://app.example.com"],
-                        "keys": {"k": {"env": "LINK_TTL"}},
+                        "keys": {"k": "env://LINK_TTL"},
                     }
                 }
             }

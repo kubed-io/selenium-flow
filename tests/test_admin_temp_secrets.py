@@ -35,7 +35,7 @@ def client(tmp_path):
             {
                 "secrets": {
                     "entries": {
-                        "mapped": {"allowed_urls": [A], "keys": {"k": {"env": "K"}}},
+                        "mapped": {"allowed_urls": [A], "keys": {"k": "env://K"}},
                     }
                 }
             }

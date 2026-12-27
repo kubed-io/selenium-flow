@@ -78,20 +78,6 @@ class Section(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
 
-class FromFile(Section):
-    """A workspace mapping's key read from a file (SEC-76)."""
-
-    file: str
-    masked: StrictBool = True
-
-
-class FromEnv(Section):
-    """A workspace mapping's key read from an environment variable (SEC-76)."""
-
-    env: str
-    masked: StrictBool = True
-
-
 class KeyValue(Section):
     """A config key's value, a reference or text in place, and whether the
     scrub hides it (SEC-7)."""

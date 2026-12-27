@@ -56,8 +56,6 @@ from kubed.mcp.entrypoints import Group
 from pydantic import BaseModel, SecretStr
 
 from .config import (
-    FromEnv,
-    FromFile,
     KeySettings,
     KeyValue,
     SecretEntry,
@@ -67,6 +65,7 @@ from .names import CONFIG_FILE, DISTRIBUTION, InvalidName, valid_name
 from .redaction import Forms
 from .urls import host_of, scope_origin, scope_origin_of
 from .workspace import locks, sessions
+from .workspace.config import WorkspaceKey
 
 log = logging.getLogger(__name__)
 
@@ -429,10 +428,8 @@ def _reference(ref) -> str | None:
     place and a settings-only key."""
     if isinstance(ref, HeldKey):
         return ref.reference
-    if isinstance(ref, FromFile):
-        return FILE + ref.file
-    if isinstance(ref, FromEnv):
-        return ENV + ref.env
+    if isinstance(ref, WorkspaceKey):
+        return ref.value
     return None
 
 
@@ -459,7 +456,7 @@ class ConfigKey:
     """One key defined by `secrets.entries`, owned the way a source owns a key,
     so the catalogue reads it and stamps it without knowing its type."""
 
-    def __init__(self, overlay: ConfigEntries, ref: HeldKey | FromFile | FromEnv):
+    def __init__(self, overlay: ConfigEntries, ref: HeldKey | WorkspaceKey):
         self.overlay = overlay
         self.ref = ref
 

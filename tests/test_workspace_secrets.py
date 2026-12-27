@@ -239,7 +239,7 @@ def test_a_mapped_file_is_a_secret_of_its_workspace_alone(tmp_path, configs):
     mapping(
         tmp_path,
         "a",
-        app={"allowed_urls": [A], "keys": {"password": {"file": str(key)}}},
+        app={"allowed_urls": [A], "keys": {"password": f"file://{key}"}},
     )
     catalogue = secrets.from_settings(
         SecretsSettings(), None, configs, connections=connections()
@@ -253,13 +253,13 @@ def test_a_mapped_file_is_a_secret_of_its_workspace_alone(tmp_path, configs):
 
 
 def test_a_saved_mapping_is_seen_at_the_next_view(tmp_path, configs):
-    mapping(tmp_path, "a", app={"allowed_urls": [A], "keys": {"p": {"env": "P"}}})
+    mapping(tmp_path, "a", app={"allowed_urls": [A], "keys": {"p": "env://P"}})
     catalogue = mapped_catalogue(configs)
     assert catalogue.view("a").entry("app")["allowed_urls"] == [A]
     mapping(
         tmp_path,
         "a",
-        app={"allowed_urls": ["https://b.example.com"], "keys": {"p": {"env": "P"}}},
+        app={"allowed_urls": ["https://b.example.com"], "keys": {"p": "env://P"}},
     )
     assert catalogue.view("a").entry("app")["allowed_urls"] == ["https://b.example.com"]
 
@@ -270,7 +270,7 @@ def test_a_rotated_mapped_file_moves_the_revision(tmp_path, configs):
     mapping(
         tmp_path,
         "a",
-        app={"allowed_urls": [A], "keys": {"password": {"file": str(key)}}},
+        app={"allowed_urls": [A], "keys": {"password": f"file://{key}"}},
     )
     catalogue = mapped_catalogue(configs)
     before = catalogue.view("a").revision()
@@ -293,7 +293,7 @@ def test_a_refused_config_or_an_unfoldered_name_maps_nothing(tmp_path, configs):
 def test_a_key_file_that_appears_later_binds(tmp_path, configs):
     """SEC-15: listed missing, then read once it is there."""
     key = tmp_path / "late"
-    mapping(tmp_path, "a", app={"allowed_urls": [A], "keys": {"p": {"file": str(key)}}})
+    mapping(tmp_path, "a", app={"allowed_urls": [A], "keys": {"p": f"file://{key}"}})
     catalogue = mapped_catalogue(configs)
     assert catalogue.view("a").entry("app")["keys_unresolved"] == [
         {"key": "p", "reason": f"file {key} is missing"}
@@ -306,7 +306,7 @@ def test_a_key_file_that_appears_later_binds(tmp_path, configs):
 
 
 def test_an_env_key_reads_the_environment_the_server_loaded(tmp_path, configs):
-    mapping(tmp_path, "a", app={"allowed_urls": [A], "keys": {"p": {"env": "APP_P"}}})
+    mapping(tmp_path, "a", app={"allowed_urls": [A], "keys": {"p": "env://APP_P"}})
     catalogue = mapped_catalogue(configs, {"APP_P": "env-123"})
     assert catalogue.view("a").value("app", "p") == "env-123"
 
@@ -331,8 +331,8 @@ def _hopping(tmp_path):
         app={
             "allowed_urls": [A],
             "keys": {
-                "k": {"file": str(tmp_path / "hop")},
-                "j": {"file": str(tmp_path / "plain")},
+                "k": f"file://{tmp_path / 'hop'}",
+                "j": f"file://{tmp_path / 'plain'}",
             },
         },
     )

@@ -169,8 +169,10 @@ def test_a_mapping_is_a_row_of_names_paths_and_sites_never_a_value(configs, tmp_
             description="The app's admin",
             allowed_urls=LEASH,
             keys={
-                "password": {"file": "/mnt/app/password"},
-                "token": {"env": "APP_TOKEN", "masked": False},
+                "password": "file:///mnt/app/password",
+                "token": {"value": "env://APP_TOKEN", "masked": False},
+                # The scheme in any case, held lowercased (SEC-76).
+                "pin": "FILE:///mnt/app/pin",
             },
         ),
     )
@@ -182,6 +184,7 @@ def test_a_mapping_is_a_row_of_names_paths_and_sites_never_a_value(configs, tmp_
                 "keys": {
                     "password": {"from": "file", "path": "/mnt/app/password"},
                     "token": {"from": "env", "name": "APP_TOKEN", "masked": False},
+                    "pin": {"from": "file", "path": "/mnt/app/pin"},
                 },
             }
         },
@@ -189,55 +192,82 @@ def test_a_mapping_is_a_row_of_names_paths_and_sites_never_a_value(configs, tmp_
     }
 
 
+NO_VALUE = (
+    "key `k` takes `env://<NAME>` or `file://<path>`: "
+    "a workspace never holds a secret's value"
+)
+SHAPE = (
+    "key `k` is a reference, `env://<NAME>` or `file://<path>`, "
+    "or `{value: <reference>, masked: <boolean>}`"
+)
+
+
+@pytest.mark.parametrize(
+    ("key", "says"),
+    [
+        ("env://N", None),
+        ("file:///p", None),
+        ({"value": "env://N", "masked": False}, None),
+        ("FILE:///p", None),
+        (
+            {"file": "/p"},
+            "key `k`: `{file: <path>}` is no longer read: write `file://<path>`",
+        ),
+        (
+            {"env": "N"},
+            "key `k`: `{env: <NAME>}` is no longer read: write `env://<NAME>`",
+        ),
+        ("hunter2", NO_VALUE),
+        ({"value": "hunter2"}, NO_VALUE),
+        (
+            "https://example.com/x",
+            "key `k`: a workspace reads only `env://` and `file://`",
+        ),
+        ({"masked": False}, SHAPE),
+        ({"value": "env://N", "other": 1}, SHAPE),
+        ({"value": 3}, SHAPE),
+        ({"value": "env://N", "masked": "no"}, SHAPE),
+        ([], SHAPE),
+    ],
+)
+def test_a_key_takes_a_reference_and_refuses_every_other_form(
+    configs, tmp_path, key, says
+):
+    """SEC-76: each clause names the key, never what it holds."""
+    write(tmp_path, mapped(allowed_urls=LEASH, keys={"k": key}))
+    loaded = configs.load(NAME)
+    if says is None:
+        assert loaded.error is None
+    else:
+        assert loaded.error == f"`secrets.entries.app.keys`: {says}"
+
+
 @pytest.mark.parametrize(
     ("entry", "where", "says"),
     [
         (
-            {"allowed_urls": LEASH, "keys": {"password": {"value": "hunter2"}}},
-            "secrets.entries.app.keys",
-            "never holds a secret's value",
-        ),
-        (
-            {"allowed_urls": LEASH, "keys": {"password": {"masked": False}}},
-            "secrets.entries.app.keys",
-            "names no `file` or `env`",
-        ),
-        (
-            {"allowed_urls": LEASH, "keys": {"password": {"file": "/p", "env": "P"}}},
-            "secrets.entries.app.keys",
-            "exactly one of",
-        ),
-        (
             {
                 "allowed_urls": LEASH,
-                "keys": {"password": {"file": "/p", "masked": "hunter2"}},
-            },
-            "secrets.entries.app.keys",
-            "exactly one of",
-        ),
-        (
-            {
-                "allowed_urls": LEASH,
-                "keys": {"password": {"file": "/p"}},
+                "keys": {"password": "file:///p"},
                 "colour": "red",
             },
             "secrets.entries.app.colour",
             "not a field of a workspace secret",
         ),
         (
-            {"keys": {"password": {"file": "/p"}}},
+            {"keys": {"password": "file:///p"}},
             "secrets.entries.app.allowed_urls",
             "required",
         ),
         (
-            {"allowed_urls": [], "keys": {"password": {"file": "/p"}}},
+            {"allowed_urls": [], "keys": {"password": "file:///p"}},
             "secrets.entries.app.allowed_urls",
             "names no site",
         ),
         (
             {
                 "allowed_urls": ["https://app.example.com/login"],
-                "keys": {"password": {"file": "/p"}},
+                "keys": {"password": "file:///p"},
             },
             "secrets.entries.app.allowed_urls",
             "not a bare origin",
@@ -269,7 +299,7 @@ def test_save_asks_the_guard_before_it_writes(configs, tmp_path):
 
     configs.guard = guard
     with pytest.raises(ValueError, match="refused by the guard"):
-        configs.save(NAME, mapped(allowed_urls=LEASH, keys={"p": {"file": "/p"}}))
+        configs.save(NAME, mapped(allowed_urls=LEASH, keys={"p": "file:///p"}))
     assert path.read_text() == "flows:\n  global: [shop]\n"
 
 
@@ -309,7 +339,7 @@ def test_a_path_trick_into_a_denied_directory_is_refused(
         monkeypatch.chdir(tmp_path / "elsewhere")
         ref = "../denied/token"
     with pytest.raises(ValueError) as refused:
-        configs.save(NAME, mapped(allowed_urls=LEASH, keys={"k": {"file": ref}}))
+        configs.save(NAME, mapped(allowed_urls=LEASH, keys={"k": f"file://{ref}"}))
     assert str(refused.value) == (
         "`secrets.entries.app.keys.k`: it names one of the server's own credentials "
         "(the service-account token), so a workspace cannot map it"
@@ -338,13 +368,13 @@ def test_a_key_on_a_secret_volume_stays_denied_after_the_secret_is_updated(tmp_p
     shutil.rmtree(volume / "..2026_12_01")
     with pytest.raises(ValueError, match=r"\(what secrets\.temp\.key references\)"):
         configs.save(
-            NAME, mapped(allowed_urls=LEASH, keys={"k": {"file": str(volume / "key")}})
+            NAME, mapped(allowed_urls=LEASH, keys={"k": f"file://{volume / 'key'}"})
         )
 
 
 def _which(denied, env):
     """What ``denied`` calls a mapping of the variable ``env``, or None."""
-    text = mapped(allowed_urls=LEASH, keys={"k": {"env": env}})
+    text = mapped(allowed_urls=LEASH, keys={"k": f"env://{env}"})
     refused = denied.refusal(config_module.parse(text))
     if refused is None:
         return None
@@ -424,8 +454,8 @@ def test_a_near_miss_is_not_refused_and_saves(tmp_path, sa):
     text = mapped(
         allowed_urls=LEASH,
         keys={
-            "a": {"file": str(tmp_path / "deniedX" / "token")},
-            "b": {"env": "AUTH_TOKEN_X"},
+            "a": f"file://{tmp_path / 'deniedX' / 'token'}",
+            "b": "env://AUTH_TOKEN_X",
         },
     )
     configs.save(NAME, text)
@@ -434,7 +464,7 @@ def test_a_near_miss_is_not_refused_and_saves(tmp_path, sa):
 
 def test_a_path_that_cannot_resolve_is_refused_on_save_and_load(tmp_path, sa):
     configs = _refusing(sa)
-    text = mapped(allowed_urls=LEASH, keys={"k": {"file": "a\u0000b"}})
+    text = mapped(allowed_urls=LEASH, keys={"k": "file://a\u0000b"})
     assert "\\u0000" in text
     clause = (
         "`secrets.entries.app.keys.k`: it names a path the server cannot resolve, "

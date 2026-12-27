@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import threading
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
@@ -22,15 +23,21 @@ from urllib.parse import quote
 
 import yaml
 from cachetools import LRUCache
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    ValidationError,
+    field_validator,
+)
 
 from ..config import (
-    FromEnv,
-    FromFile,
     Leaf,
     bare_origins,
     hidden,
     key_names,
+    no_file_or_env,
 )
 from ..faults import Conflict
 from ..flows.library import load_typed, yaml_complaint
@@ -46,6 +53,7 @@ __all__ = [
     "Denied",
     "Loaded",
     "WorkspaceConfig",
+    "WorkspaceKey",
     "server_credentials",
 ]
 
@@ -84,37 +92,61 @@ class FlowsConfig(_Strict):
         return rows
 
 
+# A URL's scheme, as kubed-mcp matches one (quick-mcp CON-2).
+_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://")
+_READ_SCHEMES = ("env", "file")
+
+
 def _key_ref(name, spec):
-    """The sentence refusing one key's spec (never its value), or None."""
-    if isinstance(spec, dict) and "value" in spec:
+    """The sentence refusing one key's spec (never its value), or None
+    (SEC-76)."""
+    try:
+        no_file_or_env({name: spec})
+    except ValueError as exc:
+        return str(exc)
+    if isinstance(spec, dict):
+        if (
+            "value" not in spec
+            or not set(spec) <= {"value", "masked"}
+            or not isinstance(spec.get("masked", True), bool)
+        ):
+            spec = None
+        else:
+            spec = spec["value"]
+    if not isinstance(spec, str):
         return (
-            f"key `{name}` takes `file` or `env`: "
+            f"key `{name}` is a reference, `env://<NAME>` or `file://<path>`, "
+            "or `{value: <reference>, masked: <boolean>}`"
+        )
+    scheme = _SCHEME.match(spec)
+    if scheme is None:
+        return (
+            f"key `{name}` takes `env://<NAME>` or `file://<path>`: "
             "a workspace never holds a secret's value"
         )
-    if isinstance(spec, dict) and "file" not in spec and "env" not in spec:
-        return (
-            f"key `{name}` names no `file` or `env`: "
-            "a workspace secret has no directory to provide one"
-        )
-    if (
-        not isinstance(spec, dict)
-        or ("file" in spec and "env" in spec)
-        or not set(spec) <= {"file", "env", "masked"}
-        or not isinstance(spec.get("file", ""), str)
-        or not isinstance(spec.get("env", ""), str)
-        or not isinstance(spec.get("masked", False), bool)
-    ):
-        return (
-            f"key `{name}` is exactly one of `{{file: <path>}}` "
-            "and `{env: <NAME>}`, with an optional `masked`"
-        )
+    if scheme.group()[:-3].lower() not in _READ_SCHEMES:
+        return f"key `{name}`: a workspace reads only `env://` and `file://`"
     return None
+
+
+class WorkspaceKey(_Strict):
+    """A workspace's key: an `env://` or `file://` reference, held with its
+    scheme lowercased, and whether the scrub hides it (SEC-76)."""
+
+    value: str
+    masked: StrictBool = True
+
+    @field_validator("value")
+    @classmethod
+    def _lowercased(cls, value: str) -> str:
+        scheme, sep, rest = value.partition("://")
+        return scheme.lower() + sep + rest
 
 
 class WorkspaceSecret(_Strict):
     description: str | None = None
     allowed_urls: list[str]
-    keys: dict[str, FromFile | FromEnv]
+    keys: dict[str, WorkspaceKey]
 
     @field_validator("keys", mode="before")
     @classmethod
@@ -123,6 +155,9 @@ class WorkspaceSecret(_Strict):
             said = [s for s in (_key_ref(k, v) for k, v in keys.items()) if s]
             if said:
                 raise ValueError("; ".join(said))
+            return {
+                k: {"value": v} if isinstance(v, str) else v for k, v in keys.items()
+            }
         return keys
 
     @field_validator("keys")
@@ -239,10 +274,11 @@ def _secret_rows(config: WorkspaceConfig | None) -> dict | None:
         row["allowed_urls"] = list(entry.allowed_urls)
         keys = {}
         for key, ref in entry.keys.items():
-            if isinstance(ref, FromFile):
-                shown = {"from": "file", "path": ref.file}
+            scheme, _, rest = ref.value.partition("://")
+            if scheme == "file":
+                shown = {"from": "file", "path": rest}
             else:
-                shown = {"from": "env", "name": ref.env}
+                shown = {"from": "env", "name": rest}
             if not ref.masked:
                 shown["masked"] = False
             keys[key] = shown
@@ -304,10 +340,7 @@ class Denied(NamedTuple):
         said = []
         for name, entry in sorted(section.entries.items()):
             for key, ref in sorted(entry.keys.items()):
-                if isinstance(ref, FromEnv):
-                    reason = self.rule(f"env://{ref.env}")
-                else:
-                    reason = self.rule(f"file://{ref.file}")
+                reason = self.rule(ref.value)
                 if reason is not None:
                     said.append(
                         f"`secrets.entries.{name}.keys.{key}`: {reason}, "
