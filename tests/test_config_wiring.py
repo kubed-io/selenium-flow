@@ -80,6 +80,20 @@ def test_a_server_built_from_argv_reads_them_and_the_environ_given():
     assert server.sources["server.port"] == Source("arg", "--port")
 
 
+def test_the_catalogue_lists_a_config_key_from_its_reference(tmp_path):
+    """The server hands the catalogue the loaded config's references (SEC-13)."""
+    cfg = tmp_path / "c.yaml"
+    cfg.write_text(
+        "secrets:\n  entries:\n    a:\n      keys:\n        k: env://A_KEY\n"
+    )
+    server = SeleniumMCP(argv=["--config-file", str(cfg)], environ={"A_KEY": "x"})
+    [entry] = server.secrets.shared_view().listing()["secrets"]
+    assert (entry["key_sources"], "inline_keys" in entry) == (
+        {"k": {"from": "env", "name": "A_KEY"}},
+        False,
+    )
+
+
 def test_the_auth_is_set_after_the_config_loads():
     server = SeleniumMCP({"grid": GRID, "auth": {"token": "t"}})
     assert server.mcp.auth is not None

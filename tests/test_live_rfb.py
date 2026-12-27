@@ -3,6 +3,7 @@
 import asyncio
 
 import pytest
+from kubed.mcp import ConfigError
 
 from kubed.selenium_flow.live.rfb import (
     EXTENDED_MOUSE_BUTTONS,
@@ -19,6 +20,8 @@ from kubed.selenium_flow.live.rfb import (
     viewer_handshake,
     vnc_response,
 )
+
+from .conftest import loaded
 
 pytestmark = pytest.mark.unit
 
@@ -83,13 +86,21 @@ def test_a_long_password_uses_its_first_eight_bytes():
     )
 
 
-def test_the_password_file_is_stripped_bytes_and_unreadable_is_refused(tmp_path):
-    (tmp_path / "p").write_bytes(b"secret\n")
-    assert (
-        read_password(str(tmp_path / "p")) == b"secret" and read_password(None) is None
-    )
-    with pytest.raises(Refused, match=UNREADABLE):
-        read_password(str(tmp_path / "missing"))
+def _password(path):
+    """live.password as a server holds it: a reference to ``path``."""
+    return loaded(environ={"LIVE_PASSWORD": f"file://{path}"})[0].live.password
+
+
+def test_the_password_is_its_first_eight_utf8_bytes_stripped(tmp_path):
+    (tmp_path / "p").write_text(" pässwort9\n", encoding="utf-8")
+    assert read_password(_password(tmp_path / "p")) == b"p\xc3\xa4sswor"
+    assert read_password(None) is None
+
+
+def test_a_password_that_cannot_be_read_is_refused_with_kubed_mcps_error(tmp_path):
+    with pytest.raises(Refused, match=UNREADABLE) as caught:
+        read_password(_password(tmp_path / "missing"))
+    assert isinstance(caught.value.__cause__, ConfigError)
 
 
 async def test_vnc_auth_upstream_split_across_frames():

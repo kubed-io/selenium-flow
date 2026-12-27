@@ -46,14 +46,23 @@ def signed(*args, **kw):
     )
 
 
-def build(prefix="", token=TOKEN, **live):
-    settings = {
-        "grid": {"url": "http://grid.invalid:4444"},
-        "auth": {"token": token} if token else {},
-        "server": {"route_prefix": prefix},
-        "live": live,
-    }
-    server = SeleniumMCP(settings)
+def build(prefix="", token=TOKEN, password=None, **live):
+    """A server with a browser in w1. ``password`` is live.password's
+    reference, which only a config loaded from the environment can hold."""
+    if password is None:
+        settings = {
+            "grid": {"url": "http://grid.invalid:4444"},
+            "auth": {"token": token} if token else {},
+            "server": {"route_prefix": prefix},
+            "live": live,
+        }
+        server = SeleniumMCP(settings)
+    else:
+        assert not prefix and not live
+        environ = {"GRID_URL": "http://grid.invalid:4444", "LIVE_PASSWORD": password}
+        server = SeleniumMCP(
+            argv=[], environ=environ | ({"AUTH_TOKEN": token} if token else {})
+        )
     server.actions.grid.vnc_url = lambda sid: f"ws://hub.invalid/{sid}"
     # The Grid still lists the browser, so a tunnel's close asks nothing real.
     server.actions.grid.listing = lambda: (1, {GRID_ID: 300})
@@ -255,22 +264,31 @@ def test_a_4004_refusal_is_a_refused_audit_line(hub, caplog, name, enabled, reas
     ]
 
 
-def test_an_unreadable_password_file_is_a_warning_naming_the_path(
-    hub, tmp_path, caplog
+@pytest.mark.parametrize("held", [None, "  \n"], ids=["missing", "blank"])
+def test_an_unreadable_password_closes_with_kubed_mcps_error_then_is_read_again(
+    hub, tmp_path, caplog, held
 ):
-    missing = tmp_path / "missing"
-    server = build(password_file=str(missing))
+    vnc = tmp_path / "vnc"
+    vnc.write_text("s3cret\n")  # a blank file at boot stops it (quick-mcp#274)
+    server = build(password=f"file://{vnc}")
+    vnc.unlink() if held is None else vnc.write_text(held)
     client = TestClient(server.mcp.server.http_app())
-    url = mint(client)
     with caplog.at_level(logging.INFO, logger="kubed.selenium_flow.live"):
-        gone = closed_with(client, url)
-    assert (gone.code, gone.reason) == (4003, "the VNC password file cannot be read")
+        gone = closed_with(client, mint(client))
+    assert (gone.code, gone.reason) == (4003, "the VNC password cannot be read")
     said = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
-    assert f"live: the VNC password file {missing} cannot be read" in said
+    [warned] = [m for m in said if m.startswith("live: the VNC password cannot be")]
+    assert warned.startswith(
+        "live: the VNC password cannot be read: live.password (env LIVE_PASSWORD): "
+    )
+    assert str(vnc) in warned and "s3cret" not in "\n".join(said)
     assert (
         "live: refused admin the live view of w1 (a session): "
-        "the VNC password file cannot be read"
+        "the VNC password cannot be read"
     ) in said
+    vnc.write_text("s3cret\n")  # put back: the next connect reads it
+    with client.websocket_connect(mint(client)) as ws:
+        assert ws.receive_json() == {"type": "mode", "mode": "watch"}
 
 
 def test_a_refusal_is_logged_without_the_link(client, caplog):
@@ -310,7 +328,7 @@ def test_without_a_token_the_url_is_unsigned_and_the_viewer_is_open(
     password = tmp_path / "vnc"
     password.write_text("secret\n")
     client = TestClient(
-        build(token=None, password_file=str(password)).mcp.server.http_app()
+        build(token=None, password=f"file://{password}").mcp.server.http_app()
     )
     url = client.get("/admin/workspaces/w1/live?session=default").json()["url"]
     assert url == SOCKET + "?session=default"

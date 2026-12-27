@@ -19,11 +19,12 @@ import asyncio
 import struct
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Literal
 
 from cryptography.hazmat.decrepit.ciphers.algorithms import TripleDES
 from cryptography.hazmat.primitives.ciphers import Cipher, modes
+from kubed.mcp import ConfigError
+from pydantic import SecretStr
 
 Mode = Literal["watch", "control"]
 
@@ -38,8 +39,8 @@ MAX_CLIENT_MESSAGE = 2**20
 # the others.
 SHARED = b"\x01"
 
-NO_PASSWORD = "this Grid asks for a VNC password and live.password_file is not set"
-UNREADABLE = "the VNC password file cannot be read"
+NO_PASSWORD = "this Grid asks for a VNC password and live.password is not set"
+UNREADABLE = "the VNC password cannot be read"
 
 
 class Refused(Exception):
@@ -51,14 +52,18 @@ class Refused(Exception):
         self.reason = reason
 
 
-def read_password(path: str | None) -> bytes | None:
-    """The password file's bytes, stripped; None when no file is configured."""
-    if path is None:
+def read_password(password: SecretStr | None) -> bytes | None:
+    """The first 8 bytes of the password's UTF-8 text, stripped, read through
+    its reference now (LIVE-6); None when none is configured. A read that fails
+    is refused, from kubed-mcp's `ConfigError`, which names the reference;
+    kubed-mcp raises it for blank text too, so the text here is never blank."""
+    if password is None:
         return None
     try:
-        return Path(path).read_bytes().strip()
-    except OSError:
-        raise Refused(4003, UNREADABLE) from None
+        text = password.get_secret_value().strip()
+    except ConfigError as error:
+        raise Refused(4003, UNREADABLE) from error
+    return text.encode("utf-8")[:8]
 
 
 def reverse_bits(key: bytes) -> bytes:

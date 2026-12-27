@@ -47,18 +47,19 @@ import threading
 import time
 from collections.abc import Hashable, Iterable, Mapping, Sequence
 from pathlib import Path
-from typing import Any, ClassVar, Literal, Protocol
+from typing import Any, ClassVar, Literal, NamedTuple, Protocol
 from urllib.parse import urlsplit
 
 from cachetools import LRUCache
+from kubed.mcp import ConfigError
 from kubed.mcp.entrypoints import Group
-from pydantic import BaseModel
+from pydantic import BaseModel, SecretStr
 
 from .config import (
     FromEnv,
     FromFile,
-    FromValue,
     KeySettings,
+    KeyValue,
     SecretEntry,
     SecretsSettings,
 )
@@ -176,7 +177,8 @@ class SecretKind:
     settings model, later.
 
     `wants` names what else `build` takes from the server, as keywords:
-    ``temp``, the temp secrets' store. A source that sets `shadowed_listed`
+    ``temp``, the temp secrets' store, and ``references``, the loaded config's
+    record of its references. A source that sets `shadowed_listed`
     has a name an earlier source or an overlay holds listed refused
     (`SHADOWED`), never dropped silently.
     """
@@ -409,11 +411,46 @@ class WorkspaceOwner:
             used(self.workspace, name, key)
 
 
+ENV, FILE = "env://", "file://"
+
+
+class HeldKey(NamedTuple):
+    """A config key as the loaded config holds it (SEC-7): its secret string,
+    which reads its reference on each `get_secret_value()`, that reference as
+    written, or None for text in place, and whether the scrub hides it."""
+
+    secret: SecretStr
+    reference: str | None
+    masked: bool
+
+
+def _reference(ref) -> str | None:
+    """The reference a key is read through, as written, or None for text in
+    place and a settings-only key."""
+    if isinstance(ref, HeldKey):
+        return ref.reference
+    if isinstance(ref, FromFile):
+        return FILE + ref.file
+    if isinstance(ref, FromEnv):
+        return ENV + ref.env
+    return None
+
+
+def _not_found(reference: str) -> str:
+    """Why ``reference`` gave no text, naming it and never a value (SEC-15)."""
+    if reference.startswith(ENV):
+        return f"env {reference.removeprefix(ENV)} is not set"
+    path = reference.removeprefix(FILE)
+    if not Path(path).is_file():
+        return f"file {path} is missing"
+    return f"file {path} is blank or cannot be read"
+
+
 class ConfigKey:
     """One key defined by `secrets.entries`, owned the way a source owns a key,
     so the catalogue reads it and stamps it without knowing its type."""
 
-    def __init__(self, overlay: ConfigEntries, ref: FromFile | FromEnv | FromValue):
+    def __init__(self, overlay: ConfigEntries, ref: HeldKey | FromFile | FromEnv):
         self.overlay = overlay
         self.ref = ref
 
@@ -428,9 +465,12 @@ class ConfigEntries(SecretKind):
     """`secrets.entries` from the config file: policy over collected secrets,
     and whole new ones.
 
-    A key's value is read at the moment it is bound, like a directory's: an
-    env reference reads the environment then, and a file reference reads the
-    file then. Only presence is checked when the listing is built.
+    A key's value is read at the moment it is bound, like a directory's. In the
+    server's config, kubed-mcp reads a key's reference on each read of its
+    secret string, and ``references``, the loaded config's record of them,
+    says where each key is read from (SEC-13). A workspace's mapping (SEC-76)
+    has no record: its `{env}` key reads ``environ`` and its `{file}` key the
+    file, here.
 
     It is an overlay: the catalogue applies it after its sources. Each key it
     defines is owned by a `ConfigKey`, an owner with `value(name, key)` and
@@ -439,10 +479,19 @@ class ConfigEntries(SecretKind):
 
     kind = "config"
     role = "overlay"
+    wants = ("references",)
 
     @classmethod
-    def build(cls, settings: SecretsSettings, *, config_file: str | None) -> list[Any]:
-        return [cls(settings.entries, config_file)] if settings.entries else []
+    def build(
+        cls,
+        settings: SecretsSettings,
+        *,
+        config_file: str | None,
+        references: Mapping[str, str],
+    ) -> list[Any]:
+        if not settings.entries:
+            return []
+        return [cls(settings.entries, config_file, references=references)]
 
     def __init__(
         self,
@@ -451,24 +500,43 @@ class ConfigEntries(SecretKind):
         environ=None,
         *,
         source: str = "config",
+        references: Mapping[str, str] | None = None,
     ):
         self.entries = dict(entries)
         self.location = location or "config"
         self._environ = environ  # None: os.environ, read at the moment of use
         self.source = source  # what each entry's origin names it
+        self._references = references or {}
 
     def _env(self):
         return os.environ if self._environ is None else self._environ
 
+    def held(self, name: str, key: str, ref):
+        """A key of the server's config as a `HeldKey`, its reference looked up
+        by its exact path, since a secret's name may hold a `.`; any other key
+        as it is."""
+        path = f"secrets.entries.{name}.keys.{key}"
+        if isinstance(ref, SecretStr):
+            return HeldKey(ref, self._references.get(path), True)
+        if isinstance(ref, KeyValue):
+            reference = self._references.get(f"{path}.value")
+            return HeldKey(ref.value, reference, ref.masked)
+        return ref
+
     @staticmethod
     def describe(ref) -> dict:
-        if isinstance(ref, FromEnv):
-            return {"from": "env", "name": ref.env}
-        if isinstance(ref, FromFile):
-            return {"from": "file", "path": ref.file}
+        reference = _reference(ref) or ""
+        if reference.startswith(ENV):
+            return {"from": "env", "name": reference.removeprefix(ENV)}
+        if reference.startswith(FILE):
+            return {"from": "file", "path": reference.removeprefix(FILE)}
         return {"from": "value"}
 
     def unresolved(self, ref) -> str | None:
+        if isinstance(ref, HeldKey):
+            if ref.reference is None or self._read(ref) is not None:
+                return None
+            return _not_found(ref.reference)
         if isinstance(ref, FromEnv):
             return None if self._env().get(ref.env) else f"env {ref.env} is not set"
         if isinstance(ref, FromFile):
@@ -477,30 +545,45 @@ class ConfigEntries(SecretKind):
 
     @staticmethod
     def stamp(ref) -> tuple:
-        """A `FromFile`'s identity, shaped like `FilesystemSource.stamp` (a tuple
-        of tuples, so the two sort together), else `()`.
+        """A file reference's identity, shaped like `FilesystemSource.stamp` (a
+        tuple of tuples, so the two sort together), else `()`.
 
-        An env reference and an inline value are fixed for the process's life,
+        An env reference and text in place are fixed for the process's life,
         so they never rotate.
         """
-        if not isinstance(ref, FromFile):
+        reference = _reference(ref) or ""
+        if not reference.startswith(FILE):
             return ()
+        path = reference.removeprefix(FILE)
         try:
-            st = Path(ref.file).stat()
+            st = Path(path).stat()
         except OSError:
             return ()
-        return ((ref.file, st.st_ino, st.st_mtime_ns, st.st_size),)
+        return ((path, st.st_ino, st.st_mtime_ns, st.st_size),)
+
+    @staticmethod
+    def _read(ref: HeldKey) -> str | None:
+        """The key's text, or None when its reference finds nothing or blank
+        text, which kubed-mcp says with a `ConfigError`."""
+        try:
+            text = ref.secret.get_secret_value()
+        except ConfigError:
+            return None
+        return text if ref.reference is None or text.strip() else None
 
     def value(self, ref) -> str | None:
+        if isinstance(ref, HeldKey):
+            text = self._read(ref)
+            if text is None:
+                log.warning("could not read %s", ref.reference)
+            return text
         if isinstance(ref, FromEnv):
             return self._env().get(ref.env) or None
-        if isinstance(ref, FromFile):
-            try:
-                return Path(ref.file).read_text(encoding="utf-8").strip()
-            except (OSError, UnicodeDecodeError) as exc:
-                log.warning("could not read %s: %s", ref.file, type(exc).__name__)
-                return None
-        return ref.value.get_secret_value()
+        try:
+            return Path(ref.file).read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeDecodeError) as exc:
+            log.warning("could not read %s: %s", ref.file, type(exc).__name__)
+            return None
 
     def apply(self, entries: dict[str, dict], owners: dict[str, dict]) -> set[str]:
         """Merge `secrets.entries` into the collected secrets, in place.
@@ -539,7 +622,11 @@ class ConfigEntries(SecretKind):
             key_owners = dict(owners.get(name, {}))
             key_sources = dict(entry["key_sources"])
             unresolved = []
+            inline = []
             for key, ref in sorted(conf.keys.items()):
+                ref = self.held(name, key, ref)
+                if isinstance(ref, HeldKey) and ref.reference is None:
+                    inline.append(key)
                 if not isinstance(ref, KeySettings):
                     key_owners[key] = ConfigKey(self, ref)
                     key_sources[key] = self.describe(ref)
@@ -553,9 +640,6 @@ class ConfigEntries(SecretKind):
                     unresolved.append({"key": key, "reason": reason})
             entry["keys"] = sorted(key_owners)
             entry["key_sources"] = key_sources
-            inline = sorted(
-                k for k, ref in conf.keys.items() if isinstance(ref, FromValue)
-            )
             if unresolved:
                 entry["keys_unresolved"] = unresolved
             if inline:
@@ -572,11 +656,11 @@ class WorkspaceMappings(SecretKind):
     Each is built as `ConfigEntries` builds a secret no directory has, its
     origin naming the workspace's file, and each key is read at the moment it
     is used. It may read any file or variable the server's process can, except
-    the three that `Configs` refuses (SEC-84): the env `AUTH_TOKEN`, anything
-    under the service-account token directory, and the file or env that
-    `secrets.temp.key` names; and any file under `/proc`, which holds the
-    environment. A refused file, or a name that cannot be a folder, maps
-    nothing.
+    the server's own credentials that `Configs` refuses (SEC-84): the env
+    `AUTH_TOKEN`, what any reference of the server's config outside
+    `secrets.entries` names, anything under the service-account token
+    directory, and any file under `/proc`, which holds the environment. A
+    refused file, or a name that cannot be a folder, maps nothing.
     """
 
     kind = "workspace"
@@ -1361,14 +1445,19 @@ def kinds() -> list[type[SecretKind]]:
 
 
 def from_settings(
-    conf: SecretsSettings, config_file: str | None = None, configs=None, temp=None
+    conf: SecretsSettings,
+    config_file: str | None = None,
+    configs=None,
+    temp=None,
+    references: Mapping[str, str] | None = None,
 ) -> Catalogue:
     """The catalogue built from the registered kinds, always: inactive when
     none of them made anything. ``configs`` is the server's workspace configs,
     which a workspace kind reads; ``temp`` is the temp secrets' store, which a
     kind that `wants` it is given, and without which the temp kinds build
-    nothing."""
-    extra = {"temp": temp}
+    nothing; ``references`` is the loaded config's record of its references
+    (`QuickMCP.config_references`), offered the same way."""
+    extra = {"temp": temp, "references": references or {}}
     sources: list[Any] = []
     overlays: list[Any] = []
     workspace_sources: list[Any] = []

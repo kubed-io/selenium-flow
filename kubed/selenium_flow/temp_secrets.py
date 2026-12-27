@@ -38,18 +38,17 @@ import os
 import threading
 import time
 import uuid
-from collections.abc import Callable, Hashable, Mapping
+from collections.abc import Callable, Hashable
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any, Literal
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from kubed.mcp import ConfigError
+from pydantic import SecretStr
 
 from .config import (
     SecretsSettings,
-    TempKeyEnv,
-    TempKeyFile,
     TempSettings,
     bare_origins,
     key_names,
@@ -94,9 +93,7 @@ NO_SITES = (
 BAD_TTL = "`ttl` is a whole number of seconds from 3600 (an hour) to 7776000 (90 days)"
 BAD_DESCRIPTION = "`description` is text"
 
-# `read_key`'s refusals: the source, never the content.
-KEY_UNREADABLE = "secrets.temp.key: the file {path} cannot be read ({type})"
-KEY_UNSET = "secrets.temp.key: env {name} is not set"
+# `read_key`'s refusal: the reference, never the content.
 KEY_NOT_32 = "secrets.temp.key: the key in {where} is not base64 of 32 bytes"
 
 UNBOUND = "the temp secrets' Redis client is bound when serving starts"
@@ -254,38 +251,27 @@ def parse(body: object) -> NewTempSecret:
     return NewTempSecret(name, description, dict(keys), allowed, ttl)
 
 
-def read_key(
-    ref: TempKeyFile | TempKeyEnv | None, environ: Mapping[str, str]
-) -> bytes | None:
-    """The 32-byte key ``ref`` names, or None when none is set.
+def read_key(key: SecretStr | None, reference: str | None) -> bytes | None:
+    """The 32 bytes ``key`` holds, read through its reference now, or None when
+    none is set (CFG-63).
 
-    A ValueError names the file or the variable, never what it holds, and
-    chains nothing: a decode error's message can quote the content.
+    A ValueError names ``reference``, never what it holds: kubed-mcp's own when
+    the read fails, else `KEY_NOT_32`. It chains nothing, since a decode
+    error's message can quote the content.
     """
-    if ref is None:
+    if key is None:
         return None
-    if isinstance(ref, TempKeyFile):
-        where = f"file {ref.file}"
-        try:
-            text = Path(ref.file).read_text().strip()
-        except UnicodeDecodeError:
-            raise ValueError(KEY_NOT_32.format(where=where)) from None
-        except OSError as exc:
-            raise ValueError(
-                KEY_UNREADABLE.format(path=ref.file, type=type(exc).__name__)
-            ) from None
-    else:
-        where = f"env {ref.env}"
-        text = environ.get(ref.env, "").strip()
-        if not text:
-            raise ValueError(KEY_UNSET.format(name=ref.env))
     try:
-        key = base64.b64decode(text, validate=True)
+        text = key.get_secret_value().strip()
+    except ConfigError as error:
+        raise ValueError(str(error)) from None
+    try:
+        decoded = base64.b64decode(text, validate=True)
     except (binascii.Error, ValueError):
-        raise ValueError(KEY_NOT_32.format(where=where)) from None
-    if len(key) != KEY_BYTES:
-        raise ValueError(KEY_NOT_32.format(where=where))
-    return key
+        raise ValueError(KEY_NOT_32.format(where=reference)) from None
+    if len(decoded) != KEY_BYTES:
+        raise ValueError(KEY_NOT_32.format(where=reference))
+    return decoded
 
 
 def _aad(scope: str, name: str, key: str, allowed_urls) -> bytes:
@@ -795,11 +781,12 @@ def from_settings(
     engine: str,
     prefix: str,
     redis_auth: bool,
-    environ: Mapping[str, str],
+    reference: str | None = None,
 ) -> TempStore:
     """The server's store: in memory now for `memory`, unbound for `redis`.
-    A bad key raises `read_key`'s ValueError."""
-    key = read_key(conf.key, environ)
+    ``reference`` is `secrets.temp.key` as written. A bad key raises
+    `read_key`'s ValueError."""
+    key = read_key(conf.key, reference)
     client = MemoryKeys() if engine == "memory" else None
     return TempStore(
         client, engine=engine, prefix=prefix, key=key, redis_auth=redis_auth

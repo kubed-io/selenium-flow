@@ -86,21 +86,17 @@ def test_the_secret_definitions_are_not_a_leaf():
     assert "secrets.entries" not in {leaf.path for leaf in leaves()}
 
 
-def test_the_temp_key_is_structure_a_file_or_an_env_never_a_value():
-    assert not any(leaf.path.startswith("secrets.temp") for leaf in leaves())
-    assert SecretsSettings(temp={"key": {"env": "TEMP_KEY"}}).temp.key.env == "TEMP_KEY"
-    assert SecretsSettings().temp.key is None
-    with pytest.raises(ValueError):
-        SecretsSettings(temp={"key": {"value": "c2VjcmV0"}})
-
-
-def test_the_sensitive_settings_are_exactly_the_three():
+def test_the_sensitive_settings_are_exactly_cfg_40s():
     # The schema's set (config_schema's `sensitive: true`): a drift in kubed-mcp shows here.
     assert {leaf.path for leaf in leaves() if leaf.sensitive} == {
         "auth.token",
         "redis.password",
         "telemetry.profiles",
+        "live.password",
     }
+    # Set in the file only (CFG-63), so it has no env name or flag to be a leaf.
+    temp = kubed.mcp.config_schema(*config.SECTIONS)["$defs"]["TempSettings"]
+    assert temp["properties"]["key"]["sensitive"] is True
 
 
 def test_leaves_read_the_schema():
@@ -153,42 +149,6 @@ def test_a_blank_flow_dir_is_off():
     assert config.DataSettings(dir="   ").dir is None
 
 
-def test_a_key_reference_is_exactly_one_of_file_env_value():
-    entry = {"keys": {"a": {"file": "/f"}, "b": {"env": "X"}, "c": {"value": "v"}}}
-    s = SecretsSettings(entries={"demo": entry})
-    keys = s.entries["demo"].keys
-    assert isinstance(keys["a"], config.FromFile)
-    assert isinstance(keys["b"], config.FromEnv)
-    assert isinstance(keys["c"], config.FromValue)
-    for bad in ({"file": "/f", "env": "X"}, {}, {"path": "/f"}):
-        with pytest.raises(ValidationError):
-            SecretsSettings(entries={"demo": {"keys": {"k": bad}}})
-
-
-def test_a_key_sets_masked_beside_its_value_or_alone():
-    entry = {
-        "keys": {
-            "a": {"file": "/f", "masked": False},
-            "b": {"masked": False},
-            "c": {"env": "X"},
-        }
-    }
-    keys = SecretsSettings(entries={"demo": entry}).entries["demo"].keys
-    assert isinstance(keys["a"], config.FromFile) and keys["a"].masked is False
-    assert isinstance(keys["b"], config.KeySettings) and keys["b"].masked is False
-    assert keys["c"].masked is True
-    bad_keys = (
-        {"masked": False, "path": "/f"},
-        {"masked": "sometimes"},
-        {"masked": "false"},
-        {"masked": 0},
-        {"file": "/f", "masked": "no"},
-    )
-    for bad in bad_keys:
-        with pytest.raises(ValidationError):
-            SecretsSettings(entries={"demo": {"keys": {"k": bad}}})
-
-
 def test_allowed_urls_must_be_bare_origins_and_the_error_never_echoes_credentials():
     ok = SecretsSettings(entries={"d": {"allowed_urls": ["https://Example.com/"]}})
     assert ok.entries["d"].allowed_urls == ["https://example.com"]
@@ -204,7 +164,7 @@ def test_allowed_urls_must_be_bare_origins_and_the_error_never_echoes_credential
             {"entries": {"../up": {}}}, id="a-secret-name-follows-the-directory-rule"
         ),
         pytest.param(
-            {"entries": {"d": {"keys": {"_allowed_urls": {"env": "X"}}}}},
+            {"entries": {"d": {"keys": {"_allowed_urls": "x"}}}},
             id="a-key-name-cannot-be-reserved",
         ),
     ],

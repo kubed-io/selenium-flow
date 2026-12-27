@@ -42,7 +42,7 @@ key in it stops the server.
 
 | Env | Default | Change it to |
 |---|---|---|
-| `AUTH_TOKEN` | unset | set the bearer token for both surfaces; unset means no auth |
+| `AUTH_TOKEN` | unset | set the bearer token for both surfaces, or `file:///run/secrets/server/token` to read it from a file; unset means no auth |
 | `STORE_ENGINE` | `memory` | `redis`, with `REDIS_HOST`, to keep workspaces across a restart |
 | `WORKSPACE_TTL` | `86400` | keep a workspace longer after its last use; it does not bound the browser |
 | `SESSION_KEEP_ALIVE` | `900` | keep a browser alive longer between calls |
@@ -193,9 +193,11 @@ containers:
 
 The config file can define a secret too, or overlay a directory's, under
 `secrets.entries`; that key is read from the file only. Its `allowed_urls`
-replaces the directory's leash whole. Each key is exactly one of `file`, `env`
-or `value`, and `masked: false` leaves a key that is not secret out of the
-scrub:
+replaces the directory's leash whole. Each key is a reference, `file://<path>`
+or `env://<NAME>`, read each time the key is typed, or text written in place
+(SEC-7). `{value: <either>, masked: false}` leaves a key that is not secret out
+of the scrub. The old `{file: …}` and `{env: …}` stop the boot, saying what to
+write instead:
 
 ```yaml
 secrets:
@@ -205,14 +207,23 @@ secrets:
       allowed_urls:
       - https://nextcloud.example.com
       keys:
-        username:
-          env: NEXTCLOUD_USER
-          masked: false
-        password:
-          file: /run/secrets/nextcloud-password
+        username: {value: env://NEXTCLOUD_USER, masked: false}
+        password: file:///run/secrets/nextcloud/password
 ```
 
-A bad line in a config entry's `allowed_urls` stops the boot instead.
+A reference that finds nothing does not stop the boot: the key is listed
+unresolved until the file or variable is there (SEC-15). A bad line in a config
+entry's `allowed_urls` stops the boot instead.
+
+`secrets.temp.key`, in the file only, seals temp secrets in the store: a
+reference to base64 of 32 random bytes, such as
+`key: file:///run/secrets/temp-key` under `secrets.temp` (CFG-63). The VNC
+password a Grid node asks for is `LIVE_PASSWORD=file:///run/secrets/vnc/password`
+(LIVE-6). Both must be references; text in place stops the boot.
+
+`selenium-flow check` loads the config and reads every reference, so it fails
+as the start would on a missing token or temp key (CFG-39). Run it where the
+files and variables are, such as in the pod.
 
 ## The admin token as a secret
 
@@ -230,9 +241,11 @@ secrets:
       allowed_urls:
       - https://flows.example.com
       keys:
-        token:
-          env: AUTH_TOKEN
+        token: env://AUTH_TOKEN
 ```
+
+When `AUTH_TOKEN` is itself a reference, such as `file:///run/secrets/server/token`,
+the key names that file instead: `token: file:///run/secrets/server/token`.
 
 Every workspace sees a secret in the config file, so every caller of the
 server can then sign in to the admin page. Leave it out where that is too much.

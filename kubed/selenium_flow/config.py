@@ -32,6 +32,7 @@ from pydantic import (
     SecretStr,
     StrictBool,
     field_validator,
+    model_validator,
 )
 
 from .core.defaults import DEFAULT_GRID_URL, normalize_browser
@@ -78,17 +79,24 @@ class Section(BaseModel):
 
 
 class FromFile(Section):
+    """A workspace mapping's key read from a file (SEC-76)."""
+
     file: str
     masked: StrictBool = True
 
 
 class FromEnv(Section):
+    """A workspace mapping's key read from an environment variable (SEC-76)."""
+
     env: str
     masked: StrictBool = True
 
 
-class FromValue(Section):
-    value: SecretStr
+class KeyValue(Section):
+    """A config key's value, a reference or text in place, and whether the
+    scrub hides it (SEC-7)."""
+
+    value: SecretStr = Field(references="optional")
     masked: StrictBool = True
 
 
@@ -98,11 +106,23 @@ class KeySettings(Section):
     masked: StrictBool
 
 
-# The key present is the discriminator. Each member forbids extra keys, so
-# `{file, env}` and `{}` match none of them and are refused. `masked: false`
-# leaves the key's value out of the scrub, for a value that is not secret. It is
-# strict: a stray "no" or 0 must not unmask a key.
-KeyRef = FromFile | FromEnv | FromValue | KeySettings
+def no_file_or_env(keys):
+    """``keys`` as written, or SEC-7's error for a `{file}` or `{env}` mapping,
+    naming the key and never what it holds."""
+    if not isinstance(keys, dict):
+        return keys
+    for name, key in keys.items():
+        if isinstance(key, dict) and "file" in key:
+            raise ValueError(
+                f"key `{name}`: `{{file: <path>}}` is no longer read: "
+                "write `file://<path>`"
+            )
+        if isinstance(key, dict) and "env" in key:
+            raise ValueError(
+                f"key `{name}`: `{{env: <NAME>}}` is no longer read: "
+                "write `env://<NAME>`"
+            )
+    return keys
 
 
 def bare_origins(urls: list[str]) -> list[str]:
@@ -133,12 +153,23 @@ def key_names(keys: dict) -> dict:
 class SecretEntry(Section):
     description: str | None = None
     allowed_urls: list[str] | None = None
-    keys: dict[str, KeyRef] = Field(default_factory=dict)
+    # A string is a reference or text in place, which kubed-mcp tells apart; a
+    # reference that finds nothing doesn't stop the load (SEC-7, SEC-15). Each
+    # mapping forbids extra keys, so `{}` matches neither and is refused, and
+    # `masked` is strict: a stray "no" or 0 must not unmask a key.
+    keys: dict[str, SecretStr | KeyValue | KeySettings] = Field(
+        default_factory=dict, references="optional"
+    )
 
     @field_validator("allowed_urls")
     @classmethod
     def _origins(cls, urls):
         return None if urls is None else bare_origins(urls)
+
+    @field_validator("keys", mode="before")
+    @classmethod
+    def _no_file_or_env(cls, keys):
+        return no_file_or_env(keys)
 
     @field_validator("keys")
     @classmethod
@@ -146,22 +177,37 @@ class SecretEntry(Section):
         return key_names(keys)
 
 
-class TempKeyFile(Section):
-    file: str
-
-
-class TempKeyEnv(Section):
-    env: str
-
-
 class TempSettings(Section):
     """Temp secrets' settings: the key that seals their values, if any.
 
-    A file or an env var naming the key, never the key: `{value}` matches
-    neither and is refused. `temp_secrets.read_key` reads it at boot.
+    A reference only, which must find the key at boot (CFG-63);
+    `temp_secrets.read_key` reads it when the server is built.
     """
 
-    key: TempKeyFile | TempKeyEnv | None = None
+    key: SecretStr | None = Field(None, references=True)
+
+    @field_validator("key", mode="before")
+    @classmethod
+    def _a_reference(cls, value):
+        """A reference arrives as a secret string; text in place as a `str`,
+        and the old mappings as a `dict`. Never quotes what it refuses."""
+        if isinstance(value, dict) and "file" in value:
+            raise ValueError(
+                "secrets.temp.key: `{file: <path>}` is no longer read: "
+                "write `file://<path>`"
+            )
+        if isinstance(value, dict) and "env" in value:
+            raise ValueError(
+                "secrets.temp.key: `{env: <NAME>}` is no longer read: "
+                "write `env://<NAME>`"
+            )
+        if isinstance(value, str) and not value.strip():
+            return None
+        if isinstance(value, (str, dict)):
+            raise ValueError(
+                "secrets.temp.key must be a reference: write env://NAME or file://PATH"
+            )
+        return value
 
 
 # Both sections are kubed-mcp's, extended where this server adds to them (AUTH-60).
@@ -362,11 +408,14 @@ class LiveSettings(Section):
         env="LIVE_ENABLED",
         arg="--live-enabled",
     )
-    password_file: OptionalPath = Field(
+    # A reference only, which may find nothing at boot: it is read at every
+    # connect (LIVE-6).
+    password: SecretStr | None = Field(
         None,
-        doc="The file holding the Grid's VNC password, read at every connect.",
-        env="LIVE_PASSWORD_FILE",
-        arg="--live-password-file",
+        doc="The Grid's VNC password: env://NAME or file://PATH, read at each connect.",
+        env="LIVE_PASSWORD",
+        arg="--live-password",
+        references="optional",
     )
     # At least 15: the page's heartbeat is fixed at 10 s, so a shorter grace
     # would drop a viewer whose tab is in plain sight.
@@ -377,6 +426,28 @@ class LiveSettings(Section):
         env="LIVE_GRACE",
         arg="--live-grace",
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _no_password_file(cls, data):
+        if isinstance(data, dict) and "password_file" in data:
+            raise ValueError(
+                "live.password_file is no longer read: "
+                "write live.password: file://<path>"
+            )
+        return data
+
+    @field_validator("password", mode="before")
+    @classmethod
+    def _a_reference(cls, value):
+        """A reference arrives as a secret string; text in place as a `str`."""
+        if isinstance(value, str):
+            if not value.strip():
+                return None
+            raise ValueError(
+                "live.password must be a reference: write env://NAME or file://PATH"
+            )
+        return value
 
 
 @config("recording")
@@ -804,6 +875,7 @@ RETIRED_ENV = {
     "LIVE_AWAIT_CAP": (
         "nothing replaces it: a control read's ?wait= is cut to kubed-mcp's cap"
     ),
+    "LIVE_PASSWORD_FILE": "set LIVE_PASSWORD=file://<path>",
 }
 
 

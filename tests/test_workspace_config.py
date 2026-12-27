@@ -10,13 +10,11 @@ import json
 import logging
 import os
 import shutil
-from types import SimpleNamespace
 
 import pytest
 from starlette.testclient import TestClient
 
 from kubed.selenium_flow import faults
-from kubed.selenium_flow.config import TempKeyFile
 from kubed.selenium_flow.flows.store import LocalFlowStore
 from kubed.selenium_flow.names import InvalidName
 from kubed.selenium_flow.workspace import config as config_module
@@ -324,21 +322,18 @@ def test_a_key_on_a_secret_volume_stays_denied_after_the_secret_is_updated(tmp_p
     (volume / "..2026_12_01" / "key").write_text("old")
     (volume / "..data").symlink_to("..2026_12_01")
     (volume / "key").symlink_to("..data/key")
-    settings = SimpleNamespace(
-        secrets=SimpleNamespace(
-            temp=SimpleNamespace(key=TempKeyFile(file=str(volume / "key")))
-        )
-    )
     configs = Configs(
         LocalFlowStore(tmp_path / "store"),
-        denied=config_module.server_credentials(settings),
+        denied=config_module.server_credentials(
+            {"secrets.temp.key": f"file://{volume / 'key'}"}
+        ),
     )
     (volume / "..2026_12_02").mkdir()
     (volume / "..2026_12_02" / "key").write_text("new")
     (volume / "..data").unlink()
     (volume / "..data").symlink_to("..2026_12_02")
     shutil.rmtree(volume / "..2026_12_01")
-    with pytest.raises(ValueError, match=r"\(the temp-secret key\)"):
+    with pytest.raises(ValueError, match=r"\(what secrets\.temp\.key references\)"):
         configs.save(
             NAME, mapped(allowed_urls=LEASH, keys={"k": {"file": str(volume / "key")}})
         )

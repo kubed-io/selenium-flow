@@ -10,8 +10,8 @@ import json
 import logging
 
 import pytest
+from pydantic import SecretStr
 
-from kubed.selenium_flow.config import TempKeyEnv, TempKeyFile
 from kubed.selenium_flow.temp_secrets import UNSEALED, TempStore, parse, read_key
 
 from .fakes import Clock, FlakyKeys
@@ -401,37 +401,17 @@ def test_a_body_is_read_with_its_defaults():
     assert got.allowed_urls == [A, "https://b.example.com"]
 
 
-def short_file(p):
-    (p / "k").write_text("c2hvcnQ=")  # base64 of 5 bytes
-    return TempKeyFile(file=str(p / "k")), {}
-
-
-@pytest.mark.parametrize(
-    ("make", "names"),
-    [
-        (
-            lambda p: (TempKeyFile(file=str(p / "missing")), {}),
-            "the file {p}/missing cannot be read (FileNotFoundError)",
-        ),
-        (short_file, "the key in file {p}/k is not base64 of 32 bytes"),
-        (lambda p: (TempKeyEnv(env="TEMP_KEY"), {}), "env TEMP_KEY is not set"),
-        (
-            lambda p: (TempKeyEnv(env="TEMP_KEY"), {"TEMP_KEY": "c2hvcnQ="}),
-            "the key in env TEMP_KEY is not base64 of 32 bytes",
-        ),
-    ],
-)
-def test_a_bad_key_is_refused_naming_its_source_never_its_content(
-    tmp_path, make, names
-):
-    ref, environ = make(tmp_path)
+def test_a_key_not_base64_is_refused_naming_its_reference_never_its_content():
+    # A short key is test_temp_secrets' boot test.
     with pytest.raises(ValueError) as refused:
-        read_key(ref, environ)
-    assert str(refused.value) == "secrets.temp.key: " + names.format(p=tmp_path)
-    assert "c2hvcnQ" not in str(refused.value)
+        read_key(SecretStr("not base64!"), "env://TEMP_KEY")
+    assert str(refused.value) == (
+        "secrets.temp.key: the key in env://TEMP_KEY is not base64 of 32 bytes"
+    )
+    assert "not base64!" not in str(refused.value)
 
 
 def test_a_good_key_is_its_32_bytes_and_none_is_none():
     good = base64.b64encode(KEY).decode()
-    assert read_key(TempKeyEnv(env="TEMP_KEY"), {"TEMP_KEY": good + "\n"}) == KEY
-    assert read_key(None, {}) is None
+    assert read_key(SecretStr(good + "\n"), "env://TEMP_KEY") == KEY
+    assert read_key(None, None) is None

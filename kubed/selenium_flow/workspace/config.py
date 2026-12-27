@@ -15,7 +15,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import quote
@@ -27,8 +27,6 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from ..config import (
     FromEnv,
     FromFile,
-    TempKeyEnv,
-    TempKeyFile,
     bare_origins,
     key_names,
 )
@@ -296,8 +294,12 @@ def _resolved(path: Path) -> Path:
         return path
 
 
-def server_credentials(settings) -> Denied:
-    """What a workspace may not map, from the server's loaded settings."""
+def server_credentials(references: Mapping[str, str]) -> Denied:
+    """What a workspace may not map (SEC-84), from the loaded config's record of
+    its references: the variable or the file each one names, outside
+    `secrets.entries`, whose secrets a workspace may map. A relative path is
+    resolved at each check against the working directory, as the load read
+    it."""
     envs = [("AUTH_TOKEN", "the server token")]
     paths = [
         (SERVICE_ACCOUNT, "the service-account token"),
@@ -305,11 +307,14 @@ def server_credentials(settings) -> Denied:
         # (`/proc/self/environ`) would name them as surely as `env:` does.
         (PROC, "the server's environment"),
     ]
-    key = settings.secrets.temp.key
-    if isinstance(key, TempKeyEnv):
-        envs.append((key.env, "the temp-secret key"))
-    elif isinstance(key, TempKeyFile):
-        paths.append((Path(key.file), "the temp-secret key"))
+    for path, reference in sorted(references.items()):
+        if path.startswith("secrets.entries."):
+            continue
+        which = f"what {path} references"
+        if reference.startswith("env://"):
+            envs.append((reference.removeprefix("env://"), which))
+        elif reference.startswith("file://"):
+            paths.append((Path(reference.removeprefix("file://")), which))
     return Denied(tuple(envs), tuple(paths))
 
 

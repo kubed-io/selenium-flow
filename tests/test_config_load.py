@@ -1,5 +1,6 @@
 """The load, by kubed-mcp: defaults < config < env < args, and where every value came from."""
 
+import asyncio
 import os
 import re
 
@@ -8,7 +9,7 @@ from kubed.mcp import Source
 
 from kubed.selenium_flow import config
 
-from .conftest import configured, loaded
+from .conftest import configured, loaded, quick
 
 pytestmark = pytest.mark.unit
 
@@ -374,9 +375,76 @@ def test_a_blank_log_level_in_the_config_file_is_the_default(tmp_path):
 
 def test_the_file_cannot_define_entries_through_env(tmp_path):
     path = _file(
-        tmp_path, "secrets:\n  entries:\n    d:\n      keys:\n        k: {env: X}\n"
+        tmp_path, "secrets:\n  entries:\n    d:\n      keys:\n        k: env://X\n"
     )
     assert "d" in loaded(["--config-file", path])[0].secrets.entries
+
+
+def _key(tmp_path, shape):
+    """A config file whose secret `d` has one key, `k`, written as ``shape``."""
+    return _file(
+        tmp_path, f"secrets:\n  entries:\n    d:\n      keys:\n        k: {shape}\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "shape",
+    [
+        "file:///run/secrets/none-here",
+        "env://NOT_SET_HERE",
+        "alice",
+        "{value: env://NOT_SET_HERE, masked: false}",
+        "{value: alice}",
+        "{masked: false}",
+    ],
+)
+def test_a_secret_key_takes_a_reference_text_or_a_mapping(tmp_path, shape):
+    """SEC-7: and a reference that finds nothing doesn't stop the load (CFG-39)."""
+    keys = loaded(["--config-file", _key(tmp_path, shape)])[0].secrets.entries["d"].keys
+    assert list(keys) == ["k"]
+
+
+@pytest.mark.parametrize(
+    "shape, says",
+    [
+        (
+            "{file: /run/hunter2}",
+            "key `k`: `{file: <path>}` is no longer read: write `file://<path>`",
+        ),
+        (
+            "{env: HUNTER2}",
+            "key `k`: `{env: <NAME>}` is no longer read: write `env://<NAME>`",
+        ),
+    ],
+)
+def test_a_file_or_env_mapping_is_refused_naming_the_key_not_the_value(
+    tmp_path, shape, says
+):
+    with pytest.raises(ValueError) as caught:
+        loaded(["--config-file", _key(tmp_path, shape)])
+    text = str(caught.value)
+    assert says in text and "secrets.entries.d.keys (" in text
+    assert "hunter2" not in text.lower()
+
+
+def test_a_loose_masked_stops_the_load(tmp_path):
+    with pytest.raises(ValueError, match=re.escape("secrets.entries.d.keys")):
+        loaded(["--config-file", _key(tmp_path, '{value: x, masked: "no"}')])
+
+
+def test_a_key_no_connection_reads_stops_the_boot(tmp_path):
+    """kubed-mcp holds a prefix it doesn't know until the server starts (CON-6)."""
+    mcp = quick(
+        argv=["--config-file", _key(tmp_path, "https://example.com/x")], environ={}
+    )
+
+    async def enter():
+        app = mcp.server.http_app()
+        async with app.router.lifespan_context(app):
+            pass
+
+    with pytest.raises(ValueError, match=re.escape("secrets.entries.d.keys.k (file")):
+        asyncio.run(enter())
 
 
 def test_env_merges_into_the_file_s_object(tmp_path):
@@ -605,28 +673,86 @@ def test_a_blank_session_version_is_unset():
         pytest.param(
             {
                 "LIVE_ENABLED": "false",
-                "LIVE_PASSWORD_FILE": "/run/vnc/password",
+                # Missing at boot, which a VNC password may be (LIVE-6).
+                "LIVE_PASSWORD": "file:///run/vnc/none-here",
                 "LIVE_GRACE": "45",
             },
-            (False, "/run/vnc/password", 45),
+            (False, True, 45),
             id="the-live-section-loads-from-env",
         ),
-        pytest.param({}, (True, None, 30), id="the-live-defaults"),
+        pytest.param({}, (True, False, 30), id="the-live-defaults"),
     ],
 )
 def test_the_live_section_loads(env, expected):
     s = loaded(environ=env)[0]
-    assert (s.live.enabled, s.live.password_file, s.live.grace) == expected
+    assert (s.live.enabled, s.live.password is not None, s.live.grace) == expected
 
 
-def test_a_blank_live_password_file_is_none():
-    assert loaded(environ={"LIVE_PASSWORD_FILE": "  "})[0].live.password_file is None
+def test_a_blank_live_password_is_none():
+    assert loaded(environ={"LIVE_PASSWORD": "  "})[0].live.password is None
 
 
 def test_the_live_section_reads_from_the_file(tmp_path):
-    path = _file(tmp_path, "live:\n  password_file: /run/vnc/password\n  grace: 20\n")
+    vnc = tmp_path / "vnc"
+    vnc.write_text("s3cret\n")
+    path = _file(tmp_path, f"live:\n  password: file://{vnc}\n  grace: 20\n")
     s = loaded(environ={"CONFIG_FILE": path})[0]
-    assert (s.live.password_file, s.live.grace) == ("/run/vnc/password", 20)
+    assert (s.live.password.get_secret_value(), s.live.grace) == ("s3cret", 20)
+
+
+def test_a_vnc_password_in_place_is_refused_without_quoting_it():
+    with pytest.raises(ValueError) as caught:
+        loaded(environ={"LIVE_PASSWORD": "hunter2"})
+    text = str(caught.value)
+    assert "live.password must be a reference: write env://NAME or file://PATH" in text
+    assert "hunter2" not in text
+
+
+def test_live_password_file_in_the_file_is_refused_in_its_own_words(tmp_path):
+    path = _file(tmp_path, "live:\n  password_file: /run/vnc/password\n")
+    with pytest.raises(
+        ValueError,
+        match=re.escape(
+            "live.password_file is no longer read: write live.password: file://<path>"
+        ),
+    ):
+        loaded(["--config-file", path])
+
+
+# ---- the temp secrets' key (CFG-63) ----
+
+IN_PLACE = "secrets.temp.key must be a reference: write env://NAME or file://PATH"
+
+
+@pytest.mark.parametrize(
+    "shape, says",
+    [
+        ("hunter2", IN_PLACE),
+        (
+            "{file: /run/hunter2}",
+            "secrets.temp.key: `{file: <path>}` is no longer read: write `file://<path>`",
+        ),
+        (
+            "{env: HUNTER2}",
+            "secrets.temp.key: `{env: <NAME>}` is no longer read: write `env://<NAME>`",
+        ),
+        ("{value: hunter2}", IN_PLACE),
+    ],
+)
+def test_a_temp_key_that_is_no_reference_is_refused_without_its_value(
+    tmp_path, shape, says
+):
+    path = _file(tmp_path, f"secrets:\n  temp:\n    key: {shape}\n")
+    with pytest.raises(ValueError) as caught:
+        loaded(["--config-file", path])
+    text = str(caught.value)
+    assert says in text and "hunter2" not in text.lower()
+
+
+def test_a_temp_key_whose_reference_finds_nothing_stops_the_load(tmp_path):
+    path = _file(tmp_path, f"secrets:\n  temp:\n    key: file://{tmp_path}/none\n")
+    with pytest.raises(ValueError, match=re.escape("secrets.temp.key (file ")):
+        loaded(["--config-file", path])
 
 
 # ---- telemetry ----
