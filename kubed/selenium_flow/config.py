@@ -32,6 +32,7 @@ from pydantic import (
     SecretStr,
     StrictBool,
     field_validator,
+    model_validator,
 )
 
 from .core.defaults import DEFAULT_GRID_URL, normalize_browser
@@ -392,11 +393,14 @@ class LiveSettings(Section):
         env="LIVE_ENABLED",
         arg="--live-enabled",
     )
-    password_file: OptionalPath = Field(
+    # A reference only, which may find nothing at boot: it is read at every
+    # connect (LIVE-6).
+    password: SecretStr | None = Field(
         None,
-        doc="The file holding the Grid's VNC password, read at every connect.",
-        env="LIVE_PASSWORD_FILE",
-        arg="--live-password-file",
+        doc="The Grid's VNC password: env://NAME or file://PATH, read at each connect.",
+        env="LIVE_PASSWORD",
+        arg="--live-password",
+        references="optional",
     )
     # At least 15: the page's heartbeat is fixed at 10 s, so a shorter grace
     # would drop a viewer whose tab is in plain sight.
@@ -407,6 +411,28 @@ class LiveSettings(Section):
         env="LIVE_GRACE",
         arg="--live-grace",
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _no_password_file(cls, data):
+        if isinstance(data, dict) and "password_file" in data:
+            raise ValueError(
+                "live.password_file is no longer read: "
+                "write live.password: file://<path>"
+            )
+        return data
+
+    @field_validator("password", mode="before")
+    @classmethod
+    def _a_reference(cls, value):
+        """A reference arrives as a secret string; text in place as a `str`."""
+        if isinstance(value, str):
+            if not value.strip():
+                return None
+            raise ValueError(
+                "live.password must be a reference: write env://NAME or file://PATH"
+            )
+        return value
 
 
 @config("recording")
@@ -834,6 +860,7 @@ RETIRED_ENV = {
     "LIVE_AWAIT_CAP": (
         "nothing replaces it: a control read's ?wait= is cut to kubed-mcp's cap"
     ),
+    "LIVE_PASSWORD_FILE": "set LIVE_PASSWORD=file://<path>",
 }
 
 

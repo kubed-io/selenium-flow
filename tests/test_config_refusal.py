@@ -350,6 +350,7 @@ def test_check_and_the_build_refuse_alike(tmp_path, capsys, cli_logs, monkeypatc
         ("REDIS_URL", "STORE_ENGINE=redis"),
         ("REDIS_PREFIX", "STORE_PREFIX"),
         ("WORKSPACE_STORE", "STORE_ENGINE"),
+        ("LIVE_PASSWORD_FILE", "LIVE_PASSWORD=file://<path>"),
     ],
 )
 def test_a_retired_variable_stops_the_boot_naming_its_replacement(name, replacement):

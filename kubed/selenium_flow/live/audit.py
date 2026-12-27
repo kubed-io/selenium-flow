@@ -134,12 +134,10 @@ def refused(who: str | None, workspace: str, why: str) -> None:
     )
 
 
-def unreadable(path: str) -> None:
-    """The configured VNC password file cannot be read: the path is
-    configuration, never the password."""
-    log.warning(
-        "live: the VNC password file %s cannot be read", clean(path, REASON_CAP)
-    )
+def unreadable(why: str) -> None:
+    """The VNC password cannot be read: ``why`` is kubed-mcp's error, which
+    names the item and its reference, never the password."""
+    log.warning("live: the VNC password cannot be read: %s", clean(why, REASON_CAP))
 
 
 def failed(workspace: str, error: BaseException) -> None:

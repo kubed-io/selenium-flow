@@ -658,28 +658,50 @@ def test_a_blank_session_version_is_unset():
         pytest.param(
             {
                 "LIVE_ENABLED": "false",
-                "LIVE_PASSWORD_FILE": "/run/vnc/password",
+                # Missing at boot, which a VNC password may be (LIVE-6).
+                "LIVE_PASSWORD": "file:///run/vnc/none-here",
                 "LIVE_GRACE": "45",
             },
-            (False, "/run/vnc/password", 45),
+            (False, True, 45),
             id="the-live-section-loads-from-env",
         ),
-        pytest.param({}, (True, None, 30), id="the-live-defaults"),
+        pytest.param({}, (True, False, 30), id="the-live-defaults"),
     ],
 )
 def test_the_live_section_loads(env, expected):
     s = loaded(environ=env)[0]
-    assert (s.live.enabled, s.live.password_file, s.live.grace) == expected
+    assert (s.live.enabled, s.live.password is not None, s.live.grace) == expected
 
 
-def test_a_blank_live_password_file_is_none():
-    assert loaded(environ={"LIVE_PASSWORD_FILE": "  "})[0].live.password_file is None
+def test_a_blank_live_password_is_none():
+    assert loaded(environ={"LIVE_PASSWORD": "  "})[0].live.password is None
 
 
 def test_the_live_section_reads_from_the_file(tmp_path):
-    path = _file(tmp_path, "live:\n  password_file: /run/vnc/password\n  grace: 20\n")
+    vnc = tmp_path / "vnc"
+    vnc.write_text("s3cret\n")
+    path = _file(tmp_path, f"live:\n  password: file://{vnc}\n  grace: 20\n")
     s = loaded(environ={"CONFIG_FILE": path})[0]
-    assert (s.live.password_file, s.live.grace) == ("/run/vnc/password", 20)
+    assert (s.live.password.get_secret_value(), s.live.grace) == ("s3cret", 20)
+
+
+def test_a_vnc_password_in_place_is_refused_without_quoting_it():
+    with pytest.raises(ValueError) as caught:
+        loaded(environ={"LIVE_PASSWORD": "hunter2"})
+    text = str(caught.value)
+    assert "live.password must be a reference: write env://NAME or file://PATH" in text
+    assert "hunter2" not in text
+
+
+def test_live_password_file_in_the_file_is_refused_in_its_own_words(tmp_path):
+    path = _file(tmp_path, "live:\n  password_file: /run/vnc/password\n")
+    with pytest.raises(
+        ValueError,
+        match=re.escape(
+            "live.password_file is no longer read: write live.password: file://<path>"
+        ),
+    ):
+        loaded(["--config-file", path])
 
 
 # ---- telemetry ----

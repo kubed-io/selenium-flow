@@ -94,12 +94,13 @@ def test_the_temp_key_is_structure_a_file_or_an_env_never_a_value():
         SecretsSettings(temp={"key": {"value": "c2VjcmV0"}})
 
 
-def test_the_sensitive_settings_are_exactly_the_three():
+def test_the_sensitive_settings_are_exactly_cfg_40s():
     # The schema's set (config_schema's `sensitive: true`): a drift in kubed-mcp shows here.
     assert {leaf.path for leaf in leaves() if leaf.sensitive} == {
         "auth.token",
         "redis.password",
         "telemetry.profiles",
+        "live.password",
     }
 
 
