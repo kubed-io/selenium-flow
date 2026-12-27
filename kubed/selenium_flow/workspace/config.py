@@ -14,21 +14,30 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import quote
 
 import yaml
 from cachetools import LRUCache
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    ValidationError,
+    field_validator,
+)
 
 from ..config import (
-    FromEnv,
-    FromFile,
+    Leaf,
     bare_origins,
+    hidden,
     key_names,
+    no_file_or_env,
 )
 from ..faults import Conflict
 from ..flows.library import load_typed, yaml_complaint
@@ -44,6 +53,7 @@ __all__ = [
     "Denied",
     "Loaded",
     "WorkspaceConfig",
+    "WorkspaceKey",
     "server_credentials",
 ]
 
@@ -58,6 +68,13 @@ CACHED = 1024
 # Where a pod holds its service-account token: a directory, all of it denied.
 SERVICE_ACCOUNT = Path("/var/run/secrets/kubernetes.io/serviceaccount")
 PROC = Path("/proc")
+# With `telemetry.otel` on, the standard OpenTelemetry variables configure the
+# server, `OTEL_EXPORTER_OTLP_HEADERS` a collector's login among them.
+OTEL_PREFIX = "OTEL_"
+# SEC-84's reasons.
+CREDENTIAL = "it names one of the server's own credentials ({which})"
+UNRESOLVABLE = "it names a path the server cannot resolve"
+ONLY_ENV_AND_FILE = "a workspace reads only `env://` and `file://`"
 
 
 class _Strict(BaseModel):
@@ -75,37 +92,61 @@ class FlowsConfig(_Strict):
         return rows
 
 
+# A URL's scheme, as kubed-mcp matches one (quick-mcp CON-2).
+_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://")
+_READ_SCHEMES = ("env", "file")
+
+
 def _key_ref(name, spec):
-    """The sentence refusing one key's spec (never its value), or None."""
-    if isinstance(spec, dict) and "value" in spec:
+    """The sentence refusing one key's spec (never its value), or None
+    (SEC-76)."""
+    try:
+        no_file_or_env({name: spec})
+    except ValueError as exc:
+        return str(exc)
+    if isinstance(spec, dict):
+        if (
+            "value" not in spec
+            or not set(spec) <= {"value", "masked"}
+            or not isinstance(spec.get("masked", True), bool)
+        ):
+            spec = None
+        else:
+            spec = spec["value"]
+    if not isinstance(spec, str):
         return (
-            f"key `{name}` takes `file` or `env`: "
+            f"key `{name}` is a reference, `env://<NAME>` or `file://<path>`, "
+            "or `{value: <reference>, masked: <boolean>}`"
+        )
+    scheme = _SCHEME.match(spec)
+    if scheme is None:
+        return (
+            f"key `{name}` takes `env://<NAME>` or `file://<path>`: "
             "a workspace never holds a secret's value"
         )
-    if isinstance(spec, dict) and "file" not in spec and "env" not in spec:
-        return (
-            f"key `{name}` names no `file` or `env`: "
-            "a workspace secret has no directory to provide one"
-        )
-    if (
-        not isinstance(spec, dict)
-        or ("file" in spec and "env" in spec)
-        or not set(spec) <= {"file", "env", "masked"}
-        or not isinstance(spec.get("file", ""), str)
-        or not isinstance(spec.get("env", ""), str)
-        or not isinstance(spec.get("masked", False), bool)
-    ):
-        return (
-            f"key `{name}` is exactly one of `{{file: <path>}}` "
-            "and `{env: <NAME>}`, with an optional `masked`"
-        )
+    if scheme.group()[:-3].lower() not in _READ_SCHEMES:
+        return f"key `{name}`: a workspace reads only `env://` and `file://`"
     return None
+
+
+class WorkspaceKey(_Strict):
+    """A workspace's key: an `env://` or `file://` reference, held with its
+    scheme lowercased, and whether the scrub hides it (SEC-76)."""
+
+    value: str
+    masked: StrictBool = True
+
+    @field_validator("value")
+    @classmethod
+    def _lowercased(cls, value: str) -> str:
+        scheme, sep, rest = value.partition("://")
+        return scheme.lower() + sep + rest
 
 
 class WorkspaceSecret(_Strict):
     description: str | None = None
     allowed_urls: list[str]
-    keys: dict[str, FromFile | FromEnv]
+    keys: dict[str, WorkspaceKey]
 
     @field_validator("keys", mode="before")
     @classmethod
@@ -114,6 +155,9 @@ class WorkspaceSecret(_Strict):
             said = [s for s in (_key_ref(k, v) for k, v in keys.items()) if s]
             if said:
                 raise ValueError("; ".join(said))
+            return {
+                k: {"value": v} if isinstance(v, str) else v for k, v in keys.items()
+            }
         return keys
 
     @field_validator("keys")
@@ -230,10 +274,11 @@ def _secret_rows(config: WorkspaceConfig | None) -> dict | None:
         row["allowed_urls"] = list(entry.allowed_urls)
         keys = {}
         for key, ref in entry.keys.items():
-            if isinstance(ref, FromFile):
-                shown = {"from": "file", "path": ref.file}
+            scheme, _, rest = ref.value.partition("://")
+            if scheme == "file":
+                shown = {"from": "file", "path": rest}
             else:
-                shown = {"from": "env", "name": ref.env}
+                shown = {"from": "env", "name": rest}
             if not ref.masked:
                 shown["masked"] = False
             keys[key] = shown
@@ -244,39 +289,64 @@ def _secret_rows(config: WorkspaceConfig | None) -> dict | None:
 
 class Denied(NamedTuple):
     """The server's own credentials a workspace's mapping may not name, each
-    with what it is: env names, and paths as configured (a directory denies
-    all inside it). A path is resolved at each check, not at boot: a link it
-    goes through, such as a Kubernetes Secret volume's ``..data``, may be
-    pointed elsewhere after boot."""
+    with what it is: env names, env name prefixes, and paths as configured (a
+    directory denies all inside it). A path is resolved at each check, not at
+    boot: a link it goes through, such as a Kubernetes Secret volume's
+    ``..data``, may be pointed elsewhere after boot."""
 
     envs: tuple[tuple[str, str], ...] = ()
     paths: tuple[tuple[Path, str], ...] = ()
+    # Env name prefixes, matched with their case, as an env name is.
+    env_prefixes: tuple[tuple[str, str], ...] = ()
+    # Where a relative path is taken from; None takes the process's at each check.
+    cwd: Path | None = None
+
+    def _env(self, name: str) -> str | None:
+        """What the variable ``name`` is, if it is denied, or None."""
+        which = dict(self.envs).get(name)
+        if which is not None:
+            return which
+        return next((w for p, w in self.env_prefixes if name.startswith(p)), None)
+
+    def _absolute(self, path: Path) -> Path:
+        """``path`` taken against the working directory the load used."""
+        return path if path.is_absolute() else (self.cwd or Path.cwd()) / path
+
+    def rule(self, url: str) -> str | None:
+        """Why a workspace may not read ``url`` (SEC-84), or None. The reason
+        never holds the URL, a path or a value."""
+        scheme, sep, rest = url.partition("://")
+        scheme = scheme.lower()
+        if not sep or scheme not in ("env", "file"):
+            return ONLY_ENV_AND_FILE
+        if scheme == "env":
+            which = self._env(rest)
+        else:
+            given = self._absolute(Path(rest))
+            try:
+                real = _real(given)
+            except (OSError, ValueError, RuntimeError):
+                return UNRESOLVABLE
+            if _opens_elsewhere(given, real):
+                return UNRESOLVABLE
+            paths = [(_resolved(self._absolute(p)), w) for p, w in self.paths]
+            which = next((w for p, w in paths if real.is_relative_to(p)), None)
+        return None if which is None else CREDENTIAL.format(which=which)
 
     def refusal(self, config: WorkspaceConfig | None) -> str | None:
-        """The sentence refusing a config that maps one of them, or None.
-        It names keys, never a value or a path."""
+        """The sentence refusing a config that maps one of them, with one
+        clause per key the rule refuses, or None. It names keys, never a value
+        or a path."""
         section = None if config is None else config.secrets
         if section is None or not section.entries:
             return None
-        envs = dict(self.envs)
-        paths = [(_resolved(p), w) for p, w in self.paths]
         said = []
         for name, entry in sorted(section.entries.items()):
             for key, ref in sorted(entry.keys.items()):
-                which = None
-                if isinstance(ref, FromEnv):
-                    which = envs.get(ref.env)
-                else:
-                    try:
-                        where = Path(ref.file).resolve()
-                    except (OSError, ValueError, RuntimeError):
-                        # unresolvable: the server cannot open it either
-                        continue
-                    which = next((w for p, w in paths if where.is_relative_to(p)), None)
-                if which is not None:
+                reason = self.rule(ref.value)
+                if reason is not None:
                     said.append(
-                        f"`secrets.entries.{name}.keys.{key}`: it names one of "
-                        f"the server's own credentials ({which}), "
+                        f"`secrets.entries.{name}.keys.{key}`: {reason}, "
                         "so a workspace cannot map it"
                     )
         return "; ".join(said) or None
@@ -284,29 +354,70 @@ class Denied(NamedTuple):
 
 DENIES_NOTHING = Denied()
 
+# A link loop raises here, as on every Python: `Path.resolve()` stopped
+# raising on one in 3.13. A missing file does not raise, since it may appear
+# later. A patch release without `ALLOW_MISSING` (before mid-2025) falls back
+# to `resolve()`; there a loop it lets through cannot be opened either.
+_ALLOW_MISSING = getattr(os.path, "ALLOW_MISSING", None)
+
+
+def _real(path: Path) -> Path:
+    """``path`` with `..` and every link resolved, or an `OSError`,
+    `RuntimeError` or `ValueError` when it cannot be."""
+    if _ALLOW_MISSING is None:
+        return path.resolve()
+    return Path(os.path.realpath(path, strict=_ALLOW_MISSING))
+
+
+def _opens_elsewhere(given: Path, real: Path) -> bool:
+    """Whether ``given`` opens a file other than ``real``, the path it resolves
+    to: `/proc/self/fd/N` or `/dev/fd/N` of a deleted or memfd file resolves to
+    `<path> (deleted)`, yet opens the live file."""
+    try:
+        opened = given.stat()
+    except (OSError, ValueError):
+        return False  # nothing there yet; a read finds nothing either
+    try:
+        resolved = real.stat()
+    except (OSError, ValueError):
+        return True
+    return (opened.st_dev, opened.st_ino) != (resolved.st_dev, resolved.st_ino)
+
 
 def _resolved(path: Path) -> Path:
     """``path`` resolved, or as it is when it cannot be: a denied path is never
     dropped."""
     try:
-        return path.resolve()
-    except (OSError, RuntimeError):
+        return _real(path)
+    except (OSError, RuntimeError, ValueError):
         return path
 
 
-def server_credentials(references: Mapping[str, str]) -> Denied:
-    """What a workspace may not map (SEC-84), from the loaded config's record of
-    its references: the variable or the file each one names, outside
-    `secrets.entries`, whose secrets a workspace may map. A relative path is
-    resolved at each check against the working directory, as the load read
-    it."""
-    envs = [("AUTH_TOKEN", "the server token")]
+def server_credentials(
+    references: Mapping[str, str],
+    settings: Iterable[Leaf],
+    cwd: Path | None = None,
+    config_file: str | None = None,
+) -> Denied:
+    """What a workspace may not map (SEC-84): the env name of each of
+    ``settings`` the Settings tab hides (`config.hidden`), every `OTEL_`
+    variable, ``config_file``, the file the config was read from, and, from
+    the loaded config's record of its references, the variable or the file
+    each one names outside `secrets.entries`, whose secrets a workspace may
+    map. A relative path is resolved at each check against ``cwd``, the
+    working directory the load read it from."""
+    envs = [
+        (leaf.env, f"the server's {leaf.path}") for leaf in settings if hidden(leaf)
+    ]
     paths = [
         (SERVICE_ACCOUNT, "the service-account token"),
         # A process's environment holds the envs denied here: a file under /proc
         # (`/proc/self/environ`) would name them as surely as `env:` does.
         (PROC, "the server's environment"),
     ]
+    if config_file:
+        # It may hold any setting in place, such as `auth.token: abc`.
+        paths.append((Path(config_file), "the server's config file"))
     for path, reference in sorted(references.items()):
         if path.startswith("secrets.entries."):
             continue
@@ -315,7 +426,12 @@ def server_credentials(references: Mapping[str, str]) -> Denied:
             envs.append((reference.removeprefix("env://"), which))
         elif reference.startswith("file://"):
             paths.append((Path(reference.removeprefix("file://")), which))
-    return Denied(tuple(envs), tuple(paths))
+    return Denied(
+        tuple(envs),
+        tuple(paths),
+        ((OTEL_PREFIX, "the server's telemetry"),),
+        cwd,
+    )
 
 
 class Configs:
@@ -348,6 +464,12 @@ class Configs:
     @property
     def enabled(self) -> bool:
         return self._layout is not None
+
+    @property
+    def denied(self) -> Denied:
+        """What no mapping may name, whose rule also runs at every read of a
+        mapped key (SEC-84)."""
+        return self._denied
 
     def _path(self, name: str) -> Path:
         if self._layout is None:

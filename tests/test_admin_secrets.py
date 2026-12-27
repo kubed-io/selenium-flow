@@ -121,7 +121,7 @@ def mapped_server(tmp_path, secrets_dir):
                         "entries": {
                             name: {
                                 "allowed_urls": ["https://app.example.com"],
-                                "keys": {"k": {"env": "K"}},
+                                "keys": {"k": "env://K"},
                             },
                         }
                     }

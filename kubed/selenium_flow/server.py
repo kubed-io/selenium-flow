@@ -28,6 +28,7 @@ from .config import (
     ConfigError,
     config_file,
     describe,
+    leaves,
     recording_dir,
     refusal,
     without_config_userinfo,
@@ -328,7 +329,13 @@ class SeleniumMCP:
         self.configs = workspace_config.Configs(
             self.flows,
             admin=base + self.prefix if base else "",
-            denied=workspace_config.server_credentials(self.mcp.config_references),
+            # The load read a relative `file://` against the working directory.
+            denied=workspace_config.server_credentials(
+                self.mcp.config_references,
+                leaves(),
+                cwd=Path.cwd(),
+                config_file=config_file(self.sources),
+            ),
         )
         self.keepers = Keepers(
             [
@@ -454,6 +461,7 @@ class SeleniumMCP:
             self.configs,
             temp=self.temp_secrets,
             references=self.mcp.config_references,
+            connections=self.mcp.connections,
         )
         self.configs.guard = self.secrets.refuse_clash
 

@@ -11,9 +11,12 @@ import logging
 import os
 import shutil
 
+import kubed.mcp
 import pytest
+from pydantic import SecretStr
 from starlette.testclient import TestClient
 
+from kubed.selenium_flow import config as settings
 from kubed.selenium_flow import faults
 from kubed.selenium_flow.flows.store import LocalFlowStore
 from kubed.selenium_flow.names import InvalidName
@@ -166,8 +169,10 @@ def test_a_mapping_is_a_row_of_names_paths_and_sites_never_a_value(configs, tmp_
             description="The app's admin",
             allowed_urls=LEASH,
             keys={
-                "password": {"file": "/mnt/app/password"},
-                "token": {"env": "APP_TOKEN", "masked": False},
+                "password": "file:///mnt/app/password",
+                "token": {"value": "env://APP_TOKEN", "masked": False},
+                # The scheme in any case, held lowercased (SEC-76).
+                "pin": "FILE:///mnt/app/pin",
             },
         ),
     )
@@ -179,6 +184,7 @@ def test_a_mapping_is_a_row_of_names_paths_and_sites_never_a_value(configs, tmp_
                 "keys": {
                     "password": {"from": "file", "path": "/mnt/app/password"},
                     "token": {"from": "env", "name": "APP_TOKEN", "masked": False},
+                    "pin": {"from": "file", "path": "/mnt/app/pin"},
                 },
             }
         },
@@ -186,55 +192,82 @@ def test_a_mapping_is_a_row_of_names_paths_and_sites_never_a_value(configs, tmp_
     }
 
 
+NO_VALUE = (
+    "key `k` takes `env://<NAME>` or `file://<path>`: "
+    "a workspace never holds a secret's value"
+)
+SHAPE = (
+    "key `k` is a reference, `env://<NAME>` or `file://<path>`, "
+    "or `{value: <reference>, masked: <boolean>}`"
+)
+
+
+@pytest.mark.parametrize(
+    ("key", "says"),
+    [
+        ("env://N", None),
+        ("file:///p", None),
+        ({"value": "env://N", "masked": False}, None),
+        ("FILE:///p", None),
+        (
+            {"file": "/p"},
+            "key `k`: `{file: <path>}` is no longer read: write `file://<path>`",
+        ),
+        (
+            {"env": "N"},
+            "key `k`: `{env: <NAME>}` is no longer read: write `env://<NAME>`",
+        ),
+        ("hunter2", NO_VALUE),
+        ({"value": "hunter2"}, NO_VALUE),
+        (
+            "https://example.com/x",
+            "key `k`: a workspace reads only `env://` and `file://`",
+        ),
+        ({"masked": False}, SHAPE),
+        ({"value": "env://N", "other": 1}, SHAPE),
+        ({"value": 3}, SHAPE),
+        ({"value": "env://N", "masked": "no"}, SHAPE),
+        ([], SHAPE),
+    ],
+)
+def test_a_key_takes_a_reference_and_refuses_every_other_form(
+    configs, tmp_path, key, says
+):
+    """SEC-76: each clause names the key, never what it holds."""
+    write(tmp_path, mapped(allowed_urls=LEASH, keys={"k": key}))
+    loaded = configs.load(NAME)
+    if says is None:
+        assert loaded.error is None
+    else:
+        assert loaded.error == f"`secrets.entries.app.keys`: {says}"
+
+
 @pytest.mark.parametrize(
     ("entry", "where", "says"),
     [
         (
-            {"allowed_urls": LEASH, "keys": {"password": {"value": "hunter2"}}},
-            "secrets.entries.app.keys",
-            "never holds a secret's value",
-        ),
-        (
-            {"allowed_urls": LEASH, "keys": {"password": {"masked": False}}},
-            "secrets.entries.app.keys",
-            "names no `file` or `env`",
-        ),
-        (
-            {"allowed_urls": LEASH, "keys": {"password": {"file": "/p", "env": "P"}}},
-            "secrets.entries.app.keys",
-            "exactly one of",
-        ),
-        (
             {
                 "allowed_urls": LEASH,
-                "keys": {"password": {"file": "/p", "masked": "hunter2"}},
-            },
-            "secrets.entries.app.keys",
-            "exactly one of",
-        ),
-        (
-            {
-                "allowed_urls": LEASH,
-                "keys": {"password": {"file": "/p"}},
+                "keys": {"password": "file:///p"},
                 "colour": "red",
             },
             "secrets.entries.app.colour",
             "not a field of a workspace secret",
         ),
         (
-            {"keys": {"password": {"file": "/p"}}},
+            {"keys": {"password": "file:///p"}},
             "secrets.entries.app.allowed_urls",
             "required",
         ),
         (
-            {"allowed_urls": [], "keys": {"password": {"file": "/p"}}},
+            {"allowed_urls": [], "keys": {"password": "file:///p"}},
             "secrets.entries.app.allowed_urls",
             "names no site",
         ),
         (
             {
                 "allowed_urls": ["https://app.example.com/login"],
-                "keys": {"password": {"file": "/p"}},
+                "keys": {"password": "file:///p"},
             },
             "secrets.entries.app.allowed_urls",
             "not a bare origin",
@@ -266,7 +299,7 @@ def test_save_asks_the_guard_before_it_writes(configs, tmp_path):
 
     configs.guard = guard
     with pytest.raises(ValueError, match="refused by the guard"):
-        configs.save(NAME, mapped(allowed_urls=LEASH, keys={"p": {"file": "/p"}}))
+        configs.save(NAME, mapped(allowed_urls=LEASH, keys={"p": "file:///p"}))
     assert path.read_text() == "flows:\n  global: [shop]\n"
 
 
@@ -278,7 +311,7 @@ def _refusing(denied):
         LocalFlowStore(denied.parent / "store"),
         denied=Denied(
             paths=((denied.resolve(), DENIED_WHICH),),
-            envs=(("AUTH_TOKEN", "the server token"),),
+            envs=(("AUTH_TOKEN", "the server's auth.token"),),
         ),
     )
 
@@ -306,12 +339,12 @@ def test_a_path_trick_into_a_denied_directory_is_refused(
         monkeypatch.chdir(tmp_path / "elsewhere")
         ref = "../denied/token"
     with pytest.raises(ValueError) as refused:
-        configs.save(NAME, mapped(allowed_urls=LEASH, keys={"k": {"file": ref}}))
+        configs.save(NAME, mapped(allowed_urls=LEASH, keys={"k": f"file://{ref}"}))
     assert str(refused.value) == (
         "`secrets.entries.app.keys.k`: it names one of the server's own credentials "
         "(the service-account token), so a workspace cannot map it"
     )
-    assert not (tmp_path / "store" / "workspaces" / NAME / CONFIG_FILE).exists()
+    assert not (tmp_path / "store" / NAME / CONFIG_FILE).exists()
 
 
 def test_a_key_on_a_secret_volume_stays_denied_after_the_secret_is_updated(tmp_path):
@@ -325,7 +358,7 @@ def test_a_key_on_a_secret_volume_stays_denied_after_the_secret_is_updated(tmp_p
     configs = Configs(
         LocalFlowStore(tmp_path / "store"),
         denied=config_module.server_credentials(
-            {"secrets.temp.key": f"file://{volume / 'key'}"}
+            {"secrets.temp.key": f"file://{volume / 'key'}"}, settings.leaves()
         ),
     )
     (volume / "..2026_12_02").mkdir()
@@ -335,8 +368,84 @@ def test_a_key_on_a_secret_volume_stays_denied_after_the_secret_is_updated(tmp_p
     shutil.rmtree(volume / "..2026_12_01")
     with pytest.raises(ValueError, match=r"\(what secrets\.temp\.key references\)"):
         configs.save(
-            NAME, mapped(allowed_urls=LEASH, keys={"k": {"file": str(volume / "key")}})
+            NAME, mapped(allowed_urls=LEASH, keys={"k": f"file://{volume / 'key'}"})
         )
+
+
+def _which(denied, env):
+    """What ``denied`` calls a mapping of the variable ``env``, or None."""
+    text = mapped(allowed_urls=LEASH, keys={"k": f"env://{env}"})
+    refused = denied.refusal(config_module.parse(text))
+    if refused is None:
+        return None
+    assert refused.startswith("`secrets.entries.app.keys.k`: ")
+    return refused.split("credentials (", 1)[1].split("), so", 1)[0]
+
+
+def test_the_env_names_denied_are_what_the_settings_tab_hides():
+    """SEC-84: what the schema marks sensitive, and what CFG-59 hides in part."""
+    denied = config_module.server_credentials({}, settings.leaves())
+    assert {
+        env: _which(denied, env)
+        for env in (
+            "AUTH_TOKEN",
+            "REDIS_PASSWORD",
+            "LIVE_PASSWORD",
+            "TELEMETRY_PROFILES",
+            "GRID_URL",
+            "GRID_CONSOLE_URL",
+            "PUBLIC_BASE_URL",
+            "OIDC_ISSUER",
+            "OIDC_JWKS_URI",
+            "SESSION_CAPABILITIES",
+            "LINK_TTL",
+        )
+    } == {
+        "AUTH_TOKEN": "the server's auth.token",
+        "REDIS_PASSWORD": "the server's redis.password",
+        "LIVE_PASSWORD": "the server's live.password",
+        "TELEMETRY_PROFILES": "the server's telemetry.profiles",
+        "GRID_URL": "the server's grid.url",
+        "GRID_CONSOLE_URL": "the server's grid.console_url",
+        "PUBLIC_BASE_URL": "the server's server.public_base_url",
+        "OIDC_ISSUER": "the server's oidc.issuer",
+        "OIDC_JWKS_URI": "the server's oidc.jwks_uri",
+        "SESSION_CAPABILITIES": "the server's session.capabilities",
+        "LINK_TTL": None,
+    }
+
+
+def test_every_otel_variable_is_denied():
+    """SEC-84: the prefix is matched with its case, as an env name is."""
+    denied = config_module.server_credentials({}, settings.leaves())
+    assert {
+        env: _which(denied, env)
+        for env in (
+            "OTEL_EXPORTER_OTLP_HEADERS",
+            "OTEL_SERVICE_NAME",
+            "MY_OTEL_X",
+            "OTELX",
+            "otel_x",
+        )
+    } == {
+        "OTEL_EXPORTER_OTLP_HEADERS": "the server's telemetry",
+        "OTEL_SERVICE_NAME": "the server's telemetry",
+        "MY_OTEL_X": None,
+        "OTELX": None,
+        "otel_x": None,
+    }
+
+
+def test_a_sensitive_item_added_to_the_schema_is_denied_with_no_list_edited():
+    @kubed.mcp.config("vault")
+    class VaultSettings(settings.Section):
+        token: SecretStr | None = kubed.mcp.Field(
+            None, env="VAULT_TOKEN", arg="--vault-token"
+        )
+
+    sections = {**settings.SECTION_CLASSES, "vault": VaultSettings}
+    denied = config_module.server_credentials({}, settings.leaves(sections))
+    assert _which(denied, "VAULT_TOKEN") == "the server's vault.token"
 
 
 def test_a_near_miss_is_not_refused_and_saves(tmp_path, sa):
@@ -345,21 +454,89 @@ def test_a_near_miss_is_not_refused_and_saves(tmp_path, sa):
     text = mapped(
         allowed_urls=LEASH,
         keys={
-            "a": {"file": str(tmp_path / "deniedX" / "token")},
-            "b": {"env": "AUTH_TOKEN_X"},
+            "a": f"file://{tmp_path / 'deniedX' / 'token'}",
+            "b": "env://AUTH_TOKEN_X",
         },
     )
     configs.save(NAME, text)
     assert configs.read_text(NAME) == text
 
 
-def test_a_path_that_cannot_resolve_is_not_refused_and_loads(tmp_path, sa):
+def test_a_path_that_cannot_resolve_is_refused_on_save_and_load(tmp_path, sa):
     configs = _refusing(sa)
-    text = mapped(allowed_urls=LEASH, keys={"k": {"file": "a\u0000b"}})
+    text = mapped(allowed_urls=LEASH, keys={"k": "file://a\u0000b"})
     assert "\\u0000" in text
-    configs.save(NAME, text)
-    assert configs.read_text(NAME) == text
-    assert configs.load(NAME).error is None
+    clause = (
+        "`secrets.entries.app.keys.k`: it names a path the server cannot resolve, "
+        "so a workspace cannot map it"
+    )
+    with pytest.raises(ValueError) as refused:
+        configs.save(NAME, text)
+    assert str(refused.value) == clause
+    (tmp_path / "store").mkdir()
+    write(tmp_path / "store", text)
+    assert configs.load(NAME).error == clause
+
+
+OWN = "it names one of the server's own credentials ({})"
+
+
+@pytest.mark.parametrize("how", ["dotdot", "relative", "symlink"])
+def test_the_rule_resolves_the_path_itself(tmp_path, how):
+    """SEC-84: the rule never trusts the URL as written."""
+    (tmp_path / "token").write_text("t")
+    (tmp_path / "ok").mkdir()
+    (tmp_path / "hop").symlink_to(tmp_path / "token")
+    denied = config_module.server_credentials(
+        {"auth.token": f"file://{tmp_path}/token"}, settings.leaves(), tmp_path
+    )
+    url = {
+        "dotdot": f"file://{tmp_path}/ok/../token",
+        # Against the server's working directory, not this process's.
+        "relative": "file://./token",
+        "symlink": f"file://{tmp_path}/hop",
+    }[how]
+    assert denied.rule(url) == OWN.format("what auth.token references")
+    assert denied.rule(f"file://{tmp_path}/token2") is None
+
+
+@pytest.mark.parametrize("fds", ["/proc/self/fd", "/dev/fd"])
+def test_a_deleted_file_held_open_is_refused(tmp_path, fds):
+    """Its fd resolves to `<path> (deleted)`, yet opens the live file."""
+    held = tmp_path / "held"
+    held.write_text("t")
+    denied = config_module.server_credentials({}, settings.leaves(), tmp_path)
+    with held.open() as f:
+        held.unlink()
+        reason = denied.rule(f"file://{fds}/{f.fileno()}")
+    assert reason == "it names a path the server cannot resolve"
+
+
+def test_a_path_the_rule_cannot_resolve_is_refused(tmp_path):
+    (tmp_path / "x").symlink_to(tmp_path / "y")
+    (tmp_path / "y").symlink_to(tmp_path / "x")
+    denied = config_module.server_credentials({}, settings.leaves(), tmp_path)
+    unresolvable = "it names a path the server cannot resolve"
+    assert denied.rule("file:///a\x00b") == unresolvable
+    assert denied.rule(f"file://{tmp_path}/x") == unresolvable
+
+
+def test_the_rule_matches_any_case_and_refuses_other_schemes():
+    denied = config_module.server_credentials({}, settings.leaves())
+    assert {
+        url: denied.rule(url)
+        for url in (
+            "ENV://AUTH_TOKEN",
+            "env://OTEL_EXPORTER_OTLP_HEADERS",
+            "https://example.com/x",
+            "env://AUTH_TOKEN_2",
+        )
+    } == {
+        "ENV://AUTH_TOKEN": OWN.format("the server's auth.token"),
+        "env://OTEL_EXPORTER_OTLP_HEADERS": OWN.format("the server's telemetry"),
+        "https://example.com/x": "a workspace reads only `env://` and `file://`",
+        "env://AUTH_TOKEN_2": None,
+    }
 
 
 def test_kept_names_are_the_workspaces_with_a_config(configs, tmp_path):

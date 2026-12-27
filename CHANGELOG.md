@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING:** the server's config takes `file://<path>` and `env://<NAME>` references for its secrets. A secret's key `{file: P}` becomes `file://P` and `{env: N}` becomes `env://N`, while `{value: …}` keeps working; `live.password_file` (`LIVE_PASSWORD_FILE`) becomes `live.password: file://P` (`LIVE_PASSWORD`); `secrets.temp.key` takes `file://` or `env://`, and `selenium-flow check` now reads it. `AUTH_TOKEN=file://P` works too (#333).
 - A workspace's `workspace.yaml` can no longer map a file or variable that the server's own config references, such as `AUTH_TOKEN=file://…`, `live.password` or `redis.password` (#333).
 - The server needs kubed-mcp 0.18 (#333).
+- **BREAKING:** a workspace's workspace.yaml maps a key as env://NAME or file://PATH; {file: …} and {env: …} are refused, saying what to write, until an admin rewrites them, and the server's own credentials are refused at every read, REDIS_PASSWORD, GRID_URL, OTEL_* and the server's config file among them (#335).
 
 ### Fixed
 

@@ -239,6 +239,61 @@ def test_the_settings_tab_does_not_show_credentials_in_capabilities():
     assert "hunter2" not in json.dumps(shown)
 
 
+def _shown(payload, key):
+    """The Settings tab's value for the setting ``key``."""
+    [row] = [r for s in payload["sections"] for r in s["settings"] if r["key"] == key]
+    return row["value"]
+
+
+@pytest.mark.parametrize(
+    ("key", "data"),
+    [
+        ("grid.url", {"grid": {"url": "{u}"}}),
+        ("grid.console_url", {"grid": {"console_url": "{u}"}}),
+        ("server.public_base_url", {"server": {"public_base_url": "{u}"}}),
+        (
+            "oidc.issuer",
+            {"oidc": {"issuer": "{u}", "audience": "a", "jwks_uri": "{u}"}},
+        ),
+        (
+            "oidc.jwks_uri",
+            {"oidc": {"issuer": "{u}", "audience": "a", "jwks_uri": "{u}"}},
+        ),
+    ],
+)
+def test_the_settings_tab_strips_the_login_from_every_url_setting(key, data):
+    """CFG-51."""
+    given = json.loads(
+        json.dumps(data).replace("{u}", "http://user:pass@hub.example.com:4444/x")
+    )
+    shown = _shown(describe(configured(**given), {}), key)
+    assert shown == "http://hub.example.com:4444/x"
+
+
+def test_an_item_hidden_in_part_is_hidden_from_the_tab_and_denied(monkeypatch):
+    """CFG-59: one source for the tab and SEC-84's deny list."""
+    from kubed.selenium_flow.workspace import config as workspace_config
+
+    monkeypatch.setitem(config.HIDDEN_IN_PART, "link_ttl", lambda value: "***")
+    assert _shown(describe(configured(), {}), "link_ttl") == "***"
+    denied = workspace_config.server_credentials({}, leaves())
+    text = json.dumps(
+        {
+            "secrets": {
+                "entries": {
+                    "app": {
+                        "allowed_urls": ["https://app.example.com"],
+                        "keys": {"k": "env://LINK_TTL"},
+                    }
+                }
+            }
+        }
+    )
+    assert "(the server's link_ttl)" in str(
+        denied.refusal(workspace_config.parse(text))
+    )
+
+
 def test_a_negative_port_is_refused_at_load():
     with pytest.raises(ValueError):
         ServerSettings(port=-1)

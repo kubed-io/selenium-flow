@@ -45,19 +45,17 @@ import logging
 import os
 import threading
 import time
-from collections.abc import Hashable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, ClassVar, Literal, NamedTuple, Protocol
 from urllib.parse import urlsplit
 
 from cachetools import LRUCache
-from kubed.mcp import ConfigError
+from kubed.mcp import ConfigError, Connections
 from kubed.mcp.entrypoints import Group
 from pydantic import BaseModel, SecretStr
 
 from .config import (
-    FromEnv,
-    FromFile,
     KeySettings,
     KeyValue,
     SecretEntry,
@@ -67,6 +65,7 @@ from .names import CONFIG_FILE, DISTRIBUTION, InvalidName, valid_name
 from .redaction import Forms
 from .urls import host_of, scope_origin, scope_origin_of
 from .workspace import locks, sessions
+from .workspace.config import WorkspaceKey
 
 log = logging.getLogger(__name__)
 
@@ -429,10 +428,8 @@ def _reference(ref) -> str | None:
     place and a settings-only key."""
     if isinstance(ref, HeldKey):
         return ref.reference
-    if isinstance(ref, FromFile):
-        return FILE + ref.file
-    if isinstance(ref, FromEnv):
-        return ENV + ref.env
+    if isinstance(ref, WorkspaceKey):
+        return ref.value
     return None
 
 
@@ -446,16 +443,25 @@ def _not_found(reference: str) -> str:
     return f"file {path} is blank or cannot be read"
 
 
+class ReadRefused(Exception):
+    """A workspace's key whose read SEC-84's rule refused, with the rule's
+    reason, which holds no path and no value."""
+
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason
+
+
 class ConfigKey:
     """One key defined by `secrets.entries`, owned the way a source owns a key,
     so the catalogue reads it and stamps it without knowing its type."""
 
-    def __init__(self, overlay: ConfigEntries, ref: HeldKey | FromFile | FromEnv):
+    def __init__(self, overlay: ConfigEntries, ref: HeldKey | WorkspaceKey):
         self.overlay = overlay
         self.ref = ref
 
     def value(self, name: str, key: str) -> str | None:
-        return self.overlay.value(self.ref)
+        return self.overlay.value(self.ref, name, key)
 
     def stamp(self, name: str) -> tuple:
         return self.overlay.stamp(self.ref)
@@ -469,8 +475,9 @@ class ConfigEntries(SecretKind):
     server's config, kubed-mcp reads a key's reference on each read of its
     secret string, and ``references``, the loaded config's record of them,
     says where each key is read from (SEC-13). A workspace's mapping (SEC-76)
-    has no record: its `{env}` key reads ``environ`` and its `{file}` key the
-    file, here.
+    has no record: its key is read through ``read(name, key, reference)``,
+    which gives the text or raises `ReadRefused` or kubed-mcp's
+    `ConfigError`.
 
     It is an overlay: the catalogue applies it after its sources. Each key it
     defines is owned by a `ConfigKey`, an owner with `value(name, key)` and
@@ -497,19 +504,16 @@ class ConfigEntries(SecretKind):
         self,
         entries: dict[str, SecretEntry],
         location: str | None,
-        environ=None,
         *,
         source: str = "config",
         references: Mapping[str, str] | None = None,
+        read: Callable[[str, str, str], str] | None = None,
     ):
         self.entries = dict(entries)
         self.location = location or "config"
-        self._environ = environ  # None: os.environ, read at the moment of use
         self.source = source  # what each entry's origin names it
         self._references = references or {}
-
-    def _env(self):
-        return os.environ if self._environ is None else self._environ
+        self._read_key = read
 
     def held(self, name: str, key: str, ref):
         """A key of the server's config as a `HeldKey`, its reference looked up
@@ -532,15 +536,20 @@ class ConfigEntries(SecretKind):
             return {"from": "file", "path": reference.removeprefix(FILE)}
         return {"from": "value"}
 
-    def unresolved(self, ref) -> str | None:
+    def unresolved(self, ref, name: str, key: str) -> str | None:
         if isinstance(ref, HeldKey):
             if ref.reference is None or self._read(ref) is not None:
                 return None
             return _not_found(ref.reference)
-        if isinstance(ref, FromEnv):
-            return None if self._env().get(ref.env) else f"env {ref.env} is not set"
-        if isinstance(ref, FromFile):
-            return None if Path(ref.file).is_file() else f"file {ref.file} is missing"
+        reference = _reference(ref)
+        if reference is None:
+            return None
+        try:
+            self._mapped_text(name, key, reference)
+        except ReadRefused as refused:
+            return refused.reason
+        except ConfigError:
+            return _not_found(reference)
         return None
 
     @staticmethod
@@ -571,18 +580,25 @@ class ConfigEntries(SecretKind):
             return None
         return text if ref.reference is None or text.strip() else None
 
-    def value(self, ref) -> str | None:
+    def _mapped_text(self, name: str, key: str, reference: str) -> str:
+        """A workspace key's text, through ``read``."""
+        if self._read_key is None:
+            raise TypeError(f"{self.location}: a mapped key needs a reader")
+        return self._read_key(name, key, reference)
+
+    def value(self, ref, name: str, key: str) -> str | None:
         if isinstance(ref, HeldKey):
             text = self._read(ref)
             if text is None:
                 log.warning("could not read %s", ref.reference)
             return text
-        if isinstance(ref, FromEnv):
-            return self._env().get(ref.env) or None
+        reference = _reference(ref)
         try:
-            return Path(ref.file).read_text(encoding="utf-8").strip()
-        except (OSError, UnicodeDecodeError) as exc:
-            log.warning("could not read %s: %s", ref.file, type(exc).__name__)
+            return self._mapped_text(name, key, reference)
+        except ReadRefused:
+            return None  # logged once by the reader (ERR-30)
+        except ConfigError:
+            log.warning("could not read %s", reference)
             return None
 
     def apply(self, entries: dict[str, dict], owners: dict[str, dict]) -> set[str]:
@@ -635,7 +651,7 @@ class ConfigEntries(SecretKind):
                     continue
                 if not ref.masked:
                     key_sources[key] = {**key_sources[key], "masked": False}
-                reason = self.unresolved(ref)
+                reason = self.unresolved(ref, name, key)
                 if reason:
                     unresolved.append({"key": key, "reason": reason})
             entry["keys"] = sorted(key_owners)
@@ -656,26 +672,72 @@ class WorkspaceMappings(SecretKind):
     Each is built as `ConfigEntries` builds a secret no directory has, its
     origin naming the workspace's file, and each key is read at the moment it
     is used. It may read any file or variable the server's process can, except
-    the server's own credentials that `Configs` refuses (SEC-84): the env
-    `AUTH_TOKEN`, what any reference of the server's config outside
-    `secrets.entries` names, anything under the service-account token
-    directory, and any file under `/proc`, which holds the environment. A
-    refused file, or a name that cannot be a folder, maps nothing.
+    the server's own credentials that `Configs` refuses (SEC-84). A refused
+    file, or a name that cannot be a folder, maps nothing.
     """
 
     kind = "workspace"
     role = "source"
     scope = "workspace"
+    wants = ("connections",)
 
     @classmethod
     def build(
-        cls, settings: SecretsSettings, *, config_file: str | None, configs=None
+        cls,
+        settings: SecretsSettings,
+        *,
+        config_file: str | None,
+        configs=None,
+        connections: Connections | None = None,
     ) -> list[Any]:
-        return [cls(configs)] if configs is not None and configs.enabled else []
+        if configs is None or not configs.enabled or connections is None:
+            return []
+        return [cls(configs, connections)]
 
-    def __init__(self, configs, environ=None):
+    def __init__(self, configs, connections: Connections):
         self.configs = configs
-        self._environ = environ  # None: os.environ, read at the moment of use
+        self.connections = connections
+        # (workspace, secret, key, reason) already logged (ERR-30).
+        self._warned: set[tuple[str, str, str, str]] = set()
+        self._warned_lock = threading.Lock()
+
+    def _reader(self, workspace: str) -> Callable[[str, str, str], str]:
+        """How ``workspace``'s keys are read: through kubed-mcp, with SEC-84's
+        rule at every read. A refusal raises `ReadRefused` with the rule's own
+        reason, kept here, since kubed-mcp's error begins with the URL."""
+        rule = self.configs.denied.rule
+
+        def read(name: str, key: str, reference: str) -> str:
+            refused: list[str] = []
+
+            def checked(url: str) -> str | None:
+                reason = rule(url)
+                if reason is not None:
+                    refused.append(reason)
+                return reason
+
+            try:
+                return self.connections.read(reference, rule=checked)
+            except ConfigError:
+                if not refused:
+                    raise
+                self._warn_once(workspace, name, key, refused[0])
+                raise ReadRefused(refused[0]) from None
+
+        return read
+
+    def _warn_once(self, workspace: str, name: str, key: str, reason: str) -> None:
+        with self._warned_lock:
+            if (workspace, name, key, reason) in self._warned:
+                return
+            self._warned.add((workspace, name, key, reason))
+        log.warning(
+            "workspace %s: secret %s key %s cannot be read: %s",
+            sessions.logged(workspace),
+            name,
+            key,
+            reason,
+        )
 
     def _mapped(self, workspace: str) -> ConfigEntries | None:
         """The workspace's mappings as it is now, or None when it maps none."""
@@ -691,8 +753,8 @@ class WorkspaceMappings(SecretKind):
         return ConfigEntries(
             section.entries,
             f"{workspace}/{CONFIG_FILE}",
-            self._environ,
             source="workspace",
+            read=self._reader(workspace),
         )
 
     def _built(self, workspace: str) -> dict[str, dict]:
@@ -713,7 +775,7 @@ class WorkspaceMappings(SecretKind):
         mapped = self._mapped(workspace)
         conf = None if mapped is None else mapped.entries.get(name)
         ref = None if conf is None else conf.keys.get(key)
-        return None if ref is None else mapped.value(ref)
+        return None if ref is None else mapped.value(ref, name, key)
 
     def stamp(self, workspace: str, name: str) -> tuple:
         mapped = self._mapped(workspace)
@@ -1450,14 +1512,21 @@ def from_settings(
     configs=None,
     temp=None,
     references: Mapping[str, str] | None = None,
+    connections: Connections | None = None,
 ) -> Catalogue:
     """The catalogue built from the registered kinds, always: inactive when
     none of them made anything. ``configs`` is the server's workspace configs,
     which a workspace kind reads; ``temp`` is the temp secrets' store, which a
     kind that `wants` it is given, and without which the temp kinds build
     nothing; ``references`` is the loaded config's record of its references
-    (`QuickMCP.config_references`), offered the same way."""
-    extra = {"temp": temp, "references": references or {}}
+    (`QuickMCP.config_references`), and ``connections`` kubed-mcp's
+    `Connections`, without which the workspace kind builds nothing, are offered
+    the same way."""
+    extra = {
+        "temp": temp,
+        "references": references or {},
+        "connections": connections,
+    }
     sources: list[Any] = []
     overlays: list[Any] = []
     workspace_sources: list[Any] = []

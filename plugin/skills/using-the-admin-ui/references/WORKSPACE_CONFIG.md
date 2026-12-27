@@ -13,7 +13,7 @@ its value and whether the file set it. It holds two settings:
 | Setting | Means |
 |---|---|
 | `flows.global` | which shared flows this workspace is offered: rows of tags joined by commas; a flow carrying every tag of any row passes. Unset offers them all |
-| `secrets.entries` | this workspace's own secrets: each a file or env var already on the server, with the sites it may be typed on; never a value (the `signing-in` skill) |
+| `secrets.entries` | this workspace's own secrets: each key an `env://` or `file://` reference to a variable or file already on the server, with the sites it may be typed on; never a value (the `signing-in` skill) |
 
 Only an admin changes the config. You never can: no tool writes it, and that is
 the point, since it is the boundary a person set for you. When a person wants

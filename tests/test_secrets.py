@@ -2080,15 +2080,15 @@ def test_forms_for_never_reads_a_refused_secret(tmp_path, monkeypatch):
 
 
 def test_config_keys_stamp_only_a_file(tmp_path):
-    """A workspace mapping's `{file}` key (SEC-76) is stamped by its file."""
-    from kubed.selenium_flow.config import FromEnv, FromFile
+    """A workspace mapping's `file://` key (SEC-76) is stamped by its file."""
+    from kubed.selenium_flow.workspace.config import WorkspaceKey
 
     path = tmp_path / "k"
     path.write_text("v")
     conf = ConfigEntries({}, None)
-    assert conf.stamp(FromEnv(env="X")) == ()
-    assert conf.stamp(FromFile(file=str(path)))
-    assert conf.stamp(FromFile(file=str(tmp_path / "missing"))) == ()
+    assert conf.stamp(WorkspaceKey(value="env://X")) == ()
+    assert conf.stamp(WorkspaceKey(value=f"file://{path}"))
+    assert conf.stamp(WorkspaceKey(value=f"file://{tmp_path / 'missing'}")) == ()
 
 
 def ldap(tmp_path, **keys):

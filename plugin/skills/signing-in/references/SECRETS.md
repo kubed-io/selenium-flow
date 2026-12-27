@@ -43,8 +43,8 @@ secrets:
       description: The app's admin          # optional
       allowed_urls: [https://app.example.com]
       keys:
-        password: {file: /mnt/app/password}
-        token: {env: APP_TOKEN, masked: false}
+        password: file:///mnt/app/password
+        token: {value: env://APP_TOKEN, masked: false}
 ```
 
 ## Typing one
