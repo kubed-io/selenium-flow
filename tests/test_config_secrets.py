@@ -226,11 +226,6 @@ def test_a_key_whose_file_appears_after_boot_binds_and_leaves_the_list(tmp_path)
     assert _bind(cat, "app", "password") == "now"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="kubed-mcp 0.18.0rc1 stops the load on a blank file under "
-    "references='optional' (kubed-io/quick-mcp#274)",
-)
 def test_a_blank_key_file_at_boot_is_listed_unresolved(tmp_path):
     blank = tmp_path / "blank"
     blank.write_text("  \n")

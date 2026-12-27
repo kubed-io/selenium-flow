@@ -1,5 +1,6 @@
 """The load, by kubed-mcp: defaults < config < env < args, and where every value came from."""
 
+import asyncio
 import os
 import re
 
@@ -8,7 +9,7 @@ from kubed.mcp import Source
 
 from kubed.selenium_flow import config
 
-from .conftest import configured, loaded
+from .conftest import configured, loaded, quick
 
 pytestmark = pytest.mark.unit
 
@@ -426,10 +427,24 @@ def test_a_file_or_env_mapping_is_refused_naming_the_key_not_the_value(
     assert "hunter2" not in text.lower()
 
 
-@pytest.mark.parametrize("shape", ["https://example.com/x", '{value: x, masked: "no"}'])
-def test_a_key_no_connection_reads_or_a_loose_masked_stops_the_load(tmp_path, shape):
+def test_a_loose_masked_stops_the_load(tmp_path):
     with pytest.raises(ValueError, match=re.escape("secrets.entries.d.keys")):
-        loaded(["--config-file", _key(tmp_path, shape)])
+        loaded(["--config-file", _key(tmp_path, '{value: x, masked: "no"}')])
+
+
+def test_a_key_no_connection_reads_stops_the_boot(tmp_path):
+    """kubed-mcp holds a prefix it doesn't know until the server starts (CON-6)."""
+    mcp = quick(
+        argv=["--config-file", _key(tmp_path, "https://example.com/x")], environ={}
+    )
+
+    async def enter():
+        app = mcp.server.http_app()
+        async with app.router.lifespan_context(app):
+            pass
+
+    with pytest.raises(ValueError, match=re.escape("secrets.entries.d.keys.k (file")):
+        asyncio.run(enter())
 
 
 def test_env_merges_into_the_file_s_object(tmp_path):
