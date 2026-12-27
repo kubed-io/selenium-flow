@@ -4,6 +4,7 @@ container behind `Inject[Actions]`."""
 import pytest
 from fastmcp import Client
 from kubed.mcp import Config, Inject, QuickMCP
+from starlette.testclient import TestClient
 
 from kubed.selenium_flow import main as main_module
 from kubed.selenium_flow.core.actions import Actions
@@ -33,6 +34,39 @@ async def test_create_app_builds_a_quickmcp_with_the_settings_as_its_config():
     async with Client(server.mcp.server) as client:
         called = await client.call_tool("configured", {})
     assert called.structured_content == {"result": True}
+
+
+def test_the_token_may_be_a_file_reference(tmp_path):
+    """kubed-mcp reads `AUTH_TOKEN=file://…` itself (CFG-39), and /mcp signs in
+    with the file's text, not the reference."""
+    token = tmp_path / "token"
+    token.write_text("t0ken\n", encoding="utf-8")
+    server = create_app(environ={"AUTH_TOKEN": f"file://{token}"})
+    initialize = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "test", "version": "0"},
+        },
+    }
+
+    with TestClient(server.mcp.server.http_app()) as client:
+
+        def status(bearer):
+            return client.post(
+                "/mcp",
+                json=initialize,
+                headers={
+                    "Authorization": f"Bearer {bearer}",
+                    "Accept": "application/json, text/event-stream",
+                },
+            ).status_code
+
+        assert status("t0ken") == 200
+        assert status("other") == 401
 
 
 @pytest.fixture
