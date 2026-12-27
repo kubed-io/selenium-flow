@@ -6,6 +6,7 @@ editable here, since this is how it gets fixed.
 """
 
 import json
+import re
 from urllib.parse import quote
 
 import pytest
@@ -181,10 +182,10 @@ def test_a_save_that_names_a_server_credential_is_a_400_and_keeps_the_file(
     assert client.get(url(), headers=AUTH).json()["text"] == VALID
 
 
-def _referencing(tmp_path, monkeypatch, auth_token):
+def _referencing(tmp_path, monkeypatch, auth_token, extra=None):
     """A server whose config references its token and VNC password, with a
     secret of its own read from `served`; the working directory is
-    ``tmp_path``."""
+    ``tmp_path``. ``extra`` joins the server's environment."""
     from kubed.selenium_flow.server import SeleniumMCP
 
     monkeypatch.chdir(tmp_path)
@@ -204,6 +205,7 @@ def _referencing(tmp_path, monkeypatch, auth_token):
         "AUTH_TOKEN": auth_token,
         "LIVE_PASSWORD": "env://VNC_PW",
         "VNC_PW": "vnc-pw",
+        **(extra or {}),
     }
     return SeleniumMCP(argv=[], environ=environ)
 
@@ -244,6 +246,67 @@ def test_a_mapping_of_a_file_only_a_served_secret_references_is_saved(
     text = _mapping({"file": f"{tmp_path}/served"})
     resp = client.put(url(), headers=AUTH, json={"text": text})
     assert (resp.status_code, resp.json()["error"]) == (200, None)
+
+
+@pytest.mark.xfail(strict=True, reason="SEC-84: not built yet")
+def test_a_sensitive_setting_set_in_place_cannot_be_mapped_by_name(
+    tmp_path, monkeypatch
+):
+    server = _referencing(
+        tmp_path,
+        monkeypatch,
+        f"file://{tmp_path}/token",
+        extra={"REDIS_PASSWORD": "r3dis-pw"},
+    )
+    client = TestClient(server.mcp.server.http_app())
+    text = _mapping({"env": "REDIS_PASSWORD"})
+    resp = client.put(url(), headers=AUTH, json={"text": text})
+    assert resp.status_code == 400
+    assert _clause("k", "the server's redis.password") in resp.json()["error"]
+    assert "r3dis-pw" not in resp.json()["error"]
+    folder = tmp_path / "flows" / "workspaces" / KEY
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / CONFIG_FILE).write_text(text)
+    assert _clause("k", "the server's redis.password") in str(
+        server.configs.refusal(KEY)
+    )
+
+
+@pytest.mark.xfail(strict=True, reason="SEC-84: not built yet")
+def test_a_link_pointed_at_a_denied_file_after_the_load_is_refused_at_the_read(
+    tmp_path, monkeypatch, caplog
+):
+    server = _referencing(tmp_path, monkeypatch, f"file://{tmp_path}/token")
+    (tmp_path / "allowed").write_text("allowed-1")
+    hop = tmp_path / "hop"
+    hop.symlink_to(tmp_path / "allowed")
+    client = TestClient(server.mcp.server.http_app())
+    resp = client.put(
+        url(), headers=AUTH, json={"text": _mapping({"file": f"{tmp_path}/hop"})}
+    )
+    assert resp.status_code == 200
+    assert server.configs.refusal(KEY) is None
+    assert server.secrets.view(KEY).value("own", "k") == "allowed-1"
+
+    hop.unlink()
+    hop.symlink_to(tmp_path / "token")
+    caplog.set_level("WARNING")
+    caplog.clear()
+    binds = [server.secrets.view(KEY).value("own", "k") for _ in range(2)]
+    assert binds == [None, None]
+    warned = [
+        r.getMessage()
+        for r in caplog.records
+        if r.levelname == "WARNING" and "what auth.token references" in r.getMessage()
+    ]
+    assert len(warned) == 1
+    # ERR-30: by its workspace, secret and key, never a path or the text.
+    assert KEY in warned[0] and "own" in warned[0] and re.search(r"\bk\b", warned[0])
+    assert str(tmp_path) not in warned[0] and TOKEN not in warned[0]
+
+    hop.unlink()
+    hop.symlink_to(tmp_path / "allowed")
+    assert server.secrets.view(KEY).value("own", "k") == "allowed-1"
 
 
 @pytest.mark.parametrize(
