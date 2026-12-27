@@ -158,7 +158,7 @@ def test_a_save_that_names_a_server_credential_is_a_400_and_keeps_the_file(
     from kubed.selenium_flow.server import SeleniumMCP
 
     which, ref = {
-        "token": ("the server token", {"env": "AUTH_TOKEN"}),
+        "token": ("the server's auth.token", {"env": "AUTH_TOKEN"}),
         "service-account": (
             "the service-account token",
             {"file": SERVICE_ACCOUNT_TOKEN},
@@ -248,7 +248,6 @@ def test_a_mapping_of_a_file_only_a_served_secret_references_is_saved(
     assert (resp.status_code, resp.json()["error"]) == (200, None)
 
 
-@pytest.mark.xfail(strict=True, reason="SEC-84: not built yet")
 def test_a_sensitive_setting_set_in_place_cannot_be_mapped_by_name(
     tmp_path, monkeypatch
 ):
@@ -312,7 +311,7 @@ def test_a_link_pointed_at_a_denied_file_after_the_load_is_refused_at_the_read(
 @pytest.mark.parametrize(
     ("ref", "which"),
     [
-        ({"env": "AUTH_TOKEN"}, "the server token"),
+        ({"env": "AUTH_TOKEN"}, "the server's auth.token"),
         ({"file": "/proc/self/environ"}, "the server's environment"),
     ],
 )

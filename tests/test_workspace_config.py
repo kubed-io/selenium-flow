@@ -11,9 +11,12 @@ import logging
 import os
 import shutil
 
+import kubed.mcp
 import pytest
+from pydantic import SecretStr
 from starlette.testclient import TestClient
 
+from kubed.selenium_flow import config as settings
 from kubed.selenium_flow import faults
 from kubed.selenium_flow.flows.store import LocalFlowStore
 from kubed.selenium_flow.names import InvalidName
@@ -278,7 +281,7 @@ def _refusing(denied):
         LocalFlowStore(denied.parent / "store"),
         denied=Denied(
             paths=((denied.resolve(), DENIED_WHICH),),
-            envs=(("AUTH_TOKEN", "the server token"),),
+            envs=(("AUTH_TOKEN", "the server's auth.token"),),
         ),
     )
 
@@ -325,7 +328,7 @@ def test_a_key_on_a_secret_volume_stays_denied_after_the_secret_is_updated(tmp_p
     configs = Configs(
         LocalFlowStore(tmp_path / "store"),
         denied=config_module.server_credentials(
-            {"secrets.temp.key": f"file://{volume / 'key'}"}
+            {"secrets.temp.key": f"file://{volume / 'key'}"}, settings.leaves()
         ),
     )
     (volume / "..2026_12_02").mkdir()
@@ -337,6 +340,82 @@ def test_a_key_on_a_secret_volume_stays_denied_after_the_secret_is_updated(tmp_p
         configs.save(
             NAME, mapped(allowed_urls=LEASH, keys={"k": {"file": str(volume / "key")}})
         )
+
+
+def _which(denied, env):
+    """What ``denied`` calls a mapping of the variable ``env``, or None."""
+    text = mapped(allowed_urls=LEASH, keys={"k": {"env": env}})
+    refused = denied.refusal(config_module.parse(text))
+    if refused is None:
+        return None
+    assert refused.startswith("`secrets.entries.app.keys.k`: ")
+    return refused.split("credentials (", 1)[1].split("), so", 1)[0]
+
+
+def test_the_env_names_denied_are_what_the_settings_tab_hides():
+    """SEC-84: what the schema marks sensitive, and what CFG-59 hides in part."""
+    denied = config_module.server_credentials({}, settings.leaves())
+    assert {
+        env: _which(denied, env)
+        for env in (
+            "AUTH_TOKEN",
+            "REDIS_PASSWORD",
+            "LIVE_PASSWORD",
+            "TELEMETRY_PROFILES",
+            "GRID_URL",
+            "GRID_CONSOLE_URL",
+            "PUBLIC_BASE_URL",
+            "OIDC_ISSUER",
+            "OIDC_JWKS_URI",
+            "SESSION_CAPABILITIES",
+            "LINK_TTL",
+        )
+    } == {
+        "AUTH_TOKEN": "the server's auth.token",
+        "REDIS_PASSWORD": "the server's redis.password",
+        "LIVE_PASSWORD": "the server's live.password",
+        "TELEMETRY_PROFILES": "the server's telemetry.profiles",
+        "GRID_URL": "the server's grid.url",
+        "GRID_CONSOLE_URL": "the server's grid.console_url",
+        "PUBLIC_BASE_URL": "the server's server.public_base_url",
+        "OIDC_ISSUER": "the server's oidc.issuer",
+        "OIDC_JWKS_URI": "the server's oidc.jwks_uri",
+        "SESSION_CAPABILITIES": "the server's session.capabilities",
+        "LINK_TTL": None,
+    }
+
+
+def test_every_otel_variable_is_denied():
+    """SEC-84: the prefix is matched with its case, as an env name is."""
+    denied = config_module.server_credentials({}, settings.leaves())
+    assert {
+        env: _which(denied, env)
+        for env in (
+            "OTEL_EXPORTER_OTLP_HEADERS",
+            "OTEL_SERVICE_NAME",
+            "MY_OTEL_X",
+            "OTELX",
+            "otel_x",
+        )
+    } == {
+        "OTEL_EXPORTER_OTLP_HEADERS": "the server's telemetry",
+        "OTEL_SERVICE_NAME": "the server's telemetry",
+        "MY_OTEL_X": None,
+        "OTELX": None,
+        "otel_x": None,
+    }
+
+
+def test_a_sensitive_item_added_to_the_schema_is_denied_with_no_list_edited():
+    @kubed.mcp.config("vault")
+    class VaultSettings(settings.Section):
+        token: SecretStr | None = kubed.mcp.Field(
+            None, env="VAULT_TOKEN", arg="--vault-token"
+        )
+
+    sections = {**settings.SECTION_CLASSES, "vault": VaultSettings}
+    denied = config_module.server_credentials({}, settings.leaves(sections))
+    assert _which(denied, "VAULT_TOKEN") == "the server's vault.token"
 
 
 def test_a_near_miss_is_not_refused_and_saves(tmp_path, sa):

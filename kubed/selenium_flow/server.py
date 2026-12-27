@@ -28,6 +28,7 @@ from .config import (
     ConfigError,
     config_file,
     describe,
+    leaves,
     recording_dir,
     refusal,
     without_config_userinfo,
@@ -328,7 +329,9 @@ class SeleniumMCP:
         self.configs = workspace_config.Configs(
             self.flows,
             admin=base + self.prefix if base else "",
-            denied=workspace_config.server_credentials(self.mcp.config_references),
+            denied=workspace_config.server_credentials(
+                self.mcp.config_references, leaves()
+            ),
         )
         self.keepers = Keepers(
             [

@@ -15,7 +15,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import quote
@@ -27,7 +27,9 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from ..config import (
     FromEnv,
     FromFile,
+    Leaf,
     bare_origins,
+    hidden,
     key_names,
 )
 from ..faults import Conflict
@@ -58,6 +60,9 @@ CACHED = 1024
 # Where a pod holds its service-account token: a directory, all of it denied.
 SERVICE_ACCOUNT = Path("/var/run/secrets/kubernetes.io/serviceaccount")
 PROC = Path("/proc")
+# With `telemetry.otel` on, the standard OpenTelemetry variables configure the
+# server, `OTEL_EXPORTER_OTLP_HEADERS` a collector's login among them.
+OTEL_PREFIX = "OTEL_"
 
 
 class _Strict(BaseModel):
@@ -244,13 +249,22 @@ def _secret_rows(config: WorkspaceConfig | None) -> dict | None:
 
 class Denied(NamedTuple):
     """The server's own credentials a workspace's mapping may not name, each
-    with what it is: env names, and paths as configured (a directory denies
-    all inside it). A path is resolved at each check, not at boot: a link it
-    goes through, such as a Kubernetes Secret volume's ``..data``, may be
-    pointed elsewhere after boot."""
+    with what it is: env names, env name prefixes, and paths as configured (a
+    directory denies all inside it). A path is resolved at each check, not at
+    boot: a link it goes through, such as a Kubernetes Secret volume's
+    ``..data``, may be pointed elsewhere after boot."""
 
     envs: tuple[tuple[str, str], ...] = ()
     paths: tuple[tuple[Path, str], ...] = ()
+    # Env name prefixes, matched with their case, as an env name is.
+    env_prefixes: tuple[tuple[str, str], ...] = ()
+
+    def _env(self, name: str) -> str | None:
+        """What the variable ``name`` is, if it is denied, or None."""
+        which = dict(self.envs).get(name)
+        if which is not None:
+            return which
+        return next((w for p, w in self.env_prefixes if name.startswith(p)), None)
 
     def refusal(self, config: WorkspaceConfig | None) -> str | None:
         """The sentence refusing a config that maps one of them, or None.
@@ -258,14 +272,13 @@ class Denied(NamedTuple):
         section = None if config is None else config.secrets
         if section is None or not section.entries:
             return None
-        envs = dict(self.envs)
         paths = [(_resolved(p), w) for p, w in self.paths]
         said = []
         for name, entry in sorted(section.entries.items()):
             for key, ref in sorted(entry.keys.items()):
                 which = None
                 if isinstance(ref, FromEnv):
-                    which = envs.get(ref.env)
+                    which = self._env(ref.env)
                 else:
                     try:
                         where = Path(ref.file).resolve()
@@ -294,13 +307,18 @@ def _resolved(path: Path) -> Path:
         return path
 
 
-def server_credentials(references: Mapping[str, str]) -> Denied:
-    """What a workspace may not map (SEC-84), from the loaded config's record of
-    its references: the variable or the file each one names, outside
-    `secrets.entries`, whose secrets a workspace may map. A relative path is
-    resolved at each check against the working directory, as the load read
-    it."""
-    envs = [("AUTH_TOKEN", "the server token")]
+def server_credentials(
+    references: Mapping[str, str], settings: Iterable[Leaf]
+) -> Denied:
+    """What a workspace may not map (SEC-84): the env name of each of
+    ``settings`` the Settings tab hides (`config.hidden`), every `OTEL_`
+    variable, and, from the loaded config's record of its references, the
+    variable or the file each one names outside `secrets.entries`, whose
+    secrets a workspace may map. A relative path is resolved at each check
+    against the working directory, as the load read it."""
+    envs = [
+        (leaf.env, f"the server's {leaf.path}") for leaf in settings if hidden(leaf)
+    ]
     paths = [
         (SERVICE_ACCOUNT, "the service-account token"),
         # A process's environment holds the envs denied here: a file under /proc
@@ -315,7 +333,7 @@ def server_credentials(references: Mapping[str, str]) -> Denied:
             envs.append((reference.removeprefix("env://"), which))
         elif reference.startswith("file://"):
             paths.append((Path(reference.removeprefix("file://")), which))
-    return Denied(tuple(envs), tuple(paths))
+    return Denied(tuple(envs), tuple(paths), ((OTEL_PREFIX, "the server's telemetry"),))
 
 
 class Configs:

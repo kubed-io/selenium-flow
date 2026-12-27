@@ -15,7 +15,7 @@ import json
 import logging
 import os
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -744,14 +744,20 @@ def _section_properties(schema: dict, key: str) -> dict:
     return schema["$defs"][ref.rsplit("/", 1)[-1]]["properties"]
 
 
-def leaves() -> list[Leaf]:
+def leaves(sections: Mapping[str, type[BaseModel]] = SECTION_CLASSES) -> list[Leaf]:
     """Every setting that has an env name and a flag, in schema order.
 
     Read from kubed-mcp's schema of the sections, so the names, the docs, the
     defaults it writes and what is sensitive are kubed-mcp's own reading.
     `config_file` comes first: kubed-mcp reserves its names, so it has no field.
+    ``sections`` is this server's, by key; another set builds its own schema.
     """
-    schema = _schema()
+    if sections is SECTION_CLASSES:
+        schema = _schema()
+    else:
+        schema = config_schema(
+            RootSettings, *(c for k, c in sections.items() if k not in BUILT_IN)
+        )
     found = [
         Leaf(
             "config_file",
@@ -763,9 +769,9 @@ def leaves() -> list[Leaf]:
         )
     ]
     for name, prop in schema["properties"].items():
-        if name not in SECTION_CLASSES and "env" in prop:
+        if name not in sections and "env" in prop:
             found.append(_leaf(name, prop))
-    for key in SECTION_CLASSES:
+    for key in sections:
         for name, prop in _section_properties(schema, key).items():
             if "env" in prop:
                 found.append(_leaf(f"{key}.{name}", prop))
@@ -914,19 +920,6 @@ def recording_dir(settings: Config) -> str | None:
     return None
 
 
-# Settings shown in full that are URLs, and so may carry userinfo
-# (`GRID_URL=http://user:pass@hub:4444`). Stripped with `without_userinfo`:
-# `urls.public_url` also trims the path, and would show `grid.console_url`'s
-# default `/` as "".
-URL_LEAVES = {
-    "grid.url",
-    "grid.console_url",
-    "server.public_base_url",
-    "oidc.issuer",
-    "oidc.jwks_uri",
-}
-
-
 PROXY_KEYS = {"httpProxy", "sslProxy", "socksProxy", "ftpProxy"}
 # Selenium's `Proxy` sends SOCKS credentials in a key of their own.
 PROXY_SECRETS = {"socksPassword"}
@@ -948,6 +941,40 @@ def _without_proxy_userinfo(value):
     if isinstance(value, list):
         return [_without_proxy_userinfo(item) for item in value]
     return value
+
+
+def _url_without_userinfo(value) -> str:
+    # Not `urls.public_url`: it also trims the path, and would show
+    # `grid.console_url`'s default `/` as "".
+    return without_userinfo(str(value))
+
+
+def _capabilities_without_userinfo(value):
+    # A proxy URL or a `--proxy-server=` argument can carry userinfo.
+    return _without_proxy_userinfo(json.loads(without_userinfo(json.dumps(value))))
+
+
+# What the Settings tab hides in part (CFG-59): each item's path, with the
+# function that strips its value for the tab.
+HIDDEN_IN_PART: dict[str, Callable[[Any], Any]] = {
+    **dict.fromkeys(
+        (
+            "grid.url",
+            "grid.console_url",
+            "server.public_base_url",
+            "oidc.issuer",
+            "oidc.jwks_uri",
+        ),
+        _url_without_userinfo,
+    ),
+    "session.capabilities": _capabilities_without_userinfo,
+}
+
+
+def hidden(leaf: Leaf) -> bool:
+    """Whether the Settings tab hides the item in whole or in part (CFG-59),
+    which SEC-84 denies to a workspace's mapping."""
+    return leaf.sensitive or leaf.path in HIDDEN_IN_PART
 
 
 # A proxy key or password and its JSON string value, as compact JSON writes it.
@@ -1004,13 +1031,9 @@ def describe(settings: Config, sources: Mapping[str, Source]) -> dict:
                 if leaf.path in sources
                 else "default"
             )
-        if leaf.path in URL_LEAVES and value:
-            value = without_userinfo(str(value))
-        elif leaf.path == "session.capabilities":
-            # A proxy URL or a `--proxy-server=` argument can carry userinfo.
-            value = _without_proxy_userinfo(
-                json.loads(without_userinfo(json.dumps(value)))
-            )
+        strip = HIDDEN_IN_PART.get(leaf.path)
+        if strip is not None and value:
+            value = strip(value)
         # `name` is what the row shows: the card's title is the section.
         row: dict[str, Any] = {
             "key": leaf.path,
