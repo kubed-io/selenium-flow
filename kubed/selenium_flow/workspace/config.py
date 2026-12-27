@@ -327,14 +327,10 @@ class Denied(NamedTuple):
                 real = _real(given)
             except (OSError, ValueError, RuntimeError):
                 return UNRESOLVABLE
-            # The path as written counts too: `/proc/self/fd/N` of a deleted
-            # file resolves to `<path> (deleted)`, yet opens the live file.
-            wheres = (real, Path(os.path.normpath(given)))
+            if _opens_elsewhere(given, real):
+                return UNRESOLVABLE
             paths = [(_resolved(self._absolute(p)), w) for p, w in self.paths]
-            which = next(
-                (w for p, w in paths if any(x.is_relative_to(p) for x in wheres)),
-                None,
-            )
+            which = next((w for p, w in paths if real.is_relative_to(p)), None)
         return None if which is None else CREDENTIAL.format(which=which)
 
     def refusal(self, config: WorkspaceConfig | None) -> str | None:
@@ -371,6 +367,21 @@ def _real(path: Path) -> Path:
     if _ALLOW_MISSING is None:
         return path.resolve()
     return Path(os.path.realpath(path, strict=_ALLOW_MISSING))
+
+
+def _opens_elsewhere(given: Path, real: Path) -> bool:
+    """Whether ``given`` opens a file other than ``real``, the path it resolves
+    to: `/proc/self/fd/N` or `/dev/fd/N` of a deleted or memfd file resolves to
+    `<path> (deleted)`, yet opens the live file."""
+    try:
+        opened = given.stat()
+    except (OSError, ValueError):
+        return False  # nothing there yet; a read finds nothing either
+    try:
+        resolved = real.stat()
+    except (OSError, ValueError):
+        return True
+    return (opened.st_dev, opened.st_ino) != (resolved.st_dev, resolved.st_ino)
 
 
 def _resolved(path: Path) -> Path:
