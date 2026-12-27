@@ -453,6 +453,7 @@ class SeleniumMCP:
             config_file(self.sources),
             self.configs,
             temp=self.temp_secrets,
+            references=self.mcp.config_references,
         )
         self.configs.guard = self.secrets.refuse_clash
 

@@ -78,17 +78,24 @@ class Section(BaseModel):
 
 
 class FromFile(Section):
+    """A workspace mapping's key read from a file (SEC-76)."""
+
     file: str
     masked: StrictBool = True
 
 
 class FromEnv(Section):
+    """A workspace mapping's key read from an environment variable (SEC-76)."""
+
     env: str
     masked: StrictBool = True
 
 
-class FromValue(Section):
-    value: SecretStr
+class KeyValue(Section):
+    """A config key's value, a reference or text in place, and whether the
+    scrub hides it (SEC-7)."""
+
+    value: SecretStr = Field(references="optional")
     masked: StrictBool = True
 
 
@@ -98,11 +105,23 @@ class KeySettings(Section):
     masked: StrictBool
 
 
-# The key present is the discriminator. Each member forbids extra keys, so
-# `{file, env}` and `{}` match none of them and are refused. `masked: false`
-# leaves the key's value out of the scrub, for a value that is not secret. It is
-# strict: a stray "no" or 0 must not unmask a key.
-KeyRef = FromFile | FromEnv | FromValue | KeySettings
+def no_file_or_env(keys):
+    """``keys`` as written, or SEC-7's error for a `{file}` or `{env}` mapping,
+    naming the key and never what it holds."""
+    if not isinstance(keys, dict):
+        return keys
+    for name, key in keys.items():
+        if isinstance(key, dict) and "file" in key:
+            raise ValueError(
+                f"key `{name}`: `{{file: <path>}}` is no longer read: "
+                "write `file://<path>`"
+            )
+        if isinstance(key, dict) and "env" in key:
+            raise ValueError(
+                f"key `{name}`: `{{env: <NAME>}}` is no longer read: "
+                "write `env://<NAME>`"
+            )
+    return keys
 
 
 def bare_origins(urls: list[str]) -> list[str]:
@@ -133,12 +152,23 @@ def key_names(keys: dict) -> dict:
 class SecretEntry(Section):
     description: str | None = None
     allowed_urls: list[str] | None = None
-    keys: dict[str, KeyRef] = Field(default_factory=dict)
+    # A string is a reference or text in place, which kubed-mcp tells apart; a
+    # reference that finds nothing doesn't stop the load (SEC-7, SEC-15). Each
+    # mapping forbids extra keys, so `{}` matches neither and is refused, and
+    # `masked` is strict: a stray "no" or 0 must not unmask a key.
+    keys: dict[str, SecretStr | KeyValue | KeySettings] = Field(
+        default_factory=dict, references="optional"
+    )
 
     @field_validator("allowed_urls")
     @classmethod
     def _origins(cls, urls):
         return None if urls is None else bare_origins(urls)
+
+    @field_validator("keys", mode="before")
+    @classmethod
+    def _no_file_or_env(cls, keys):
+        return no_file_or_env(keys)
 
     @field_validator("keys")
     @classmethod

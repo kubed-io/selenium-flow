@@ -374,9 +374,62 @@ def test_a_blank_log_level_in_the_config_file_is_the_default(tmp_path):
 
 def test_the_file_cannot_define_entries_through_env(tmp_path):
     path = _file(
-        tmp_path, "secrets:\n  entries:\n    d:\n      keys:\n        k: {env: X}\n"
+        tmp_path, "secrets:\n  entries:\n    d:\n      keys:\n        k: env://X\n"
     )
     assert "d" in loaded(["--config-file", path])[0].secrets.entries
+
+
+def _key(tmp_path, shape):
+    """A config file whose secret `d` has one key, `k`, written as ``shape``."""
+    return _file(
+        tmp_path, f"secrets:\n  entries:\n    d:\n      keys:\n        k: {shape}\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "shape",
+    [
+        "file:///run/secrets/none-here",
+        "env://NOT_SET_HERE",
+        "alice",
+        "{value: env://NOT_SET_HERE, masked: false}",
+        "{value: alice}",
+        "{masked: false}",
+    ],
+)
+def test_a_secret_key_takes_a_reference_text_or_a_mapping(tmp_path, shape):
+    """SEC-7: and a reference that finds nothing doesn't stop the load (CFG-39)."""
+    keys = loaded(["--config-file", _key(tmp_path, shape)])[0].secrets.entries["d"].keys
+    assert list(keys) == ["k"]
+
+
+@pytest.mark.parametrize(
+    "shape, says",
+    [
+        (
+            "{file: /run/hunter2}",
+            "key `k`: `{file: <path>}` is no longer read: write `file://<path>`",
+        ),
+        (
+            "{env: HUNTER2}",
+            "key `k`: `{env: <NAME>}` is no longer read: write `env://<NAME>`",
+        ),
+    ],
+)
+def test_a_file_or_env_mapping_is_refused_naming_the_key_not_the_value(
+    tmp_path, shape, says
+):
+    with pytest.raises(ValueError) as caught:
+        loaded(["--config-file", _key(tmp_path, shape)])
+    text = str(caught.value)
+    assert says in text and "secrets.entries.d.keys (" in text
+    assert "hunter2" not in text.lower()
+
+
+@pytest.mark.parametrize("shape", ["https://example.com/x", '{value: x, masked: "no"}'])
+def test_a_key_no_connection_reads_or_a_loose_masked_stops_the_load(tmp_path, shape):
+    with pytest.raises(ValueError, match=re.escape("secrets.entries.d.keys")):
+        loaded(["--config-file", _key(tmp_path, shape)])
 
 
 def test_env_merges_into_the_file_s_object(tmp_path):

@@ -123,11 +123,10 @@ def test_secrets_entries_never_merges_onto_a_temp_secret(temp):
         {
             "w": SecretEntry(
                 allowed_urls=["https://b.example.com"],
-                keys={"password": {"env": "W_PW"}},
+                keys={"password": "cfg-222"},
             )
         },
         "cfg",
-        environ={"W_PW": "cfg-222"},
     )
     view = catalogue(temp, overlays=[config]).view("a")
     assert view.entry("w")["origins"] == [{"source": "config", "location": "cfg"}]

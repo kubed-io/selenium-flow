@@ -16,9 +16,8 @@ import pytest
 
 from kubed.selenium_flow import secrets
 from kubed.selenium_flow.config import (
-    FromFile,
-    FromValue,
     KeySettings,
+    KeyValue,
     SecretEntry,
     SecretsSettings,
 )
@@ -2087,65 +2086,16 @@ def test_forms_for_never_reads_a_refused_secret(tmp_path, monkeypatch):
     assert set(read) == {"a"}
 
 
-def test_config_keys_that_never_rotate_keep_the_revision(tmp_path):
-    from kubed.selenium_flow.config import FromEnv, FromFile, FromValue, SecretEntry
-
-    keyfile = tmp_path / "cert"
-    keyfile.write_text("one")
-    clock = [0.0]
-    conf = ConfigEntries(
-        {
-            "a": SecretEntry(
-                allowed_urls=["https://a.test"],
-                keys={
-                    "token": FromEnv(env="A_TOKEN"),
-                    "pin": FromValue(value="4321"),
-                    "cert": FromFile(file=str(keyfile)),
-                },
-            )
-        },
-        None,
-        environ={"A_TOKEN": "tok-123456"},
-    )
-    catalogue = Catalogue([], clock=lambda: clock[0], config=conf)
-    before = catalogue.revision()
-    clock[0] += secrets.CACHE_SECONDS + 1
-    assert catalogue.revision() == before
-
-
 def test_config_keys_stamp_only_a_file(tmp_path):
-    from kubed.selenium_flow.config import FromFile, FromValue
+    """A workspace mapping's `{file}` key (SEC-76) is stamped by its file."""
+    from kubed.selenium_flow.config import FromEnv, FromFile
 
     path = tmp_path / "k"
     path.write_text("v")
     conf = ConfigEntries({}, None)
-    assert conf.stamp(FromValue(value="x")) == ()
+    assert conf.stamp(FromEnv(env="X")) == ()
     assert conf.stamp(FromFile(file=str(path)))
     assert conf.stamp(FromFile(file=str(tmp_path / "missing"))) == ()
-
-
-def test_a_directory_secret_with_a_config_file_key_lists_and_rotates(tmp_path):
-    from kubed.selenium_flow.config import FromFile, SecretEntry
-
-    root = tmp_path / "dir"
-    make_secret(root, "a", username="alice-9", _allowed_urls="https://a.test")
-    keyfile = tmp_path / "override"
-    keyfile.write_text("one")
-    clock = [0.0]
-    conf = ConfigEntries(
-        {"a": SecretEntry(keys={"password": FromFile(file=str(keyfile))})}, None
-    )
-    catalogue = Catalogue([FilesystemSource(root)], clock=lambda: clock[0], config=conf)
-    assert catalogue.shared_view().listing()["count"] == 1
-    assert catalogue.allows("a", "https://a.test/x")
-    assert catalogue.forms_for("https://a.test").ids == {
-        ("a", "username"),
-        ("a", "password"),
-    }
-    before = catalogue.revision()
-    swap(keyfile, "two")
-    clock[0] += secrets.CACHE_SECONDS + 1
-    assert catalogue.revision() != before
 
 
 def ldap(tmp_path, **keys):
@@ -2177,7 +2127,7 @@ def test_a_directory_key_not_masked_is_bound_but_never_in_the_forms(tmp_path):
 
 
 def test_a_config_key_not_masked_is_never_in_the_forms(tmp_path):
-    catalogue = ldap(tmp_path, username=FromValue(value="drk-other", masked=False))
+    catalogue = ldap(tmp_path, username=KeyValue(value="drk-other", masked=False))
     sources = catalogue.entry("ldap")["key_sources"]
     assert sources["username"] == {"from": "value", "masked": False}
     assert catalogue.leashed().ids == {("ldap", "password")}
@@ -2192,13 +2142,7 @@ def test_masked_on_a_key_no_directory_has_is_unresolved(tmp_path):
 
 
 def test_a_key_is_masked_unless_set_otherwise(tmp_path):
-    keyfile = tmp_path / "pw"
-    keyfile.write_text("other-pw")
-    catalogue = ldap(
-        tmp_path,
-        username=KeySettings(masked=True),
-        password=FromFile(file=str(keyfile)),
-    )
+    catalogue = ldap(tmp_path, username=KeySettings(masked=True), password="other-pw")
     assert catalogue.leashed().ids == {("ldap", "password"), ("ldap", "username")}
     sources = catalogue.entry("ldap")["key_sources"]
     assert all("masked" not in s for s in sources.values())
