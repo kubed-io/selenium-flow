@@ -316,7 +316,7 @@ def mount(
         try:
             password = await run_in_threadpool(read_password, live.password)
         except LiveRefused as refused:
-            audit.unreadable(str(refused.__cause__ or "blank text"))
+            audit.unreadable(str(refused.__cause__))
             audit.refused(who, key, refused.reason)
             await _refuse(websocket, refused.code, refused.reason)
             return

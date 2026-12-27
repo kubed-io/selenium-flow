@@ -55,15 +55,14 @@ class Refused(Exception):
 def read_password(password: SecretStr | None) -> bytes | None:
     """The first 8 bytes of the password's UTF-8 text, stripped, read through
     its reference now (LIVE-6); None when none is configured. A read that fails
-    is refused, from kubed-mcp's `ConfigError`, which names the reference."""
+    is refused, from kubed-mcp's `ConfigError`, which names the reference;
+    kubed-mcp raises it for blank text too, so the text here is never blank."""
     if password is None:
         return None
     try:
         text = password.get_secret_value().strip()
     except ConfigError as error:
         raise Refused(4003, UNREADABLE) from error
-    if not text:
-        raise Refused(4003, UNREADABLE)
     return text.encode("utf-8")[:8]
 
 

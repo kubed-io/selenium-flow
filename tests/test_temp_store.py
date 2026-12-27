@@ -401,14 +401,14 @@ def test_a_body_is_read_with_its_defaults():
     assert got.allowed_urls == [A, "https://b.example.com"]
 
 
-@pytest.mark.parametrize("text", ["c2hvcnQ=", "not base64!"])
-def test_a_bad_key_is_refused_naming_its_reference_never_its_content(text):
+def test_a_key_not_base64_is_refused_naming_its_reference_never_its_content():
+    # A short key is test_temp_secrets' boot test.
     with pytest.raises(ValueError) as refused:
-        read_key(SecretStr(text), "env://TEMP_KEY")
+        read_key(SecretStr("not base64!"), "env://TEMP_KEY")
     assert str(refused.value) == (
         "secrets.temp.key: the key in env://TEMP_KEY is not base64 of 32 bytes"
     )
-    assert text not in str(refused.value)
+    assert "not base64!" not in str(refused.value)
 
 
 def test_a_good_key_is_its_32_bytes_and_none_is_none():

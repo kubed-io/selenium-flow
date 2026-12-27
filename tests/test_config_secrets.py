@@ -12,7 +12,7 @@ from kubed.selenium_flow import secrets
 from kubed.selenium_flow.config import SecretsSettings
 from kubed.selenium_flow.secrets import Catalogue, ConfigEntries, FilesystemSource
 
-from .fakes import quick
+from .fakes import quick, swap
 
 pytestmark = pytest.mark.unit
 CFG = "/etc/selenium-flow/config.yaml"
@@ -58,13 +58,6 @@ def _clocked(mcp, clock, sources=()):
 
 def _bind(cat, name, key, url=A):
     return secrets.bind(cat, {"name": name, "key": key}, url, tool="write")
-
-
-def _swap(path, text):
-    """Replace a file the way Kubernetes does: a new file, then a rename."""
-    fresh = path.with_name(path.name + ".new")
-    fresh.write_text(text)
-    fresh.replace(path)
 
 
 def test_config_merges_description_and_leash_over_a_directory(tmp_path, dirs):
@@ -211,7 +204,7 @@ def test_a_key_file_missing_or_gone_blank_is_listed_and_the_rest_binds(tmp_path)
             }
         },
     )
-    _swap(blanked, "  \n")
+    swap(blanked, "  \n")
     assert cat.entry("app")["keys_unresolved"] == [
         {"key": "password", "reason": f"file {missing} is missing"},
         {"key": "pin", "reason": f"file {blanked} is blank or cannot be read"},
@@ -279,7 +272,7 @@ def test_a_file_key_is_read_at_bind_time_not_at_listing(tmp_path):
         {"d": {"allowed_urls": ["https://x.example"], "keys": {"u": f"file://{key}"}}},
     )
     cat.shared_view().listing()
-    _swap(key, "two")
+    swap(key, "two")
     assert _bind(cat, "d", "u", "https://x.example") == "two"
 
 
@@ -324,7 +317,7 @@ def test_a_directory_secret_with_a_config_file_key_lists_and_rotates(tmp_path):
         ("a", "password"),
     }
     before = catalogue.revision()
-    _swap(keyfile, "two")
+    swap(keyfile, "two")
     clock[0] += secrets.CACHE_SECONDS + 1
     assert catalogue.revision() != before
     assert _bind(catalogue, "a", "password", "https://a.test") == "two"

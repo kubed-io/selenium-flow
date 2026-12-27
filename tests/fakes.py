@@ -368,6 +368,13 @@ def untabbed(server):
     return server
 
 
+def swap(path, text):
+    """Replace a file the way Kubernetes does: a new file, then a rename."""
+    fresh = path.with_name(path.name + ".new")
+    fresh.write_text(text)
+    fresh.replace(path)
+
+
 def patch_os(monkeypatch, name, replacement):
     """Replace ``os.<name>`` everywhere `pathlib` reaches it, for a storage fault.
 

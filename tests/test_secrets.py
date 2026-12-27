@@ -34,7 +34,7 @@ from kubed.selenium_flow.workspace.origins import Origins
 from kubed.selenium_flow.workspace.scrub import Scrubber
 from kubed.selenium_flow.workspace.store import Session
 
-from .fakes import record_of, seated, shared_of, untabbed, visits
+from .fakes import record_of, seated, shared_of, swap, untabbed, visits
 
 pytestmark = pytest.mark.unit
 
@@ -1994,13 +1994,6 @@ async def test_a_bound_write_marks_the_value_in_its_result(tmp_path, monkeypatch
 
 
 # ---- the forms of an origin, and when they rotate -----------------------------
-
-
-def swap(path, text):
-    """Replace a file the way Kubernetes does: a new file, then a rename."""
-    fresh = path.with_name(path.name + ".new")
-    fresh.write_text(text)
-    fresh.replace(path)
 
 
 def test_forms_for_an_origin_are_the_secrets_allowed_there(tmp_path):
