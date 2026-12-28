@@ -87,16 +87,16 @@ the bare token as the header value, for clients that cannot send a scheme.
 
 A caller with no workspace name is refused with a message saying how to set one.
 The `driving-a-browser` skill, row "Naming or sharing a workspace", has the naming
-rules. Two per-client switches follow. The first says whether the
-client's model can read MCP resources: `Sf-Resources: off` or `on` (or its alias
-`X-MCP-Resources`), or `?resources=off` or `on`, and the `Sf-` name wins. A client that is off is given the
-tools `list_resources` and `read_resource` instead. With neither sent, Visual
-Studio Code, claude.ai and Gemini on the web count as off and every other client as on. The second says how the client
-already has the plugin's skills, prompts and agent: `Sf-Via: local` (or `?via=local`)
-keeps all of them out of every listing; `extension` keeps the skill rows out of
-`resources/list`, lists the skills on `skills/list` and the plugin's prompts on
-`prompts/list`, and leaves the agent to the client's extension. Either way the
-instructions name the skill the client has, and everything still reads. Unset, it is
+rules. Two per-client switches follow. The first says whether the client's model can
+read MCP resources: `Sf-Resources: off` or `on` (or its alias `X-MCP-Resources`), or
+`?resources=off` or `on`, and the `Sf-` name wins. A client that is off is given the
+tools `list_resources` and `read_resource` instead. With neither sent, Visual Studio
+Code, claude.ai and Gemini on the web count as off and every other client as on. The
+second says how the client already has the plugin's skills, prompts and agent: `Sf-Via:
+local` (or `?via=local`) keeps all of them out of every listing; `extension` keeps the
+skill rows out of `resources/list`, lists the skills on `skills/list` and the plugin's
+prompts on `prompts/list`, and leaves the agent to the client's extension. Either way
+the instructions name the skill the client has, and everything still reads. Unset, it is
 `mcp`: the skills list as rows of `resources/list`, not on `skills/list`, and everything
 else comes from this server.
 
