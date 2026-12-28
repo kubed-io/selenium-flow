@@ -25,8 +25,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- An admin can list the sites a workspace may visit, `sites.allow` and `sites.block` in `workspace.yaml`, and the server refuses a URL off them; they bound the pages a tab shows, not what a page loads (#341).
+
 ### Changed
 
+- A flow's `sites` read an IDN host as browsers do, so `faß.de` matches `xn--fa-hia.de` and no longer `fass.de` (#341).
 - A JWT whose `sub` is `default` now signs in as `oidc:default`, and one whose `sub` is `anonymous` is refused, on `/mcp` and the admin page; a half-set `oidc` names what is missing (#325).
 - **BREAKING:** the server's config takes `file://<path>` and `env://<NAME>` references for its secrets. A secret's key `{file: P}` becomes `file://P` and `{env: N}` becomes `env://N`, while `{value: …}` keeps working; `live.password_file` (`LIVE_PASSWORD_FILE`) becomes `live.password: file://P` (`LIVE_PASSWORD`); `secrets.temp.key` takes `file://` or `env://`, and `selenium-flow check` now reads it. `AUTH_TOKEN=file://P` works too (#333).
 - A workspace's `workspace.yaml` can no longer map a file or variable that the server's own config references, such as `AUTH_TOKEN=file://…`, `live.password` or `redis.password` (#333).
