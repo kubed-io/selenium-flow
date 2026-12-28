@@ -350,8 +350,7 @@ async def plugin_surface(
                 await request(client, "tools/call", name="list_resources", arguments={})
             )
             mirrored = {}
-            # A folder is a miss naming its index (`FolderNotFound.miss`): an
-            # error result, recorded as served.
+            # A folder reads as its index (SURF-51), recorded as served.
             for uri in [*uris, *folders]:
                 result = await request(
                     client, "tools/call", name="read_resource", arguments={"uri": uri}

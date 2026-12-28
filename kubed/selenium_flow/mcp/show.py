@@ -18,7 +18,6 @@ from urllib.parse import unquote
 import anyio
 from kubed.mcp import FastMCPError, NotFoundError, TextContent, ToolResult
 from kubed.mcp.request import get_context
-from kubed.mcp.skills import FolderNotFound
 
 from ..core.annotations import reads
 from ..http import files
@@ -276,8 +275,6 @@ async def _content(uri: str):
     whose type is not ``text/*`` as bytes, so text is what decodes."""
     try:
         result = await get_context().fastmcp.read_resource(uri)
-    except FolderNotFound as folder:
-        raise ValueError(folder.miss) from None
     except NotFoundError:
         raise ValueError(f"no resource at {nameless(uri)!r}") from None
     except FastMCPError as missed:

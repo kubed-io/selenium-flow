@@ -66,13 +66,15 @@ async def listed(client):
 
 
 VS_CODE = ["Visual Studio Code", "Visual Studio Code - Insiders"]
+CLAUDE_AI = "Anthropic/ClaudeAI"
+GEMINI_WEB = "Gemini"
 
 
 @pytest.mark.parametrize("mode", ["auto", "legacy"])
-@pytest.mark.parametrize("name", VS_CODE)
-async def test_vs_code_with_no_header_gets_todays_delivery(
+@pytest.mark.parametrize("name", [*VS_CODE, CLAUDE_AI, GEMINI_WEB])
+async def test_a_client_known_to_read_no_resources_is_off(
     reader, name, mode
-):  # Review Focus 3
+):  # Review Focus 3; SURF-13
     async with over_http(
         reader, mode=mode, client_info=Implementation(name=name, version="1")
     ) as c:
@@ -286,6 +288,57 @@ async def test_local_with_resources_off_lists_the_tools(reader, mode):
     ) as c:
         assert await listed(c) >= RESOURCE_TOOLS
         assert c.instructions == instructions.instructions(False, via="local")
+        # The skill list_resources names reads, though the instructions name none.
+        skill = await c.call_tool("read_resource", {"uri": ENTRY})
+        assert not skill.is_error
+
+
+# ---- what the two tools say (PROT-43) -----------------------------------------
+
+SKILL_MD = "skill://selenium-flow/driving-a-browser/SKILL.md"
+
+
+async def descriptions(client) -> dict[str, str]:
+    return {
+        t.name: t.description
+        for t in await client.list_tools()
+        if t.name in RESOURCE_TOOLS
+    }
+
+
+async def test_list_resources_says_where_the_skill_is(reader):
+    async with over_http(reader, {"Sf-Resources": "off"}) as c:
+        said = (await descriptions(c))["list_resources"]
+    assert said == instructions.LIST_RESOURCES
+    assert SKILL_MD in said and "read_resource" in said
+
+
+async def test_the_words_carry_the_gateway_prefix_once(reader):
+    headers = {"Sf-Resources": "off", "Sf-Resource-Prefix": "sf+"}
+    async with over_http(reader, headers) as c:
+        said = (await descriptions(c))["list_resources"]
+    assert "skill://sf/selenium-flow/driving-a-browser/SKILL.md" in said
+    assert "skill://sf/sf/" not in said
+
+
+@pytest.mark.parametrize(
+    ("name", "finds"),
+    [(GEMINI_WEB, True), (CLAUDE_AI, False), ("Visual Studio Code", False)],
+)
+async def test_only_gemini_on_the_web_finds_the_instructions_in_read_resource(
+    reader, name, finds
+):  # DLV-26
+    info = Implementation(name=name, version="1")
+    async with over_http(reader, client_info=info) as c:
+        said = (await descriptions(c))["read_resource"]
+    assert (instructions.instructions(False) in said) is finds
+
+
+async def test_gemini_on_the_web_finds_the_skill_behind_the_prefix(reader):
+    info = Implementation(name=GEMINI_WEB, version="1")
+    async with over_http(reader, {"Sf-Resource-Prefix": "sf+"}, client_info=info) as c:
+        said = (await descriptions(c))["read_resource"]
+    assert "skill://sf/selenium-flow/driving-a-browser/SKILL.md" in said
 
 
 async def test_the_handshake_reports_the_prefix_and_off(reader):

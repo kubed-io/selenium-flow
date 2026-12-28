@@ -2247,11 +2247,11 @@
     "agent://selenium-flow": {
       "content": [
         {
-          "text": "Resource not found: 'agent://selenium-flow'. agent://selenium-flow is a folder: read agent://selenium-flow/_index.md to list it.",
+          "text": "agent://selenium-flow/explorer.md: Explores a website in your selenium-flow workspace and reports back briefly: what it found, the flows it used, the flows it saved for next time. It works in a session of its own, `explorer` unless you hand it a session name, so you keep using your own browser meanwhile. It starts with no sign-ins of its own. Hand it the question, the starting URL, and the values any flow will need. It changes nothing on the site unless you name the exact step it may take, e.g. \"you may submit the search form\" or \"you may sign in as X\".\n",
           "type": "text"
         }
       ],
-      "isError": true
+      "isError": false
     },
     "agent://selenium-flow/_index.json": {
       "content": [
@@ -2330,11 +2330,11 @@
     "prompt://selenium-flow": {
       "content": [
         {
-          "text": "Resource not found: 'prompt://selenium-flow'. prompt://selenium-flow is a folder: read prompt://selenium-flow/_index.md to list it.",
+          "text": "prompt://selenium-flow/build_flow.md: Walk a browser task by hand with selenium-flow, then save it as a flow that can be replayed in one call.\nprompt://selenium-flow/repair_flow.md: Fix a saved selenium-flow flow that has stopped working, by looking at the page it fails on.\n",
           "type": "text"
         }
       ],
-      "isError": true
+      "isError": false
     },
     "prompt://selenium-flow/_index.json": {
       "content": [
@@ -2438,11 +2438,11 @@
     "skill://selenium-flow/building-flows": {
       "content": [
         {
-          "text": "Resource not found: 'skill://selenium-flow/building-flows'. skill://selenium-flow/building-flows is a folder: read skill://selenium-flow/building-flows/_index.md to list it.",
+          "text": "skill://selenium-flow/building-flows/SKILL.md: Use when a selenium-flow result carries flows_here, steps will be repeated and are worth saving, a flow run fails, or a flow needs building or repairing.\nskill://selenium-flow/building-flows/references: A folder of the building-flows skill\n",
           "type": "text"
         }
       ],
-      "isError": true
+      "isError": false
     },
     "skill://selenium-flow/building-flows/SKILL.md": {
       "content": [
@@ -2518,11 +2518,11 @@
     "skill://selenium-flow/building-flows/references": {
       "content": [
         {
-          "text": "Resource not found: 'skill://selenium-flow/building-flows/references'. skill://selenium-flow/building-flows/references is a folder: read skill://selenium-flow/building-flows/references/_index.md to list it.",
+          "text": "skill://selenium-flow/building-flows/references/FLOWS.md: Flows\n",
           "type": "text"
         }
       ],
-      "isError": true
+      "isError": false
     },
     "skill://selenium-flow/building-flows/references/FLOWS.md": {
       "content": [
@@ -2566,11 +2566,11 @@
     "skill://selenium-flow/deploying-the-server": {
       "content": [
         {
-          "text": "Resource not found: 'skill://selenium-flow/deploying-the-server'. skill://selenium-flow/deploying-the-server is a folder: read skill://selenium-flow/deploying-the-server/_index.md to list it.",
+          "text": "skill://selenium-flow/deploying-the-server/SKILL.md: Use when deploying or configuring the selenium-flow server, connecting an MCP or HTTP client to it, setting a client's session defaults, or putting secrets or OIDC on the server.\nskill://selenium-flow/deploying-the-server/references: A folder of the deploying-the-server skill\n",
           "type": "text"
         }
       ],
-      "isError": true
+      "isError": false
     },
     "skill://selenium-flow/deploying-the-server/SKILL.md": {
       "content": [
@@ -2646,11 +2646,11 @@
     "skill://selenium-flow/deploying-the-server/references": {
       "content": [
         {
-          "text": "Resource not found: 'skill://selenium-flow/deploying-the-server/references'. skill://selenium-flow/deploying-the-server/references is a folder: read skill://selenium-flow/deploying-the-server/references/_index.md to list it.",
+          "text": "skill://selenium-flow/deploying-the-server/references/CONFIGURATION.md: Setting up selenium-flow\n",
           "type": "text"
         }
       ],
-      "isError": true
+      "isError": false
     },
     "skill://selenium-flow/deploying-the-server/references/CONFIGURATION.md": {
       "content": [
@@ -2694,11 +2694,11 @@
     "skill://selenium-flow/driving-a-browser": {
       "content": [
         {
-          "text": "Resource not found: 'skill://selenium-flow/driving-a-browser'. skill://selenium-flow/driving-a-browser is a folder: read skill://selenium-flow/driving-a-browser/_index.md to list it.",
+          "text": "skill://selenium-flow/driving-a-browser/SKILL.md: Use when a task needs a live browser through selenium-flow - a page that renders only under JavaScript, a form to fill, steps to click through, Chrome or Firefox, a screenshot, PDF or download. Read it before the first selenium-flow call, and again when a call fails or is refused because a person holds the browser.\nskill://selenium-flow/driving-a-browser/references: A folder of the driving-a-browser skill\n",
           "type": "text"
         }
       ],
-      "isError": true
+      "isError": false
     },
     "skill://selenium-flow/driving-a-browser/SKILL.md": {
       "content": [
@@ -2804,11 +2804,11 @@
     "skill://selenium-flow/driving-a-browser/references": {
       "content": [
         {
-          "text": "Resource not found: 'skill://selenium-flow/driving-a-browser/references'. skill://selenium-flow/driving-a-browser/references is a folder: read skill://selenium-flow/driving-a-browser/references/_index.md to list it.",
+          "text": "skill://selenium-flow/driving-a-browser/references/CONTROL.md: A person in control\nskill://selenium-flow/driving-a-browser/references/FILES.md: Files\nskill://selenium-flow/driving-a-browser/references/INTERACTION.md: Acting on a page\nskill://selenium-flow/driving-a-browser/references/READING_PAGES.md: Reading a page\nskill://selenium-flow/driving-a-browser/references/RESOURCES.md: Everything to read\nskill://selenium-flow/driving-a-browser/references/TROUBLESHOOTING.md: When something goes wrong\nskill://selenium-flow/driving-a-browser/references/WORKSPACES.md: Workspaces\n",
           "type": "text"
         }
       ],
-      "isError": true
+      "isError": false
     },
     "skill://selenium-flow/driving-a-browser/references/CONTROL.md": {
       "content": [
@@ -2972,11 +2972,11 @@
     "skill://selenium-flow/signing-in": {
       "content": [
         {
-          "text": "Resource not found: 'skill://selenium-flow/signing-in'. skill://selenium-flow/signing-in is a folder: read skill://selenium-flow/signing-in/_index.md to list it.",
+          "text": "skill://selenium-flow/signing-in/SKILL.md: Use when a page in a selenium-flow browser asks for a password, token or other credential, a secret is refused, the browser should stay signed in across browsers, or a site signed it out unexpectedly.\nskill://selenium-flow/signing-in/references: A folder of the signing-in skill\n",
           "type": "text"
         }
       ],
-      "isError": true
+      "isError": false
     },
     "skill://selenium-flow/signing-in/SKILL.md": {
       "content": [
@@ -3057,11 +3057,11 @@
     "skill://selenium-flow/signing-in/references": {
       "content": [
         {
-          "text": "Resource not found: 'skill://selenium-flow/signing-in/references'. skill://selenium-flow/signing-in/references is a folder: read skill://selenium-flow/signing-in/references/_index.md to list it.",
+          "text": "skill://selenium-flow/signing-in/references/SECRETS.md: Secrets\nskill://selenium-flow/signing-in/references/SITE_DATA.md: Site data\n",
           "type": "text"
         }
       ],
-      "isError": true
+      "isError": false
     },
     "skill://selenium-flow/signing-in/references/SECRETS.md": {
       "content": [
@@ -3125,11 +3125,11 @@
     "skill://selenium-flow/using-the-admin-ui": {
       "content": [
         {
-          "text": "Resource not found: 'skill://selenium-flow/using-the-admin-ui'. skill://selenium-flow/using-the-admin-ui is a folder: read skill://selenium-flow/using-the-admin-ui/_index.md to list it.",
+          "text": "skill://selenium-flow/using-the-admin-ui/SKILL.md: Use when a person asks about selenium-flow's admin page or wants admin work done - a workspace's config, a flow moved to the shared library, site data, history or files cleared, a browser ended, watched or taken over, or signing in to the admin page.\nskill://selenium-flow/using-the-admin-ui/references: A folder of the using-the-admin-ui skill\n",
           "type": "text"
         }
       ],
-      "isError": true
+      "isError": false
     },
     "skill://selenium-flow/using-the-admin-ui/SKILL.md": {
       "content": [
@@ -3225,11 +3225,11 @@
     "skill://selenium-flow/using-the-admin-ui/references": {
       "content": [
         {
-          "text": "Resource not found: 'skill://selenium-flow/using-the-admin-ui/references'. skill://selenium-flow/using-the-admin-ui/references is a folder: read skill://selenium-flow/using-the-admin-ui/references/_index.md to list it.",
+          "text": "skill://selenium-flow/using-the-admin-ui/references/ADMIN_SIGN_IN.md: Signing in to the admin page\nskill://selenium-flow/using-the-admin-ui/references/ADMIN_UI.md: The admin page\nskill://selenium-flow/using-the-admin-ui/references/AGENT_AS_ADMIN.md: Doing admin work yourself\nskill://selenium-flow/using-the-admin-ui/references/LIVE_VIEW.md: Watching and taking over a browser\nskill://selenium-flow/using-the-admin-ui/references/WORKSPACE_CONFIG.md: A workspace's config\n",
           "type": "text"
         }
       ],
-      "isError": true
+      "isError": false
     },
     "skill://selenium-flow/using-the-admin-ui/references/ADMIN_SIGN_IN.md": {
       "content": [

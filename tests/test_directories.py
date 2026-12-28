@@ -210,19 +210,24 @@ async def test_refusals_are_invalid_params(server, params, message):
     assert message in str(caught.value)
 
 
-# ---- a folder serves no content -------------------------------------------------
+# ---- a folder reads as its index (SURF-51) -------------------------------------
+
+PROMPTS = "prompt://selenium-flow"
+AGENTS = "agent://selenium-flow"
 
 
-@pytest.mark.parametrize("folder", [ROOT, REFERENCES])
-async def test_reading_a_folder_names_its_index(server, folder):
+async def index_of(client, folder: str) -> str:
+    (index,) = await client.read_resource(f"{folder}/_index.md")
+    return index.text
+
+
+@pytest.mark.parametrize("folder", [ROOT, REFERENCES, PROMPTS, AGENTS])
+async def test_reading_a_folder_returns_its_index(server, folder):
     async with Client(server.mcp.server) as client:
-        with pytest.raises(MCPError) as caught:
-            await client.read_resource(folder)
-    error = caught.value.error
-    assert error.code == INVALID_PARAMS
-    assert error.message.startswith(f"Resource not found: {folder!r}. ")
-    assert f"{folder}/_index.md" in error.message
-    assert error.data == {"uri": folder}
+        (read,) = await client.read_resource(folder)
+        index = await index_of(client, folder)
+    assert read.mime_type == "text/markdown"
+    assert read.text == index
 
 
 async def test_a_trailing_slash_is_a_plain_miss(server):
@@ -233,27 +238,31 @@ async def test_a_trailing_slash_is_a_plain_miss(server):
     assert "_index" not in caught.value.error.message
 
 
-async def test_read_resource_passes_the_hint_on(server):
+@pytest.mark.parametrize("folder", [REFERENCES, PROMPTS, AGENTS])
+async def test_read_resource_reads_a_folder_as_its_index(server, folder):
     async with Client(server.mcp.server) as client:
         result = await client.call_tool(
-            "read_resource", {"uri": REFERENCES}, raise_on_error=False
+            "read_resource", {"uri": folder}, raise_on_error=False
         )
-    assert result.is_error
-    # resources/read's own miss, which kubed-mcp's read_resource passes on (DLV-6).
-    assert f"Resource not found: {REFERENCES!r}. " in result.content[0].text
-    assert f"{REFERENCES}/_index.md" in result.content[0].text
+        index = await index_of(client, folder)
+    assert not result.is_error
+    assert result.content[0].text == index
 
 
-async def test_show_on_a_folder_is_a_plain_miss_naming_the_index(server):
+async def test_show_draws_a_skill_folder_as_its_index(server):
+    async with Client(server.mcp.server) as client:
+        result = await client.call_tool("show", {"uri": REFERENCES})
+        index = await index_of(client, REFERENCES)
+    assert result.structured_content["data"] == index
+
+
+@pytest.mark.parametrize("folder", [ROOT, PROMPTS, AGENTS])
+async def test_show_refuses_a_folder_no_view_matches(server, folder):
     from fastmcp.exceptions import ToolError
 
     async with Client(server.mcp.server) as client:
-        with pytest.raises(ToolError) as refused:
-            await client.call_tool("show", {"uri": REFERENCES})
-    said = str(refused.value)
-    assert f"no resource at {REFERENCES!r}. " in said
-    assert f"{REFERENCES}/_index.md" in said
-    assert "Resource not found" not in said
+        with pytest.raises(ToolError, match="has no view"):
+            await client.call_tool("show", {"uri": folder})
 
 
 async def test_the_method_resolves_dot_segments_as_a_read_does(server):

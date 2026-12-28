@@ -18,11 +18,13 @@ import pytest
 from fastmcp import Client
 from mcp.shared.exceptions import MCPError
 from mcp.types import ResourceTemplateReference
+from mcp_types import INVALID_PARAMS
 
 from kubed.selenium_flow.flows import api as flowapi
 from kubed.selenium_flow.mcp.libraries import flow_entry
 
 from .conftest import NAMED, calling_as, over_http
+from .fakes import request
 from .test_session_pointers import wired  # noqa: F401 - a fixture, used below
 
 pytestmark = pytest.mark.unit
@@ -109,11 +111,13 @@ def test_a_flow_row_carries_parameters_and_shared_in_meta():
     assert row.description == "Probe it. Parameters: email. Shared."
 
 
-async def test_the_bare_flows_folder_names_its_index(plain):
-    async with plain as c:
-        with pytest.raises(MCPError) as missed:
-            await c.read_resource("flow://flows")
-    assert "flow://flows/_index.md" in missed.value.error.message
+async def test_a_prefixed_folder_reads_with_the_prefix(prefixed):
+    async with prefixed as c:
+        await c.call_tool("save_flow", PROBE)
+        folder = await text_of(c, "sf+flow://flows")
+        index = await text_of(c, "sf+flow://flows/_index.md")
+    assert folder == index
+    assert "sf+flow://flows/probe: " in folder
 
 
 async def test_a_missing_flow_is_a_miss_with_the_reason(plain):
@@ -405,21 +409,6 @@ async def test_a_file_row_carries_its_detail_in_meta(workspace):
     )
 
 
-@pytest.mark.parametrize(
-    "folder",
-    [
-        "workspace://files",
-        "workspace://files/screenshots",
-        "workspace://files/recordings",
-    ],
-)
-async def test_the_bare_files_folder_names_its_index(workspace, folder):
-    async with over_http(workspace, None, {"workspace": NAMED}) as c:
-        with pytest.raises(MCPError) as missed:
-            await c.read_resource(folder)
-    assert f"{folder}/_index.md" in missed.value.error.message
-
-
 async def test_with_files_off_the_folder_says_why(server, monkeypatch):
     calling_as(monkeypatch, NAMED)
     async with Client(server.mcp.server) as c:
@@ -616,6 +605,70 @@ async def test_a_sessions_miss_never_names_a_session(sessioned, monkeypatch):
         "Resource not found: 'session://tester/console': "
         "nothing at session://…/console yet"
     )
+
+
+# ---- a library's folder reads as its index (SURF-51) ---------------------------
+
+
+@pytest.mark.parametrize(
+    ("folder", "holds"),
+    [
+        ("flow://flows", "flow://flows/probe: "),
+        ("workspace://files", "workspace://files/a.txt: "),
+        ("workspace://files/screenshots", "workspace://files/screenshots/s.png: "),
+        ("workspace://files/recordings", "workspace://files/recordings/r.mp4: "),
+        ("session://downloads", "session://downloads/g-default.pdf: "),
+        ("session://tester/downloads", "session://tester/downloads/g-tester.pdf: "),
+    ],
+)
+async def test_a_bare_library_folder_reads_as_its_index(everything, folder, holds):
+    async with over_http(everything, None, {"workspace": NAMED}) as c:
+        read = await text_of(c, folder)
+        index = await text_of(c, f"{folder}/_index.md")
+    # A link carries the second it was signed in; the rest is the same text.
+    assert unlinked(read) == unlinked(index)
+    assert holds in read
+
+
+@pytest.mark.parametrize(
+    "folder",
+    [
+        "flow://flows",
+        "workspace://files",
+        "session://downloads",
+        "session://nope/downloads",
+    ],
+    ids=["flows-off", "files-off", "no-browser", "no-such-session"],
+)
+async def test_a_bare_folder_that_misses_says_what_its_index_says(
+    server, monkeypatch, folder
+):
+    calling_as(monkeypatch, NAMED)
+    said = {}
+    async with Client(server.mcp.server) as c:
+        for uri in (folder, f"{folder}/_index.md"):
+            with pytest.raises(MCPError) as missed:
+                await c.read_resource(uri)
+            message = missed.value.error.message
+            assert message.startswith(f"Resource not found: {uri!r}")
+            said[uri] = message.removeprefix(f"Resource not found: {uri!r}")
+    assert said[folder] == said[f"{folder}/_index.md"]
+    assert said[folder]
+
+
+async def test_downloads_with_no_browser_say_why_over_directory_read(
+    server, monkeypatch
+):
+    calling_as(monkeypatch, NAMED)
+    async with Client(server.mcp.server) as c:
+        with pytest.raises(MCPError) as index:
+            await c.read_resource("session://downloads/_index.md")
+        with pytest.raises(MCPError) as listed:
+            await request(c, "resources/directory/read", uri="session://downloads")
+    reason = index.value.error.message.split("': ", 1)[1]
+    assert listed.value.error.code == INVALID_PARAMS
+    assert listed.value.error.message.startswith("Directory not found: ")
+    assert reason in listed.value.error.message
 
 
 GRID_FILES = "http://alice:hunter2@grid.example.com:4444/session/g-tester/se/files"
