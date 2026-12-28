@@ -1447,6 +1447,10 @@ class Actions:
             raise failure
         # By type, here and below: its text can quote the page.
         if not bad:
+            if browser_gone(failure) or _unreachable(failure):
+                # As itself, as the tab check raises it: no page is left to ask.
+                with node_answering():
+                    raise failure
             # Read now: the browser is quit on the way out of here.
             stopped = self._url_of_failed_page(driver)
             if stopped is None:

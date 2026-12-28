@@ -8,6 +8,7 @@ since this is how it gets fixed.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
@@ -22,20 +23,31 @@ from .workspaces import library
 log = logging.getLogger(__name__)
 
 
-def mount(mcp, configs, prefix, guarded, changes, ttl=None) -> None:
+def mount(
+    mcp,
+    configs,
+    prefix,
+    guarded,
+    changes,
+    ttl=None,
+    refused: Callable[[str], list] | None = None,
+) -> None:
     """Mount `GET`, `PUT` and `DELETE /admin/workspaces/{key}/config`.
 
-    ``ttl`` is how long the store keeps a workspace with no config, in seconds.
+    ``ttl`` is how long the store keeps a workspace with no config, in seconds,
+    and ``refused`` answers the sites a workspace was refused lately (WS-106).
     """
 
     def state(workspace: str) -> dict:
         """What the file is now: as written, as rows, why it is refused,
-        whether it keeps the workspace, and how long one not kept lasts."""
+        which sites were refused lately, whether it keeps the workspace, and
+        how long one not kept lasts."""
         loaded = configs.load(workspace)
         return {
             "text": configs.read_text(workspace),
             "config": configs.rows(loaded),
             "error": loaded.error,
+            "refused": refused(workspace) if refused is not None else [],
             "kept": configs.kept(workspace),
             "ttl": ttl,
         }

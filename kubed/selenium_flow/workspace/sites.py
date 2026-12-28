@@ -7,12 +7,15 @@ The lists bound the pages a tab shows, not what a page loads (WS-100).
 
 from __future__ import annotations
 
+import threading
+import time
 from dataclasses import dataclass
 from typing import ClassVar
 
 from ..faults import SiteRefused
 from ..flows.places import Site, site_matches
 from ..urls import UrlSite, site_of
+from .store import refused_with
 
 # WS-102's 400: the fix is the caller's, so it ends with no config_url.
 UNREADABLE = (
@@ -57,6 +60,45 @@ class SitesRule:
 
 
 SitesRule.EVERYWHERE = SitesRule(None, None)
+
+
+class Refusals:
+    """The refused sites waiting for their workspace's next record write, in
+    this process only, since a refusal adds no write of its own (WS-106). Safe
+    across threads. What is handed out is oldest first, as `refused_with` takes
+    it."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._waiting: dict[str, list] = {}
+
+    def note(self, workspace: str, refused: SiteRefused) -> None:
+        entry = {
+            "site": refused.site,
+            "list": refused.kept_by,
+            "count": 1,
+            "at": time.time(),
+        }
+        with self._lock:
+            held = self._waiting.get(workspace, [])
+            self._waiting[workspace] = refused_with(held, [entry])
+
+    def take(self, workspace: str) -> list:
+        with self._lock:
+            return self._waiting.pop(workspace, [])[::-1]
+
+    def back(self, workspace: str, entries: list) -> None:
+        """Put ``entries``, taken and not written, behind any noted since."""
+        if not entries:
+            return
+        with self._lock:
+            since = self._waiting.get(workspace, [])[::-1]
+            older = refused_with([], entries)
+            self._waiting[workspace] = refused_with(older, since)
+
+    def waiting(self, workspace: str) -> list:
+        with self._lock:
+            return self._waiting.get(workspace, [])[::-1]
 
 
 def _listed(entries: tuple[Site, ...], site: UrlSite) -> bool:

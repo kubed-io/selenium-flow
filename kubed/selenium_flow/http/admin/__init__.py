@@ -178,6 +178,7 @@ def register(
             guarded,
             broadcast.changes,
             ttl=getattr(workspaces.store, "ttl", None),
+            refused=workspaces.refused,
         )
     if capture is not None:
         capture_tab.mount(

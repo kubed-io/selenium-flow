@@ -2269,3 +2269,253 @@ async def test_a_stuck_tab_that_moves_on_by_itself_is_no_longer_said(
         await client.call_tool("interact", CLICK)
         again = await answered(client)
     assert "off_sites" not in again
+
+
+# WS-106: the sites a workspace was refused lately.
+
+
+def listed(server):
+    """The config GET's `refused`, as the admin reads it."""
+    answer = http_of(server).get(f"/admin/workspaces/{WS}/config")
+    assert answer.status_code == 200, answer.text
+    return answer.json()["refused"]
+
+
+def brief(entries):
+    return [(e["site"], e["list"], e["count"]) for e in entries]
+
+
+def kept_on_record(server):
+    record = server.workspaces.store.get(WS)
+    return [] if record is None else brief(record.refused)
+
+
+ELSEWHERE = [("other.example", "allow", 1)]
+
+
+async def test_every_refusal_is_kept_once(server):
+    ports = ("https://two.example/b?q=1", "https://other.example:8443/c#frag")
+    async with Client(server.mcp.server) as client:
+        await opened(client, url=GO)
+        # WS-102, a named URL.
+        await refused(client, "navigate", {"url": "https://one.example/a?token=t"})
+        # WS-104, a landing with two popups.
+        on_script(
+            server,
+            "open(",
+            lambda: [
+                lands(server, h, u) for h, u in zip(("w2", "w3"), ports, strict=True)
+            ],
+        )
+        await refused(client, "execute_script", {"script": "open(1)"})
+        # WS-105, a move between calls.
+        lands(server, url="https://three.example/d")
+        await refused(client, "interact", CLICK)
+        # WS-103, a remembered page the lists now refuse.
+        await client.call_tool("end_browser", {})
+        (server.folder / CONFIG_FILE).write_text(
+            "sites:\n  allow: [example.com]\n  block: [example.com]\n"
+        )
+        assert "cleared" in await answered(client)
+    answer = listed(server)
+    assert brief(answer) == [
+        ("example.com", "block", 1),
+        ("three.example", "allow", 1),
+        # Two of one call, in the order the check cleared them.
+        ("two.example", "allow", 1),
+        ("other.example:8443", "allow", 1),
+        ("one.example", "allow", 1),
+    ]
+    assert kept_on_record(server) == brief(answer)
+    # WS-107: the site, and nothing else of the page.
+    assert all(set(e) == {"site", "list", "count", "at"} for e in answer)
+    assert all(type(e["at"]) is int for e in answer)
+    stored = server.workspaces.store.get(WS).refused
+    for text in (json.dumps(answer), json.dumps(stored)):
+        for part in ("https", "/", "token", "q=1", "frag", "Private"):
+            assert part not in text
+
+
+@pytest.mark.parametrize("surface", ["mcp", "http"])
+async def test_a_site_refused_again_is_counted(server, surface):
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        for _ in range(2):
+            if surface == "mcp":
+                await refused(client, "navigate", {"url": REFUSED_PAGE})
+            else:
+                http_of(server).post("/browser/navigate", json={"url": REFUSED_PAGE})
+    assert brief(listed(server)) == [("other.example", "allow", 2)]
+
+
+def _writes(server, monkeypatch):
+    """Every write of the workspace's record the store is asked for."""
+    asked = []
+    real = server.workspaces.store.change
+
+    def change(key, fn, **kwargs):
+        if key == WS:
+            asked.append(key)
+        return real(key, fn, **kwargs)
+
+    monkeypatch.setattr(server.workspaces.store, "change", change)
+    return asked
+
+
+async def test_a_refusal_adds_no_write(server, monkeypatch):
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        writes = _writes(server, monkeypatch)
+        await client.call_tool("navigate", {"url": NEXT})
+        allowed = len(writes)
+        writes.clear()
+        await refused(client, "navigate", {"url": REFUSED_PAGE})
+    assert allowed and len(writes) == allowed
+    assert kept_on_record(server) == ELSEWHERE
+
+
+async def test_a_refused_open_shows_at_once_and_is_kept_by_the_next_call(server):
+    async with Client(server.mcp.server) as client:
+        await refused(client, "open_session", {"url": REFUSED_PAGE})
+        assert server.workspaces.store.get(WS) is None
+        assert brief(listed(server)) == ELSEWHERE
+        await opened(client)
+    assert kept_on_record(server) == ELSEWHERE
+    assert brief(listed(server)) == ELSEWHERE
+
+
+async def test_a_failed_write_loses_no_refusal(server, monkeypatch):
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        real = server.workspaces.store.change
+        failed = []
+
+        def change(key, fn, **kwargs):
+            if key == WS and not failed:
+                failed.append(True)
+                raise ConnectionError("the store is away")
+            return real(key, fn, **kwargs)
+
+        monkeypatch.setattr(server.workspaces.store, "change", change)
+        await refused(client, "navigate", {"url": REFUSED_PAGE})
+        assert failed and not kept_on_record(server)
+        assert brief(listed(server)) == ELSEWHERE
+        await client.call_tool("navigate", {"url": NEXT})
+    assert kept_on_record(server) == ELSEWHERE
+
+
+async def test_nothing_on_the_mcp_surface_lists_them(server):
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        await refused(client, "navigate", {"url": REFUSED_PAGE})
+        for uri in ("workspace://current", "workspace://current/config"):
+            assert "other.example" not in await _resource(client, uri)
+    assert kept_on_record(server) == ELSEWHERE
+
+
+async def test_a_step_that_is_refused_is_kept(server):
+    step = {"tool": "navigate", "args": {"url": REFUSED_PAGE}}
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        await ran(client, server, step)
+    assert kept_on_record(server) == ELSEWHERE
+
+
+async def test_a_read_refused_while_held_is_kept(server, held):
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        held.held = True
+        lands(server)
+        said = await refused(client, "extract", {"selector": {"css": "h1"}})
+    assert said == UNREAD
+    assert page_of(server) == REFUSED_PAGE
+    assert kept_on_record(server) == ELSEWHERE
+
+
+@pytest.mark.parametrize("remembered", [False, True], ids=["named", "remembered"])
+async def test_an_open_that_lands_off_the_lists_is_kept(
+    server, monkeypatch, remembered
+):
+    alive(server, monkeypatch)
+    async with Client(server.mcp.server) as client:
+        if remembered:
+            await _remembers(client, server)
+            await answered(client)
+        else:
+            server.driver.redirects[GO] = REFUSED_PAGE
+            await refused(client, "open_session", {"url": GO})
+    assert brief(listed(server)) == ELSEWHERE
+
+
+async def test_a_reopen_that_lands_off_the_lists_is_kept(server, monkeypatch):
+    alive(server, monkeypatch, False)
+    async with Client(server.mcp.server) as client:
+        await opened(client, url=GO)
+        server.driver.redirects[GO] = REFUSED_PAGE
+        await client.call_tool("extract", {"selector": {"css": "h1"}})
+    assert kept_on_record(server) == ELSEWHERE
+
+
+async def test_a_first_page_that_fails_off_the_lists_is_kept(server, monkeypatch):
+    async with Client(server.mcp.server) as client:
+        _quits(server, monkeypatch)
+        _go_fails(server, monkeypatch)
+        await refused(client, "open_session", {"url": GO})
+    assert brief(listed(server)) == ELSEWHERE
+
+
+async def test_a_page_with_no_readable_site_is_not_kept(server):
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        lands(server, url="https://a..example.com/")
+        await refused(client, "interact", CLICK)
+    assert listed(server) == []
+
+
+async def test_forgetting_a_workspace_drops_what_waits(server):
+    async with Client(server.mcp.server) as client:
+        await refused(client, "open_session", {"url": REFUSED_PAGE})
+    server.workspaces.forget(WS)
+    assert listed(server) == []
+
+
+@pytest.mark.parametrize(
+    "failure, raised",
+    [
+        (InvalidSessionIdException("gone"), InvalidSessionIdException),
+        (MaxRetryError(None, "/url", "refused"), MaxRetryError),
+        (WebDriverException(f"tab crashed at {REFUSED_PAGE}"), faults.NodeLost),
+    ],
+    ids=["gone", "unreachable", "lost"],
+)
+def test_a_first_page_whose_browser_is_gone_says_so_itself(server, failure, raised):
+    server.driver.raising["get"] = failure
+    server.driver.raising["current_url"] = failure
+    judge = server.workspaces.sites_rule(KEY).refusal
+    with pytest.raises(raised):
+        server.actions.open_session(url=GO, judge=judge)
+
+
+async def test_an_ended_browser_drops_its_stuck_mark(server, monkeypatch):
+    server.driver.redirects[GO] = REFUSED_PAGE
+    _keeps_a_dialog(server, monkeypatch, stays_up=False)
+    async with Client(server.mcp.server) as client:
+        await refused(client, "open_session", {"url": GO})
+        assert server.workspaces._stuck
+        await client.call_tool("end_browser", {})
+    assert not server.workspaces._stuck
+
+
+async def test_a_join_after_a_restart_shows_the_remembered_page(server, monkeypatch):
+    alive(server, monkeypatch)
+    async with Client(server.mcp.server) as client:
+        await opened(client, url=GO)
+        await client.call_tool("end_browser", {})
+        server.driver.redirects[GO] = REFUSED_PAGE
+        _keeps_a_dialog(server, monkeypatch, stays_up=False)
+        assert (await answered(client))["off_sites"] == OFF
+        # The mark is the process's: a restart is a process with none.
+        server.workspaces._stuck.clear()
+        again = await answered(client)
+    assert again["joined"] is True
+    assert again["url"] == GO and "off_sites" not in again

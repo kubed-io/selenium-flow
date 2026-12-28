@@ -89,7 +89,7 @@ from .config import Configs
 from .keepers import Keep, Keepers
 from .origins import OriginChanged, Origins
 from .scrub import Scrubber
-from .sites import SitesRule
+from .sites import Refusals, SitesRule
 from .store import (
     DEFAULT_TTL_SECONDS,
     MemoryStore,
@@ -98,6 +98,7 @@ from .store import (
     StoreConflict,
     Workspace,
     WorkspaceStore,
+    refused_with,
 )
 
 if TYPE_CHECKING:
@@ -647,6 +648,7 @@ class Workspaces:
         # A browser whose tab would not leave a refused page, and what stands
         # for that tab: an open's join reads the record, which does not hold it.
         self._stuck: dict[str, str] = {}
+        self._refusals = Refusals()
         self.scrubber = Scrubber(catalogue, capture, origins=self.origins, ttl=ttl)
         self.origins.listen(self.scrubber.changed)
 
@@ -658,6 +660,7 @@ class Workspaces:
     def browser_ended(self, workspace: str, session_id: str) -> None:
         """Forget ``session_id``'s origin and the secret forms it held: it ended,
         however it ended (`end_browser`, and `session.ended` from the bus)."""
+        self._stuck.pop(session_id, None)
         self.origins.forget(workspace, session_id)
         self.scrubber.ended(workspace, session_id)
 
@@ -919,7 +922,24 @@ class Workspaces:
         is one already loaded for the key's workspace."""
         refused = (rule if rule is not None else self.sites_rule(key)).refusal(url)
         if refused is not None:
+            self._note_refused(key, refused)
             raise refused
+
+    def _note_refused(self, key: str, refused: faults.SiteRefused | None) -> None:
+        """Keep the site the session ``key`` was refused for its workspace's
+        record (WS-106). None is a page with no readable site."""
+        if refused is not None:
+            self._refusals.note(sessions.split(key)[0], refused)
+
+    def refused(self, workspace: str) -> list[dict]:
+        """The sites ``workspace`` was refused lately, newest first: its
+        record's and those waiting for its next write (WS-106)."""
+        record = self.store.get(workspace)
+        kept = record.refused if record is not None else []
+        return [
+            {**entry, "at": int(entry["at"])}
+            for entry in refused_with(kept, self._refusals.waiting(workspace))
+        ]
 
     def unread(self, key: str, url: str | None) -> None:
         """Refuse what a call of the session ``key`` read from ``url`` when the
@@ -978,8 +998,9 @@ class Workspaces:
             return None
         return rule.refusal
 
-    @staticmethod
-    def _remembered(rule: SitesRule, page: str | None) -> tuple[str | None, str | None]:
+    def _remembered(
+        self, key: str, rule: SitesRule, page: str | None
+    ) -> tuple[str | None, str | None]:
         """The remembered ``page`` to open at, and None; or, when the lists no
         longer allow it, None and the `cleared` sentence (WS-103). Never a
         refusal: the caller did not name the page."""
@@ -990,6 +1011,7 @@ class Workspaces:
         except ValueError:
             return None, CLEARED_UNREAD
         if refused is not None:
+            self._note_refused(key, refused)
             return None, CLEARED.format(site=refused.site)
         return page, None
 
@@ -1460,7 +1482,7 @@ class Workspaces:
         # config afresh, and a refused version is blamed on whoever set it.
         sources = {k: record.set_by.get(k, settings_module.CALLER) for k in replay}
         rule = self.sites_rule(name)
-        page, cleared = self._remembered(rule, self._page(name))
+        page, cleared = self._remembered(name, rule, self._page(name))
         opened = self._opened(
             name,
             replay,
@@ -1600,7 +1622,20 @@ class Workspaces:
         page timing out after it), the open quits the browser and releases the
         capture hold, including one that completed just as the attach gave up.
         The session is announced ended only once its quit is done
-        (``on_quit``); after a quit that failed it may still run."""
+        (``on_quit``); after a quit that failed it may still run.
+
+        A first page the sites lists refused is noted here (WS-106)."""
+        try:
+            opened = self._opened_heard(name, settings, **kwargs)
+        except faults.SiteUnread as unread:
+            self._note_refused(name, unread.refused)
+            raise
+        if left := opened.get("left"):
+            self._note_refused(name, left.refused)
+        return opened
+
+    def _opened_heard(self, name: str, settings: dict, **kwargs) -> dict:
+        """`_opened`'s open, with capture's attach."""
         if not settings.get("capture"):
             return self.actions.open_session(**kwargs)
         browser = _kind(settings)
@@ -1775,7 +1810,28 @@ class Workspaces:
 
         Judged or not, what it answers holds no URL or title of a page the
         lists refuse (`_shown_tabs`).
+
+        A cleared tab's site is noted here (WS-106), and so is the site of a
+        ``failure`` to read a page that no clearing names.
         """
+        change = self._followed(name, session_id, failure, after=after)
+        if isinstance(failure, faults.SiteUnread):
+            clearing = change.get(tabs_module.CLEARING)
+            cleared = clearing.tabs if clearing is not None else ()
+            named = {tab.refused.site for tab in cleared if tab.refused is not None}
+            if failure.site not in named:
+                self._note_refused(name, failure.refused)
+        return change
+
+    def _followed(
+        self,
+        name: str,
+        session_id: str,
+        failure: BaseException | None,
+        *,
+        after: bool,
+    ) -> dict:
+        """`followed`'s check, before what it refused is noted."""
         if after and cancel.cancelled():
             return {}
         judge = self._verdict(name, session_id)
@@ -1809,6 +1865,7 @@ class Workspaces:
             self.origins.arrived(name, session_id, clearing.url)
             for tab in clearing.tabs:
                 if tab.refused is not None:
+                    self._note_refused(name, tab.refused)
                     log.debug(
                         "a tab of %s was on %s",
                         sessions.logged(name),
@@ -2484,7 +2541,7 @@ class Workspaces:
         inherited = None if as_bool(fresh) else (previous.get("url") or None)
         # Judged only when it is the page the browser opens at (WS-103).
         inherited, cleared = (
-            self._remembered(rule, inherited) if not url else (inherited, None)
+            self._remembered(key, rule, inherited) if not url else (inherited, None)
         )
         record = self.store.get(name)
         saved = self._restorable(record) if record else {}
@@ -2874,6 +2931,7 @@ class Workspaces:
     def forget(self, workspace: str) -> None:
         """Forget ``workspace``: every session's record and its capture."""
         self.store.forget_workspace(workspace)
+        self._refusals.take(workspace)
         if self.capture is not None:
             for key in self.capture.kept():
                 if sessions.split(key)[0] == workspace:
@@ -3125,15 +3183,28 @@ class Workspaces:
         workspace, name = sessions.split(key)
         ttl, sub_ttl = self.store.ttl, self.store.sub_ttl
 
+        # The one write every call makes carries the sites refused since the
+        # last (WS-106).
+        waiting = self._refusals.take(workspace)
+
         def at(r: Workspace) -> tuple[Workspace, tuple[str | None, dict | None]]:
             page = _hinted(r.page(name) if since is None else since, urls)
             fresh = r.visited(*urls, ttl=ttl, session=name, sub_ttl=sub_ttl, use=use)
             moved = None
             if tell:
                 fresh, moved = fresh.told(name)
+            if waiting:
+                fresh = replace(fresh, refused=refused_with(fresh.refused, waiting))
             return fresh, (page, moved)
 
-        noted = self.change_shared(workspace, at)[1]
+        try:
+            noted = self.change_shared(workspace, at)[1]
+        except BaseException:
+            self._refusals.back(workspace, waiting)
+            raise
+        if noted is None:
+            # No record, so nothing was written.
+            self._refusals.back(workspace, waiting)
         return noted if noted is not None else (None, None)
 
     def _restamp(self, key: str) -> None:
