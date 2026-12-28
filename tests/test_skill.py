@@ -18,6 +18,7 @@ its own tests; these check selenium-flow's skills, as its server serves them.
 import json
 import pathlib
 import re
+import textwrap
 
 import pytest
 import yaml
@@ -26,6 +27,7 @@ from fastmcp.skills import Skill, SkillsClientExtension
 from kubed.mcp.protocol import MCPError
 
 from kubed.selenium_flow.mcp import skill as skill_module
+from kubed.selenium_flow.workspace.config import REFUSED, SETTINGS, parse
 
 from .conftest import over_http
 
@@ -783,6 +785,25 @@ def test_the_held_refusal_the_skill_quotes_is_the_servers():
     assert has_heading(page, f'"{faults.HELD}"')
 
 
+def test_the_sites_refusals_the_skill_quotes_are_the_servers():
+    from kubed.selenium_flow import faults
+
+    page = (REFERENCES / "TROUBLESHOOTING.md").read_text()
+    assert has_heading(page, '"… this workspace may visit"')
+    text = collapsed(page)
+    refused = faults.SiteRefused("blocked.example", "allow")
+    blocked = faults.SiteRefused("blocked.example", "block")
+    quoted = {
+        "is not one of the sites this workspace may visit": refused,
+        "is blocked in this workspace": blocked,
+        "call left a tab on": faults.SiteLanded("click", refused, "blank", None),
+        "it moved there since the last call": faults.SiteMoved(refused, "blank", None),
+    }
+    for part, fault in quoted.items():
+        assert f"`{part}`" in text, part
+        assert part in str(fault), part
+
+
 def test_control_says_a_join_is_not_refused():
     page = collapsed(CONTROL_PAGE.read_text())
     assert "An `open_session` that joins your live browser is not refused" in page
@@ -829,3 +850,45 @@ def test_workspaces_page_does_not_say_the_name_is_enough_to_drive_a_browser():
         "anyone who can call this server and knows it drives your browser" not in page
     )
     assert "A caller with another subject gets a 403" in page
+
+
+# ---- a workspace's config --------------------------------------------------
+
+CONFIG_PAGE = SKILLS_DIR / "using-the-admin-ui/references/WORKSPACE_CONFIG.md"
+YAML_BLOCK = re.compile(r"^( *)```yaml\n(.*?)^\1```", re.MULTILINE | re.DOTALL)
+
+
+def test_the_config_page_lists_every_setting():
+    page = CONFIG_PAGE.read_text()
+    for setting in SETTINGS:
+        assert f"\n| `{setting}` |" in page, setting
+    with pytest.raises(ValueError) as refused:
+        parse("colour: x")
+    sentence = REFUSED.format(reason=refused.value)
+    link = "https://flows.example.com/#/workspaces/research-bot/config"
+    assert f"{sentence}: {link}" in page
+
+
+def test_every_config_the_page_hands_over_can_be_saved():
+    blocks = [
+        textwrap.dedent(block)
+        for _, block in YAML_BLOCK.findall(CONFIG_PAGE.read_text())
+    ]
+    configs = [parse(block) for block in blocks]
+    assert any(c.sites and c.sites.allow and c.sites.block for c in configs)
+
+
+def test_the_page_says_how_the_sites_lists_are_changed():
+    page = CONFIG_PAGE.read_text()
+    assert has_heading(page, "The sites lists")
+    section = collapsed(page.split("## The sites lists", 1)[1].split("\n## ", 1)[0])
+    for said in (
+        "workspace://current/config",
+        "config_url",
+        "**Fix now**",
+        "sign-in",
+        "no firewall",
+        "The third works only when the lists already allow the admin page's own site",
+        "When `sites.allow` is what keeps it out",
+    ):
+        assert said in section, said

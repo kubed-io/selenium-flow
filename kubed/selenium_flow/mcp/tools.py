@@ -34,6 +34,7 @@ from pydantic import (
 )
 
 from .. import secrets as secrets_module
+from ..core import tabs
 from ..core.actions import (
     DIALOG_ACTIONS,
     FRAME_ACTIONS,
@@ -267,6 +268,7 @@ def register(
             reshapes=row.reshapes,
             tool=row.name,
             surface="mcp",
+            names_url=tabs.names_url(row.name, arguments),
             closed=row.closed
             and (lambda name: getattr(actions, row.closed)(name, **arguments)),
         )

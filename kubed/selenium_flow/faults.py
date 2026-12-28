@@ -45,12 +45,14 @@ REOPENED = {
 }
 
 
-def reopen_note(cause: str, restored: int) -> str:
-    """What a replaced browser says: its cause, and how many sites' saved data
-    was put back."""
+def reopen_note(cause: str, restored: int, cleared: str | None = None) -> str:
+    """What a replaced browser says: its cause, how many sites' saved data was
+    put back, and the page it dropped (WS-103's ``cleared``) as a sentence."""
     text = REOPENED[cause]
     if restored:
         text += f" Saved site data was put back for {restored} site(s)."
+    if cleared:
+        text += f" {cleared[:1].upper()}{cleared[1:]}."
     return text
 
 
@@ -112,6 +114,112 @@ class TabClosed(Conflict):
         super().__init__(TAB_CLOSED.format(tab=tab, url=url))
 
 
+# What an admin does about each list that keeps a site out.
+SITE_FIX = {
+    "allow": "An admin adds it in workspace.yaml",
+    "block": "An admin removes the entry that matches it in workspace.yaml",
+}
+
+# WS-102's two refusals, by the list that keeps the site out.
+SITE_REFUSED = {
+    "allow": "{site} is not one of the sites this workspace may visit (sites.allow)",
+    "block": "{site} is blocked in this workspace (sites.block)",
+}
+
+
+def _fix(kept_by: str, config_url: str | None) -> str:
+    text = SITE_FIX[kept_by]
+    return f"{text}: {config_url}" if config_url else text
+
+
+class SiteRefused(Conflict):
+    """A URL a caller named is off the workspace's sites lists: a 409 (WS-102).
+
+    It names the site, never the URL. ``kept_by`` is the list that keeps the
+    site out, ``allow`` or ``block``."""
+
+    def __init__(self, site: str, kept_by: str, config_url: str | None = None):
+        self.site = site
+        self.kept_by = kept_by
+        self.config_url = config_url
+        said = SITE_REFUSED[kept_by].format(site=site)
+        super().__init__(f"{said}. {_fix(kept_by, config_url)}")
+
+
+UNREAD_PAGE = "a page whose host or port cannot be read"
+
+# What became of a tab that was cleared (`Actions.check_tabs`).
+CLEARED = {
+    "blank": "is now on about:blank",
+    "closed": "is now closed",
+    "stuck": "could not be cleared: end this browser with end_browser",
+}
+
+
+def _off_the_lists(text: str, refused: SiteRefused | None) -> str:
+    """``text`` with its ``{site}`` and ``{lists}`` filled in, and the fix
+    after it. A page whose host or port could not be read names no list and no
+    fix."""
+    said = text.format(
+        site=refused.site if refused else UNREAD_PAGE,
+        lists=f" (sites.{refused.kept_by})" if refused else "",
+    )
+    if refused:
+        said = f"{said}. {_fix(refused.kept_by, refused.config_url)}"
+    return said
+
+
+class SiteLanded(Conflict):
+    """A call left a tab off the sites lists: a 409 in place of its result
+    (WS-104). ``page`` is where the session is now, never said."""
+
+    def __init__(
+        self, tool: str, refused: SiteRefused | None, now: str, page: str | None
+    ):
+        self.tool, self.refused, self.now, self.page = tool, refused, now, page
+        self.site = refused.site if refused else None
+        super().__init__(
+            _off_the_lists(
+                f"the {tool} call left a tab on {{site}}, which this workspace may "
+                f"not visit{{lists}}, and that tab {CLEARED[now]}",
+                refused,
+            )
+        )
+
+
+class SiteMoved(Conflict):
+    """The page a call would act on moved off the sites lists between calls: a
+    409 before it acts (WS-105). ``page`` is where the session is now."""
+
+    def __init__(self, refused: SiteRefused | None, now: str, page: str | None):
+        self.refused, self.now, self.page = refused, now, page
+        self.site = refused.site if refused else None
+        super().__init__(
+            _off_the_lists(
+                "the page this session is on, {site}, is not one this workspace "
+                "may visit{lists}; it moved there since the last call, and the "
+                f"tab {CLEARED[now]}",
+                refused,
+            )
+        )
+
+
+class SiteUnread(Conflict):
+    """A call read a page off the sites lists, so nothing read is returned: a
+    409."""
+
+    def __init__(self, refused: SiteRefused | None):
+        self.refused = refused
+        self.site = refused.site if refused else None
+        super().__init__(
+            _off_the_lists(
+                "the page this call read, {site}, is not one this workspace may "
+                "visit{lists}, so nothing read from it is returned",
+                refused,
+            )
+        )
+
+
 def window_gone(exc: BaseException) -> bool:
     """Whether a driver's failure says the window it acted on is gone.
 
@@ -136,10 +244,23 @@ def note_moved(
     change = after if "tab" in after else before
     if "tab" not in change:
         return
-    url = change.get("url")
+    url = change.get("url") or change.get("off_sites")
     where = f" ({url})" if url else ""
     when = "during" if ran else "before"
     exc.add_note(f"{MOVED_NOTE}{change['tab']}{where} {when} this call.")
+
+
+class PageUnopened(Conflict):
+    """A new browser's first page failed where its URL cannot be read, with
+    sites lists set: a 409. A fixed sentence, because the browser's own words
+    may quote a page the lists refuse."""
+
+    def __init__(self):
+        super().__init__(
+            "the page could not be opened, and where it stopped cannot be checked "
+            "against this workspace's sites lists: retry with another url, or "
+            "open_session(fresh=true)"
+        )
 
 
 class NoSession(ValueError):

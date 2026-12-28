@@ -35,6 +35,11 @@ PORTED = {"sites": ["localhost:8080"]}
         ({"sites": ["*.example.com"]}, "https://example.com/", False),
         ({"sites": ["[::1]:8080"]}, "http://[::1]:8080/", True),
         ({"sites": ["bücher.example"]}, "https://xn--bcher-kva.example/", True),
+        # FLOW-20 reads a host as WS-101 does: UTS 46, non-transitional.
+        ({"sites": ["faß.de"]}, "https://faß.de/", True),
+        ({"sites": ["faß.de"]}, "https://xn--fa-hia.de/", True),
+        ({"sites": ["faß.de"]}, "https://fass.de/", False),
+        ({"sites": ["example.com."]}, "https://example.com/", True),
         ({"sites": ["example.com"]}, "https://user:pw@example.com/", True),
         ({"paths": ["/login"]}, "https://any.test/login", True),
         ({"paths": ["/login"]}, "https://any.test/login/", True),
@@ -138,6 +143,11 @@ def test_page_key_reads_host_port_and_path():
         ({"sites": ["a..b"]}, "sites: 'a..b' is not a host name"),
         ({"sites": ["[example]"]}, "sites: '[example]' is not a host name"),
         ({"sites": ["[::1"]}, "sites: '[::1' is not a host name"),
+        # U+0378 is unassigned: IDNA 2003 let it through, UTS 46 refuses it.
+        (
+            {"sites": ["a\u0378.example"]},
+            "sites: 'a\\u0378.example' is not a host name",
+        ),
         ({"sites": ["[::1:8080"]}, "sites: '[::1:8080' is not a host name"),
         (
             {"paths": "/login"},

@@ -47,8 +47,11 @@ def test_a_workspace_with_no_file_reads_as_defaults(client):
         "config": {
             "flows.global": {"value": None, "source": "default"},
             "secrets.entries": {"value": None, "source": "default"},
+            "sites.allow": {"value": None, "source": "default"},
+            "sites.block": {"value": None, "source": "default"},
         },
         "error": None,
+        "refused": [],
         "kept": False,
         "ttl": 86400,
     }
@@ -62,8 +65,11 @@ def test_put_writes_the_text_as_given_and_answers_what_it_now_is(client, tmp_pat
         "config": {
             "flows.global": {"value": ["shop,login"], "source": "workspace"},
             "secrets.entries": {"value": None, "source": "default"},
+            "sites.allow": {"value": None, "source": "default"},
+            "sites.block": {"value": None, "source": "default"},
         },
         "error": None,
+        "refused": [],
         "kept": True,
         "ttl": 86400,
     }

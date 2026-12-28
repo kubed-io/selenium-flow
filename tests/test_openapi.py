@@ -486,6 +486,30 @@ def test_every_page_report_publishes_flows_here():  # ruling 7
     assert FLOWS_HINT["maxItems"] == 10
 
 
+def test_every_place_a_refused_tab_is_shown_publishes_off_sites():  # WS-107
+    nullable = ["string", "null"]
+    session = capability("open_session").response["properties"]
+    status = RESPONSES["current_workspace"]["properties"]
+    listed = capability("tab").response["properties"]["tabs"]["items"]["properties"]
+    entries = [session["others"]["items"], status["sessions"]["items"]]
+    shown = [listed, status["tabs"]["items"]["properties"]]
+    shown += [entry["properties"] for entry in entries]
+    for row in CAPABILITIES:
+        props = row.response.get("properties", {})
+        if "opened" not in props:
+            continue
+        shown.append(props)
+        shown.append(props["opened"]["items"]["properties"])
+    for props in shown:
+        assert "off_sites" in props
+        assert props["url"]["type"] == nullable
+        assert props.get("title", {"type": nullable})["type"] == nullable
+    # The open's `url` is empty where its title is null.
+    assert "off_sites" in session
+    assert session["url"]["type"] == "string"
+    assert session["title"]["type"] == nullable
+
+
 def test_open_session_s_hint_is_for_the_page_it_opened_on():  # ruling 19
     """open_session hints every time, so FLOWS_HINT's "a different page" is
     not true of it; the shape is the same."""

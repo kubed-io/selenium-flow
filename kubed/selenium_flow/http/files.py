@@ -84,8 +84,9 @@ FOLDER_URI = {
     DOWNLOADS: "session://downloads",
 }
 ITEM_URI = {k: v + "/{name}" for k, v in FOLDER_URI.items()}
-# What text names a folder by: a bare folder is a miss that names its index
-# (Decided 11). A structured `uri` keeps the folder's own address.
+# What text names a folder by: its index (Decided 11), which the folder's own
+# address also reads as (SURF-51). A structured `uri` keeps the folder's own
+# address.
 INDEX = "_index.md"
 ROOT_INDEX = f"{ROOT_URI}/{INDEX}"
 FOLDER_INDEX = {k: f"{v}/{INDEX}" for k, v in FOLDER_URI.items()}

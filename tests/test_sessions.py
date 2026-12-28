@@ -19,6 +19,7 @@ from kubed.selenium_flow.workspace.store import (
     RedisStore,
     Session,
     Workspace,
+    refused_with,
 )
 
 from .fakes import Clock, FakeRedis, record_of, seated, shared_of
@@ -560,3 +561,52 @@ def test_last_use_is_stamped_by_a_visit_and_an_old_record_reads_one():
     # A ping is no use (WS-95): the head's open or its last call, never its ping.
     head = Session(opened_at=10.0, called_at=20.0, pinged_at=99.0)
     assert Workspace(sessions=["default"]).used(head) == 20.0
+
+
+def _refusal(site, kept_by="allow", count=1, at=1.0):
+    return {"site": site, "list": kept_by, "count": count, "at": at}
+
+
+def test_refused_with():  # WS-106
+    kept = refused_with([], [_refusal("a.example"), _refusal("b.example")])
+    assert [e["site"] for e in kept] == ["b.example", "a.example"]
+    again = refused_with(kept, [_refusal("a.example", "block", count=2, at=9.0)])
+    assert again == [
+        _refusal("a.example", "block", count=3, at=9.0),
+        _refusal("b.example"),
+    ]
+    assert kept[1] == _refusal("a.example")  # pure
+    ten = refused_with([], [_refusal(f"{n}.example") for n in range(10)])
+    eleven = refused_with(ten, [_refusal("10.example")])
+    assert [e["site"] for e in eleven] == [f"{n}.example" for n in range(10, 0, -1)]
+
+
+def test_refused_round_trips_and_reads_tolerantly():  # WS-106
+    record = Workspace(["a"], refused=[_refusal("a.example", count=2, at=5.0)])
+    assert Workspace.from_json(record.to_json()) == record
+    assert "refused" not in json.loads(Workspace(["a"]).to_json())
+    good = _refusal("a.example")
+    for bad in (
+        "a.example",
+        {**good, "site": ""},
+        {**good, "site": 3},
+        {**good, "list": "deny"},
+        {**good, "count": 0},
+        {**good, "count": True},
+        {**good, "at": "now"},
+        {k: v for k, v in good.items() if k != "at"},
+    ):
+        data = {"sessions": ["a"], "refused": [bad, good]}
+        assert Workspace.from_json(json.dumps(data)).refused == [good], bad
+    for raw in (None, {}, 3):
+        assert (
+            Workspace.from_json(json.dumps({"sessions": [], "refused": raw})).refused
+            == []
+        )
+    # An entry holds what WS-106 names and nothing else of a page.
+    extra = {**good, "url": "https://a.example/secret"}
+    data = {"sessions": [], "refused": [extra]}
+    assert Workspace.from_json(json.dumps(data)).refused == [good]
+    many = [_refusal(f"{n}.example") for n in range(12)]
+    data = {"sessions": [], "refused": many}
+    assert Workspace.from_json(json.dumps(data)).refused == many[:10]

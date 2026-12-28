@@ -25,6 +25,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- An admin can list the sites a workspace may visit, `sites.allow` and `sites.block` in `workspace.yaml`, and the server refuses a URL off them; they bound the pages a tab shows, not what a page loads (#341).
+- A page that lands off a workspace's sites lists by a click, a redirect, a script or a popup is cleared, and the call that led there fails saying so (#344).
+- A flow whose sites the workspace's sites lists all keep out is listed as `unreachable`, and the `using-the-admin-ui` skill says how an admin changes the lists (#345).
+
+### Changed
+
+- A result's `url` and `title` can be null, for a tab off the sites lists, and `off_sites` then says which site it is on (#344).
+- A flow's `sites` read an IDN host as browsers do, so `faß.de` matches `xn--fa-hia.de` and no longer `fass.de` (#341).
+- The server needs kubed-mcp 0.19 (#333, #338).
+- claude.ai and Gemini on the web get `list_resources` and `read_resource`, which tell Gemini where the skill for driving the browser is (#338).
+
+### Fixed
+
+- A site on `sites.block` is refused as an IPv4-mapped IPv6 address and with an empty label in its host too (#344).
+- Attaching your flows or files folder in claude.ai no longer fails (#338).
+
 ## [0.5.0] - 2026-12-28
 
 ### Changed

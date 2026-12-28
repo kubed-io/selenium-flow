@@ -11,9 +11,11 @@ from __future__ import annotations
 
 from ..core.capabilities import (
     CAPABILITIES,
+    CLEARED_HINT,
     FLOWS_HINT,
     MAIN_HINT,
     MAIN_MOVED_HINT,
+    OFF_SITES_HINT,
     PAGE_HINT,
     REOPENED_HINT,
     SESSION_ENTRY,
@@ -152,6 +154,7 @@ RESPONSES = {
                         "tab": {"type": "string"},
                         "url": {"type": ["string", "null"]},
                         "title": {"type": ["string", "null"]},
+                        "off_sites": OFF_SITES_HINT,
                         "current": {"type": "boolean"},
                     },
                 },
@@ -485,6 +488,14 @@ FLOW_SCHEMAS = {
                 "type": "boolean",
                 "description": "True when it came from the shared global library.",
             },
+            "unreachable": {
+                "type": "boolean",
+                "description": (
+                    "Present, and true, only when this workspace's sites lists keep "
+                    "out every site the flow names. The flow still runs, and a step "
+                    "that goes to such a site is refused."
+                ),
+            },
         },
     },
     "FlowList": {
@@ -614,6 +625,8 @@ FLOW_SCHEMAS = {
             "site_data": SITE_DATA_HINT,
             # Present only when the run's browser was replaced before it: said once.
             "reopened": REOPENED_HINT,
+            # Beside it when that reopen dropped the page (WS-103): said once.
+            "cleared": CLEARED_HINT,
             # Present only once after another session took the head from the
             # run's (WS-86).
             "main": MAIN_HINT,

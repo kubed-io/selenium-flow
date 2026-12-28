@@ -15,8 +15,11 @@ import re
 import shutil
 import tempfile
 import time
+from collections.abc import Callable
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
+import requests
 from selenium.common.exceptions import (
     ElementClickInterceptedException,
     NoSuchWindowException,
@@ -28,6 +31,7 @@ from selenium.common.exceptions import (
 from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.common.print_page_options import PrintOptions
+from urllib3.exceptions import MaxRetryError, ReadTimeoutError
 
 from ..bidi.connection import REPLY_TIMEOUT, BidiError, MessageTooBig
 from ..capture import NETWORK_LISTINGS, NETWORK_URI, network_request_at
@@ -35,7 +39,10 @@ from ..errors import GONE, UNAVAILABLE
 from ..faults import (
     BidiUnavailable,
     NotFound,
+    PageUnopened,
     ScriptTimedOut,
+    SiteRefused,
+    SiteUnread,
     Traceback,
     formatted,
     lost,
@@ -115,6 +122,50 @@ BODY_ANSWERS = {
         "this body is no longer collectable: the browser stopped keeping bodies"
     ),
 }
+
+
+def browser_gone(exc: BaseException) -> bool:
+    """Whether ``exc`` says there is no browser, or no tab, left to judge."""
+    return isinstance(exc, (*GONE, NotFound)) or lost(exc)
+
+
+def _unreachable(exc: BaseException) -> bool:
+    """Whether ``exc`` says the browser or the Grid cannot be reached. An
+    answer that did not come in time does not: one hung tab does that."""
+    cause = exc.reason if isinstance(exc, MaxRetryError) else exc
+    late = (ReadTimeoutError, requests.ReadTimeout)
+    return isinstance(exc, UNAVAILABLE) and not isinstance(cause, late)
+
+
+def _verdict(
+    judge: Callable[[str], SiteRefused | None], *urls: str | None
+) -> tuple[bool, SiteRefused | None]:
+    """Whether ``judge`` refuses any of ``urls``, and the refusal: none for a
+    URL whose host or port it cannot read."""
+    for url in urls:
+        if not url:
+            continue
+        try:
+            refused = judge(url)
+        except ValueError:
+            return True, None
+        if refused:
+            return True, refused
+    return False, None
+
+
+def _behind_neterror(url: str) -> str:
+    """The page Firefox's error page at ``url`` stands for, which is in its
+    ``u`` parameter; any other URL as it is."""
+    if url.startswith("about:neterror"):
+        return next(iter(parse_qs(urlsplit(url).query).get("u", [])), url)
+    return url
+
+
+def _shown(judge: Callable[[str], SiteRefused | None] | None, url: str | None):
+    """``url``, or None when ``judge`` refuses it: a refused page's URL is
+    never part of an answer (WS-102)."""
+    return None if judge is not None and _verdict(judge, url)[0] else url
 
 
 def run_script(driver, script: str):
@@ -236,8 +287,9 @@ TAB_ID = re.compile(r"^t[1-9][0-9]*$")
 
 
 # What `open_session`'s result carries for the workspace and never for a
-# caller: the Grid's id, what was sent, and what the Grid says ran.
-OPEN_PRIVATE = ("session_id", "sent", "ran")
+# caller: the Grid's id, what was sent, what the Grid says ran, and what its
+# first page was cleared of.
+OPEN_PRIVATE = ("session_id", "sent", "ran", "left")
 
 
 def _resize(driver, width, height) -> None:
@@ -278,6 +330,12 @@ class Actions:
         # Which tabs each browser has and which one the session is on, keyed
         # the same way (`tabs.matching`).
         self.tabs = tabs if tabs is not None else _tabs.MemoryTabs()
+        # The tabs as the judged check before a call left them, so the one after
+        # knows which the call opened.
+        self.began: dict[str, _tabs.TabState] = {}
+        # The handles a judged check could not judge or clear, each with whether
+        # it was an opened tab, so the next one does not take them for known.
+        self.unjudged: dict[str, dict[str, bool]] = {}
         # `read_file(uri, workspace)` reads a file for `upload_file(file=...)`.
         # Absent, naming a file is refused.
         self.read_file = read_file
@@ -305,6 +363,27 @@ class Actions:
         # refused while a person holds the browser. Duck-typed because core
         # imports no live/. None: never refused.
         self.control = None
+        # `sites(url)` raises the refusal of a URL off the caller's workspace's
+        # sites lists (WS-102), and returns otherwise. Wired by the server,
+        # since which workspace is calling is not this layer's to see. None:
+        # every site may be opened.
+        self.sites = None
+        # ``readable(url)`` raises for a page a result must not be read from,
+        # asked as each result reads where it is. Wired like `sites`.
+        self.readable = None
+        # Whether a list bounds the call. When none does a recipe takes no
+        # ``readable``, so a failed call reads nothing more. None: ask always.
+        self.bounded = None
+        # ``off_sites(url)`` answers what a tab list shows in place of a page
+        # the lists refuse, or None. Wired like `sites`.
+        self.off_sites = None
+
+    def _navigable(self, url) -> None:
+        """Refuse a ``url`` a caller named: its scheme (ACT-17), then its site
+        (WS-102), both before the browser is touched."""
+        allowed_navigation(url)
+        if self.sites is not None:
+            self.sites(url)
 
     def _refuse(self, session_id: str, tool: str) -> None:
         refusal = self.control and self.control.refusal(session_id, tool)
@@ -345,7 +424,13 @@ class Actions:
 
     # ---- tabs --------------------------------------------------------------
 
-    def check_tabs(self, session_id: str) -> dict:
+    def check_tabs(
+        self,
+        session_id: str,
+        judge: Callable[[str], SiteRefused | None] | None = None,
+        *,
+        after: bool = False,
+    ) -> dict:
         """Bring the stored tabs up to date with the browser's windows.
 
         A popup becomes the current tab and a closed current tab hands the
@@ -358,62 +443,384 @@ class Actions:
         window: a switch to the window it is on would throw away its frame.
         The state is kept before the new tab's page is read, so a page that
         cannot be read is a null ``url`` and ``title``, never a move forgotten.
+
+        With ``judge``, which refuses a URL off the workspace's sites lists,
+        the tabs are judged too and a refused one is cleared (`_judged`), said
+        under `tabs.CLEARING`. ``after`` marks the check after a call. Nothing
+        it answers carries the URL of a refused page.
+
+        A judged check that fails before a call raises what failed, and the
+        call never begins. After one, a failure would pass the call, so it says
+        a tab is stuck instead; a browser that is gone, with no tabs left to be
+        off the lists, is raised there too.
         """
+        if not after:
+            # Kept again by a judged check alone: an older one would make a tab
+            # an earlier call opened look like this call's.
+            self.began.pop(session_id, None)
         with node_answering(), self._tab_channel(session_id) as channel:
             driver = self.grid.reconnect(session_id)
-            handles, tree = self._windows(session_id, driver, channel)
-            state = self.tabs.get(session_id)
-            current = None
-            if state is None:
-                try:
-                    current = driver.current_window_handle
-                except NoSuchWindowException:
-                    current = None
-            found = _tabs.reconcile(state, handles, current)
-            page: dict = {}
-            for attempt in range(MOVE_ATTEMPTS):
-                try:
-                    if found.moved or len(handles) > 1:
-                        self._onto(driver, found.handle)
-                    self.tabs.set(session_id, found.state)
-                    if found.moved:
-                        page = self._page_of_move(driver)
-                    break
-                except NoSuchWindowException:
-                    # A popup closed itself before we got to it: look again from
-                    # the state as it was, so the tab is reported as closed, or
-                    # not at all when it was never stored.
-                    if attempt == MOVE_ATTEMPTS - 1:
-                        raise
-                    handles, tree = self._windows(session_id, driver, channel)
-                    found = _tabs.reconcile(state, handles, current)
-                    page = {}
-            if found.moved or len(handles) > 1:
-                # A person may have activated another tab since the last call.
-                self._front(session_id, found.handle, tree, channel)
+            try:
+                return self._checked(session_id, driver, channel, judge, after)
+            except Exception as exc:
+                if judge is None or not after or browser_gone(exc):
+                    raise
+                log.info("the tabs could not be judged: %s", type(exc).__name__)
+                unjudged = _tabs.Cleared(None, "stuck")
+                return {_tabs.CLEARING: _tabs.Clearing((unjudged,), None)}
 
-            answer: dict = {}
-            if found.opened:
-                followed = found.state.current
-                answer["opened"] = [
-                    {
-                        "tab": tab,
-                        "url": page.get("url")
+    def _checked(
+        self,
+        session_id: str,
+        driver,
+        channel,
+        judge: Callable[[str], SiteRefused | None] | None,
+        after: bool,
+    ) -> dict:
+        """`check_tabs` on the browser it reached."""
+        handles, tree = self._windows(session_id, driver, channel)
+        state = self.tabs.get(session_id)
+        current = None
+        if state is None:
+            try:
+                current = driver.current_window_handle
+            except NoSuchWindowException:
+                current = None
+        clearing = None
+        try:
+            found, handles, tree, page = self._follow(
+                session_id,
+                driver,
+                channel,
+                state,
+                current,
+                (handles, tree),
+                judging=judge is not None,
+            )
+            if judge is not None:
+                found, handles, tree, page, clearing = self._judged(
+                    session_id,
+                    driver,
+                    channel,
+                    judge,
+                    state,
+                    (found, handles, tree, page),
+                    after,
+                )
+        except Exception:
+            # The tabs as they were, so the next check finds the same ones
+            # opened and judges what this one did not.
+            if judge is not None and state is not None:
+                with contextlib.suppress(Exception):
+                    self.tabs.set(session_id, state)
+            raise
+        if found.moved or len(handles) > 1 or clearing:
+            # A person may have activated another tab since the last call.
+            self._front(session_id, found.handle, tree, channel)
+
+        answer: dict = {}
+        if found.opened:
+            followed = found.state.current
+            answer["opened"] = [
+                {
+                    "tab": tab,
+                    "url": _shown(
+                        judge,
+                        page.get("url")
                         if tab == followed and found.moved
                         else (tree or {}).get(found.state.by_id(tab).handle),
-                    }
-                    for tab in found.opened
-                ]
-            if found.closed:
-                answer["closed"] = found.closed
-            if found.moved:
-                answer.update(
-                    tab=found.state.current,
-                    url=page.get("url"),
-                    title=page.get("title"),
-                    in_frame=False,
+                    ),
+                }
+                for tab in found.opened
+            ]
+        if found.closed:
+            answer["closed"] = found.closed
+        if found.moved:
+            answer.update(
+                tab=found.state.current,
+                url=page.get("url"),
+                title=page.get("title"),
+                in_frame=False,
+            )
+        if clearing:
+            answer[_tabs.CLEARING] = clearing
+        return answer
+
+    def _follow(
+        self,
+        session_id: str,
+        driver,
+        channel,
+        state: _tabs.TabState | None,
+        current: str | None,
+        windows: tuple[list[str], dict | None],
+        *,
+        strayed: bool = False,
+        judging: bool = False,
+    ) -> tuple[_tabs.Reconciled, list[str], dict | None, dict]:
+        """Reconcile ``state`` with the ``windows`` listed, put the driver on
+        the current tab, keep the state and read a page the session moved to.
+
+        ``strayed`` says the driver may be on another window whatever the
+        state says, so it is put back even on a browser with one tab. With
+        ``judging``, a page whose answer is late is null like any unread one:
+        the judging is what deals with a tab that hangs.
+        """
+        handles, tree = windows
+        for attempt in range(MOVE_ATTEMPTS):
+            found = _tabs.reconcile(state, handles, current)
+            try:
+                if strayed or found.moved or len(handles) > 1:
+                    self._onto(driver, found.handle)
+                self.tabs.set(session_id, found.state)
+                try:
+                    page = self._page_of_move(driver) if found.moved else {}
+                except NoSuchWindowException:
+                    raise
+                except Exception as exc:
+                    if not judging or browser_gone(exc) or _unreachable(exc):
+                        raise
+                    log.info("a tab's page was not read: %s", type(exc).__name__)
+                    page = {"url": None, "title": None}
+                break
+            except NoSuchWindowException:
+                # A popup closed itself before we got to it: look again from
+                # the state as it was, so the tab is reported as closed, or
+                # not at all when it was never stored.
+                if attempt == MOVE_ATTEMPTS - 1:
+                    raise
+                handles, tree = self._windows(session_id, driver, channel)
+        return found, handles, tree, page
+
+    def _judged(
+        self,
+        session_id: str,
+        driver,
+        channel,
+        judge: Callable[[str], SiteRefused | None],
+        start: _tabs.TabState | None,
+        followed: tuple[_tabs.Reconciled, list[str], dict | None, dict],
+        after: bool,
+    ) -> tuple[_tabs.Reconciled, list[str], dict | None, dict, _tabs.Clearing | None]:
+        """Judge the tabs a call could have acted on, and clear each refused one.
+
+        The current tab, and with ``after`` the tab the call began on and each
+        one numbered since it began; else each this check found opened.
+        Whatever an earlier check left unjudged is judged too. After a
+        clearing the windows are listed again and the tab the session moved to
+        is judged in turn, `MOVE_ATTEMPTS` rounds at most. What ``followed``
+        becomes compares ``start`` with the end, so a popup opened and closed
+        here is not reported.
+        """
+        found, handles, tree, page = followed
+        # A browser seen for the first time has no start but what was found.
+        seeded_moved = start is None and found.moved
+        start = start or found.state
+        began = self.began.get(session_id) if after else None
+        opened = {
+            k.handle
+            for k in found.state.known
+            if k.tab in found.opened
+            or (began and _tabs.tab_number(k.tab) >= began.next)
+        }
+        left = self.unjudged.get(session_id, {})
+        opened |= {handle for handle, was in left.items() if was}
+        due = [found.state.current]
+        if began:
+            due.append(began.current)
+        due += [k.tab for k in found.state.known if k.handle in left]
+        due += sorted(
+            (k.tab for k in found.state.known if k.handle in opened),
+            key=_tabs.tab_number,
+        )
+        cleared: list[_tabs.Cleared] = []
+        stuck: set[str] = set()
+        urls: dict[str, str | None] = {}
+        strayed = False  # the driver was switched to read a tab
+        failed = False
+        # Still to be judged or cleared.
+        pending = {k.handle for k in found.state.known if k.tab in due}
+        try:
+            for _ in range(MOVE_ATTEMPTS):
+                live = set(handles)
+                acted = False
+                for tab in dict.fromkeys(due):
+                    known = found.state.by_id(tab)
+                    if known is None or known.handle in stuck:
+                        continue
+                    handle = known.handle
+                    listed = (tree or {}).get(handle)
+                    read = page.get("url") if handle == found.handle else None
+                    refused = None
+                    try:
+                        if not (listed or read):
+                            # The current tab is where the driver already is.
+                            strayed = strayed or handle != found.handle
+                            if strayed:
+                                self._onto(driver, handle)
+                            try:
+                                listed = driver.current_url
+                            except UnexpectedAlertPresentException:
+                                continue  # judged when a check can read it
+                        urls[handle] = listed or read
+                        bad, refused = _verdict(judge, listed, read)
+                        if not bad:
+                            pending.discard(handle)
+                            continue
+                    except NoSuchWindowException:
+                        acted = True  # gone already: nothing to clear, list again
+                        pending.discard(handle)
+                        continue
+                    except Exception as exc:
+                        # One tab's fault does not stop the others, unless the
+                        # call can still be refused with what really failed.
+                        if browser_gone(exc) or (
+                            not after and not cleared and _unreachable(exc)
+                        ):
+                            raise
+                        # Not judged, so cleared as a refused one is.
+                        log.info("a tab was not judged: %s", type(exc).__name__)
+                    try:
+                        self._onto(driver, handle)
+                        if handle in opened and len(live) > 1:
+                            done = self._answering(driver, driver.close)
+                            now = "closed" if done else "stuck"
+                        else:
+                            now = "blank" if self._blanked(driver) else "stuck"
+                    except NoSuchWindowException:
+                        acted = True
+                        pending.discard(handle)
+                        continue
+                    except Exception as exc:
+                        # One tab's fault does not stop the others, unless the
+                        # call can still be refused with what really failed.
+                        if browser_gone(exc) or (
+                            not after and not cleared and _unreachable(exc)
+                        ):
+                            raise
+                        log.info("a tab was not cleared: %s", type(exc).__name__)
+                        now = "stuck"
+                    acted = True
+                    cleared.append(_tabs.Cleared(refused, now))
+                    if now != "stuck":
+                        pending.discard(handle)
+                    if now == "closed":
+                        live.discard(handle)
+                    elif now == "blank":
+                        urls[handle] = "about:blank"
+                    else:
+                        stuck.add(handle)
+                if not acted:
+                    break
+                found, handles, tree, page = self._follow(
+                    session_id,
+                    driver,
+                    channel,
+                    found.state,
+                    None,
+                    self._windows(session_id, driver, channel),
+                    strayed=True,
+                    judging=True,
                 )
-            return answer
+                new = {k.handle for k in found.state.known if k.tab in found.opened}
+                opened |= new
+                due = [found.state.current, *found.opened]
+                pending |= {k.handle for k in found.state.known if k.tab in due}
+            if strayed:
+                with contextlib.suppress(NoSuchWindowException):
+                    self._onto(driver, found.handle)
+            moved = found.state.current != start.current or seeded_moved
+            if cleared and moved:
+                page = self._page_of_move(driver)
+        except Exception as exc:
+            # What was cleared is still said: a check that raised would read as
+            # one that passed.
+            if not cleared and (not after or browser_gone(exc)):
+                raise
+            log.info("judging the tabs stopped: %s", type(exc).__name__)
+            failed = True
+            if not cleared:
+                cleared.append(_tabs.Cleared(None, "stuck"))
+            with contextlib.suppress(Exception):
+                self._onto(driver, found.handle)
+        self.unjudged[session_id] = {
+            handle: handle in opened
+            for handle in pending
+            if found.state.by_handle(handle)
+        }
+        if not self.unjudged[session_id]:
+            del self.unjudged[session_id]
+        if not after:
+            self.began[session_id] = found.state
+
+        end = found.state
+        moved = end.current != start.current or seeded_moved
+        # A page that is not known to be allowed is never said.
+        hidden = (
+            failed
+            or found.handle in stuck
+            or (bool(page.get("url")) and _verdict(judge, page["url"])[0])
+        )
+        if hidden:
+            page = {"url": None, "title": None}
+        net = _tabs.Reconciled(
+            end,
+            [k.tab for k in end.known if _tabs.tab_number(k.tab) >= start.next],
+            sorted(
+                (k.tab for k in start.known if end.by_handle(k.handle) is None),
+                key=_tabs.tab_number,
+            ),
+            moved,
+            found.handle,
+        )
+        if not cleared:
+            return net, handles, tree, page, None
+        url = None
+        if not hidden:
+            url = _shown(
+                judge,
+                page.get("url")
+                or urls.get(found.handle)
+                or (tree or {}).get(found.handle),
+            )
+        return net, handles, tree, page, _tabs.Clearing(tuple(cleared), url)
+
+    def _blanked(self, driver) -> bool:
+        """Send the current tab to ``about:blank``: False when it cannot be."""
+        return self._answering(driver, lambda: driver.get("about:blank"))
+
+    @staticmethod
+    def _answering(driver, act: Callable[[], object]) -> bool:
+        """Run ``act`` on the current tab, answering a dialog that stops it, in
+        `MOVE_ATTEMPTS` tries: False when none worked.
+
+        Dismissed the first time and accepted after, since a ``beforeunload``
+        prompt that is dismissed keeps the page. A window gone or a node lost
+        still raises.
+        """
+        for attempt in range(MOVE_ATTEMPTS):
+            try:
+                act()
+                return True
+            except NoSuchWindowException:
+                raise
+            except UnexpectedAlertPresentException:
+                try:
+                    alert = driver.switch_to.alert
+                    if attempt:
+                        alert.accept()
+                    else:
+                        alert.dismiss()
+                except WebDriverException as exc:
+                    if browser_gone(exc):
+                        raise
+                    log.debug("could not answer a dialog: %s", type(exc).__name__)
+            except WebDriverException as exc:
+                if browser_gone(exc):
+                    raise
+                # By type: a driver's text quotes the page's URL.
+                log.info("a refused tab was not cleared: %s", type(exc).__name__)
+        return False
 
     @contextlib.contextmanager
     def _tab_channel(self, session_id: str):
@@ -570,9 +977,10 @@ class Actions:
                 url, title = page.get("url"), page.get("title")
             else:
                 url, title = seen.get(k.tab, (None, None))
-            listed.append(
-                {"tab": k.tab, "url": url, "title": title, "current": current}
-            )
+            row = {"tab": k.tab, "url": url, "title": title, "current": current}
+            if self.off_sites is not None and (off := self.off_sites(url)):
+                row.update(url=None, title=None, off_sites=off)
+            listed.append(row)
         return listed
 
     def tabs_listed(self, session_id: str) -> list[dict]:
@@ -638,7 +1046,7 @@ class Actions:
         if resolved == "list" and (tab_id or text):
             raise ValueError("list takes neither an id nor a url")
         if resolved == "open" and text:
-            allowed_navigation(text)
+            self._navigable(text)
 
         def body(at, channel):
             driver = at.driver
@@ -655,7 +1063,7 @@ class Actions:
             def unknown(what, among=None):
                 among = among or state
                 listing = ", ".join(
-                    f"{t['tab']} ({t['url'] or 'unknown'})"
+                    f"{t['tab']} ({t['url'] or t.get('off_sites') or 'unknown'})"
                     for t in self._listed(
                         session_id,
                         driver,
@@ -783,6 +1191,8 @@ class Actions:
         on_created=None,
         on_ready=None,
         on_quit=None,
+        judge: Callable[[str], SiteRefused | None] | None = None,
+        remembered: bool = False,
     ) -> dict:
         """Start a browser session with the settings it runs under.
 
@@ -813,6 +1223,13 @@ class Actions:
         it exists quits it, and the open fails with that failure, not the
         quit's. ``on_quit`` is called with the Grid's id once the quit is done;
         a quit that failed may leave the browser running, so it is not called.
+
+        ``judge`` answers the sites lists' refusal of a URL (WS-104). A first
+        page it refuses is sent to ``about:blank``, and the answer's ``left``
+        holds what was cleared. A first page that fails there is
+        `faults.SiteUnread`, or, for a ``url`` that is ``remembered`` and not
+        the caller's, is cleared as landing there is. One that fails where its
+        URL cannot be read is `faults.PageUnopened`.
         """
         name = normalize_browser(browser)
         insecure = as_bool(insecure, False)
@@ -861,6 +1278,8 @@ class Actions:
                 site_data=site_data,
                 on_created=on_created,
                 on_ready=on_ready,
+                judge=judge,
+                remembered=remembered,
             )
         except BaseException:
             # Nobody was handed it, so quit it rather than hold a Grid slot until
@@ -897,6 +1316,8 @@ class Actions:
         site_data,
         on_created,
         on_ready,
+        judge,
+        remembered: bool,
     ) -> dict:
         """Everything `open_session` does once the browser exists."""
         session_id = driver.session_id
@@ -955,12 +1376,13 @@ class Actions:
         if on_ready is not None:
             on_ready(session_id)
 
-        current_url, title = "about:blank", ""
-        if url:
-            browser.go(driver, url)
-            current_url, title = driver.current_url, driver.title
-
+        # Read before the first page: one that keeps a dialog open refuses it.
         size = driver.get_window_size()
+
+        current_url, title, left = "about:blank", "", None
+        if url:
+            current_url, title, left = self._first_page(driver, url, judge, remembered)
+
         # What the cascade resolved to. `browser` is always present: a refresh
         # replays it to reopen the same browser rather than the default one.
         applied = {
@@ -1001,9 +1423,74 @@ class Actions:
         if report and (report["restored"] or report["skipped"]):
             result["site_data"] = report
         # For the workspace record and the admin only (`OPEN_PRIVATE`).
+        if left is not None:
+            result["left"] = left
         result["sent"] = built.sent
         result["ran"] = ran
         return result
+
+    def _first_page(
+        self, driver, url: str, judge, remembered: bool
+    ) -> tuple[str, str, _tabs.Cleared | None]:
+        """Load a new browser's first page: its URL and title, or
+        ``about:blank``, no title and what was cleared when ``judge`` refuses
+        where it landed, or where it failed and ``url`` is ``remembered``."""
+        bad, refused, failure = False, None, None
+        try:
+            browser.go(driver, url)
+            current_url = driver.current_url
+            if judge is not None:
+                bad, refused = _verdict(judge, current_url)
+            if not bad:
+                return current_url, driver.title, None
+            return self._cleared_first_page(driver, refused)
+        except Exception as exc:  # noqa: BLE001 - re-raised or replaced below
+            failure = exc
+        if judge is None:
+            raise failure
+        # By type, here and below: its text can quote the page.
+        if not bad:
+            if browser_gone(failure) or _unreachable(failure):
+                # As itself, as the tab check raises it: no page is left to ask.
+                with node_answering():
+                    raise failure
+            # Read now: the browser is quit on the way out of here.
+            stopped = self._url_of_failed_page(driver)
+            if stopped is None:
+                log.debug(
+                    "a first page failed where its URL cannot be read: %s",
+                    type(failure).__name__,
+                )
+                raise PageUnopened() from None
+            bad, refused = _verdict(judge, _behind_neterror(stopped))
+        if not bad:
+            raise failure
+        log.debug("a first page off the sites lists failed: %s", type(failure).__name__)
+        if remembered:
+            # A browser that cannot be cleared at all fails the open below.
+            with contextlib.suppress(Exception):
+                return self._cleared_first_page(driver, refused)
+        raise SiteUnread(refused) from None
+
+    def _cleared_first_page(
+        self, driver, refused: SiteRefused | None
+    ) -> tuple[str, str, _tabs.Cleared]:
+        now = "blank" if self._blanked(driver) else "stuck"
+        return "about:blank", "", _tabs.Cleared(refused, now)
+
+    @staticmethod
+    def _url_of_failed_page(driver) -> str | None:
+        """The current tab's URL after a failure, past a dialog that hides it,
+        or None when it cannot be read."""
+        for _ in range(MOVE_ATTEMPTS):
+            try:
+                return driver.current_url
+            except UnexpectedAlertPresentException:
+                with contextlib.suppress(Exception):
+                    driver.switch_to.alert.dismiss()
+            except Exception:  # noqa: BLE001 - a page that cannot be read
+                break
+        return None
 
     def save_site_data(self, session_id: str, url=None) -> dict:
         """Capture the browser's cookies, the page's storage, and the
@@ -1029,6 +1516,8 @@ class Actions:
         self.grid.quit(session_id)
         self._moved(session_id, None)
         self.tabs.forget(session_id)
+        self.began.pop(session_id, None)
+        self.unjudged.pop(session_id, None)
         self.tab_bidi_off.pop(session_id, None)
         return {"success": True, "session_id": session_id}
 
@@ -1040,7 +1529,7 @@ class Actions:
         The recipe skips a page the browser is already on, so ``url`` is the
         body's, and is checked here as the recipe checks its own.
         """
-        allowed_navigation(url)
+        self._navigable(url)
 
         def go(at):
             browser.go(at.driver, url)
@@ -1484,7 +1973,13 @@ class Actions:
                 if temp_dir:
                     shutil.rmtree(temp_dir, ignore_errors=True)
 
-        return Recipe(at_with_local_files, PRESENCE).run(
+        recipe = Recipe(
+            at_with_local_files,
+            PRESENCE,
+            navigable=self._navigable,
+            readable=self._judging(),
+        )
+        return recipe.run(
             session_id, attach, url=url, selector=selector, wait_timeout=wait_timeout
         )
 
@@ -1581,7 +2076,8 @@ class Actions:
                     driver.switch_to.default_content()
             return {"typed": len(text)}
 
-        return self._recipe().run(session_id, typing)
+        # No `readable`: it answers a count, and a person's paste is not judged.
+        return Recipe(self._at, navigable=self._navigable).run(session_id, typing)
 
     def press_key(
         self,
@@ -1805,6 +2301,8 @@ class Actions:
                 data = base64.b64decode(at.driver.print_page(options))
             else:
                 data = at.driver.page_source.encode("utf-8")
+            # Judged before the file is kept, not after the body.
+            at.state()
             try:
                 kept = self._kept(
                     _generated_name(filename or "page", f".{kind}"), data, FILES_DIR
@@ -1915,12 +2413,22 @@ class Actions:
         ):
             raise NotFound(BODY_CLOSED)
 
+    def _judging(self):
+        """``readable`` for one call's recipe."""
+        return self.readable if self.bounded is None or self.bounded() else None
+
     def _recipe(self, wait=None, retry_stale=False) -> Recipe:
         """The road for an action that takes ``url``: through `_at`.
 
         Built per call, so a test that patches `_at` is heard.
         """
-        return Recipe(self._at, wait, retry_stale)
+        return Recipe(
+            self._at,
+            wait,
+            retry_stale,
+            navigable=self._navigable,
+            readable=self._judging(),
+        )
 
     def _reattached(self, wait=None) -> Recipe:
         """The road for an action that takes no ``url``: a bare reattach, which
@@ -1932,7 +2440,9 @@ class Actions:
                 look(driver)
             return driver
 
-        return Recipe(reattach, wait)
+        return Recipe(
+            reattach, wait, navigable=self._navigable, readable=self._judging()
+        )
 
     def _at(self, session_id: str, url=None, look=None):
         """Reconnect, and put the browser on ``url`` if it is not already there.

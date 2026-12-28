@@ -640,6 +640,24 @@ class SeleniumMCP:
         self.actions.visited = lambda: self.workspaces.visited(
             acting() or key_of(clients.caller().name, DEFAULT)
         )
+        # Every URL a caller names, judged by the sites lists of the workspace
+        # the call acts in, as its config was when the call began (WS-102).
+        self.actions.sites = lambda url: self.workspaces.judge(
+            acting() or key_of(clients.caller().name, DEFAULT), url
+        )
+        # And what a tab list shows of a page they refuse.
+        self.actions.off_sites = lambda url: self.workspaces.off_sites(
+            acting() or key_of(clients.caller().name, DEFAULT), url
+        )
+        # And every page a result reads (WS-104).
+        self.actions.readable = lambda url: self.workspaces.unread(
+            acting() or key_of(clients.caller().name, DEFAULT), url
+        )
+        self.actions.bounded = lambda: (
+            self.workspaces.sites_rule(
+                acting() or key_of(clients.caller().name, DEFAULT)
+            ).bounds
+        )
         self.apps = (
             apps.register(self.mcp, self.actions, auth_token, base)
             if apps_enabled
@@ -667,6 +685,7 @@ class SeleniumMCP:
         )
         self.mcp.add_middleware(apps.HideApps(app_tools, apps_enabled))
         self.mcp.instructions(instructions.for_delivery)
+        self.mcp.describe_resource_tools(list_resources=instructions.LIST_RESOURCES)
         # The first added is outermost, so a failed call's notice follows the
         # sentence `Explained` has already written.
         self.mcp.add_middleware(control.Notices(self.controls, self.workspaces))

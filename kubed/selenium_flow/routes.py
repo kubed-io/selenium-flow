@@ -29,6 +29,7 @@ from starlette.responses import JSONResponse, Response
 
 from . import secrets as secrets_module
 from . import urls
+from .core import tabs
 from .core.actions import Actions
 from .core.capabilities import CAPABILITIES, ENDPOINTS, Capability
 from .http import answer as answer_module
@@ -318,6 +319,7 @@ def _add(mcp, actions, workspaces, token, prefix, row: Capability, catalogue) ->
                 reshapes=row.reshapes,
                 tool=row.name,
                 surface="http",
+                names_url=tabs.names_url(row.name, kwargs),
                 closed=row.closed
                 and (lambda name: getattr(actions, row.closed)(name, **kwargs)),
             )

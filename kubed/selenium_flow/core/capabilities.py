@@ -61,10 +61,23 @@ class Capability:
 # ---- what each one answers -------------------------------------------------
 
 
-# Fields every action echoes back.
+# Fields every action echoes back. Null where a refused tab is shown (WS-107).
 PAGE_STATE = {
-    "url": {"type": "string", "description": "Current URL after the action."},
-    "title": {"type": "string", "description": "Page title after the action."},
+    "url": {"type": ["string", "null"], "description": "Current URL after the action."},
+    "title": {
+        "type": ["string", "null"],
+        "description": "Page title after the action.",
+    },
+}
+
+
+# WS-107: what stands for a tab on a page the sites lists refuse.
+OFF_SITES_HINT = {
+    "type": "string",
+    "description": (
+        "Present only for a page off this workspace's sites lists, which is shown "
+        "without its URL and title: its site, or that it cannot be read."
+    ),
 }
 
 
@@ -132,6 +145,17 @@ REOPENED_HINT = {
         },
     },
     "required": ["cause", "message"],
+}
+
+
+# WS-103: the remembered page an open or a reopen dropped.
+CLEARED_HINT = {
+    "type": "string",
+    "description": (
+        "Present only when the page this session would have opened at is off "
+        "this workspace's sites lists, or cannot be read while one is set: the "
+        "browser opened on about:blank instead. Said once."
+    ),
 }
 
 
@@ -223,6 +247,7 @@ SESSION_ENTRY = {
         "live": {"type": "boolean"},
         "last_used": {"type": ["integer", "null"]},
         "url": {"type": ["string", "null"]},
+        "off_sites": OFF_SITES_HINT,
         "uri": {"type": "string"},
         "yours": {"type": "boolean"},
     },
@@ -273,12 +298,14 @@ TAB_HINTS = {
             "properties": {
                 "tab": {"type": "string"},
                 "url": {"type": ["string", "null"]},
+                "off_sites": OFF_SITES_HINT,
             },
         },
         "description": (
             "The tabs that opened, each with its URL. Present only when some did."
         ),
     },
+    "off_sites": OFF_SITES_HINT,
     "closed": {
         "type": "array",
         "items": {"type": "string"},
@@ -303,6 +330,7 @@ def _page(**extra) -> dict:
             **PAGE_STATE,
             "site_data": SITE_DATA_HINT,
             "reopened": REOPENED_HINT,
+            "cleared": CLEARED_HINT,
             "main": MAIN_HINT,
             "main_moved": MAIN_MOVED_HINT,
             "page": PAGE_HINT,
@@ -504,7 +532,11 @@ CAPABILITIES: tuple[Capability, ...] = (
                     ),
                 },
                 **PAGE_STATE,
+                # Empty, never null, where the page is off the lists.
+                "url": PAGE_STATE["url"] | {"type": "string"},
+                "off_sites": OFF_SITES_HINT,
                 "site_data": SITE_DATA_HINT,
+                "cleared": CLEARED_HINT,
                 "flows_here": {  # every open hints, not only a move
                     **FLOWS_HINT,
                     "description": (
@@ -791,6 +823,7 @@ CAPABILITIES: tuple[Capability, ...] = (
                         "tab": {"type": "string"},
                         "url": {"type": ["string", "null"]},
                         "title": {"type": ["string", "null"]},
+                        "off_sites": OFF_SITES_HINT,
                         "current": {"type": "boolean"},
                     },
                 },

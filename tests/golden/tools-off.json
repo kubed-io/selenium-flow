@@ -682,7 +682,7 @@
       "read_only_hint": true,
       "title": "List resources"
     },
-    "description": "List every resource this server has, as resources/list does for this request.",
+    "description": "List every resource this server can read, as resources/list does for this request. How to drive the browser is in skill://selenium-flow/driving-a-browser/SKILL.md: read it with read_resource before your first call.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {},

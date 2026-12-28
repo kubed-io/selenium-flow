@@ -156,14 +156,6 @@ async def test_a_client_reading_no_resources_reads_them_through_the_tool(server)
             assert path.read_text(encoding="utf-8") in read.content[0].text, uri
 
 
-@pytest.mark.parametrize("folder", [PROMPTS, AGENTS])
-async def test_a_folder_is_no_file(server, folder):
-    async with Client(server.mcp.server) as client:
-        with pytest.raises(MCPError) as caught:
-            await client.read_resource(folder)
-    assert caught.value.error.code == INVALID_PARAMS
-
-
 @pytest.mark.parametrize(
     "uri", [f"{PROMPTS}%2Fbuild_flow.md", f"{PROMPTS}%2fbuild_flow.md"]
 )

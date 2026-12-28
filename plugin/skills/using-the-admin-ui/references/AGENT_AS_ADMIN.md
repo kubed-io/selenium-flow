@@ -34,6 +34,10 @@ page from (the `deploying-the-server` skill, *The admin token as a secret*). Che
 `secret://secrets` for it first: without it, tell the person, and guide them instead
 (`references/ADMIN_UI.md`).
 
+The workspace's sites lists judge your browser too, so they can refuse the admin
+page's own site. If `navigate` is refused for that, guide the person instead
+(`references/WORKSPACE_CONFIG.md`, on the sites lists).
+
 ```
 open_session(session="admin-ui")
 navigate(url="https://flows.example.com/", session="admin-ui")
