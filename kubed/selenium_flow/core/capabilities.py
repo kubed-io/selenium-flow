@@ -135,6 +135,17 @@ REOPENED_HINT = {
 }
 
 
+# WS-103: the remembered page an open or a reopen dropped.
+CLEARED_HINT = {
+    "type": "string",
+    "description": (
+        "Present only when the page this session would have opened at is off "
+        "this workspace's sites lists, or cannot be read while one is set: the "
+        "browser opened on about:blank instead. Said once."
+    ),
+}
+
+
 # Present only with capture on, and only when the call made the page report a
 # failure (`workspace.calls`): left out of `required` like `site_data`.
 PAGE_HINT = {
@@ -303,6 +314,7 @@ def _page(**extra) -> dict:
             **PAGE_STATE,
             "site_data": SITE_DATA_HINT,
             "reopened": REOPENED_HINT,
+            "cleared": CLEARED_HINT,
             "main": MAIN_HINT,
             "main_moved": MAIN_MOVED_HINT,
             "page": PAGE_HINT,
@@ -505,6 +517,7 @@ CAPABILITIES: tuple[Capability, ...] = (
                 },
                 **PAGE_STATE,
                 "site_data": SITE_DATA_HINT,
+                "cleared": CLEARED_HINT,
                 "flows_here": {  # every open hints, not only a move
                     **FLOWS_HINT,
                     "description": (
