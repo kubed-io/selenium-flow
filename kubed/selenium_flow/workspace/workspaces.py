@@ -176,6 +176,15 @@ _SITES: ContextVar[tuple[str, SitesRule] | None] = ContextVar(
     "acting_sites", default=None
 )
 
+# WS-103's `cleared`: the remembered page an open or a reopen dropped.
+CLEARED = (
+    "the page this session was on, {site}, is not one this workspace may visit "
+    "now, so the browser opened on about:blank"
+)
+CLEARED_UNREAD = (
+    "the page this session was on cannot be read, so the browser opened on about:blank"
+)
+
 
 # `remember`'s "leave who opened it alone": a silent reopen after a reap is the
 # same caller's browser coming back, not a new opener.
@@ -876,12 +885,28 @@ class Workspaces:
             return taken[1]
         return self._load_sites(workspace)
 
-    def judge(self, key: str, url: str) -> None:
+    def judge(self, key: str, url: str, rule: SitesRule | None = None) -> None:
         """Raise the refusal of ``url``, which a caller named in the session
-        ``key``, when it is off its workspace's sites lists (WS-102)."""
-        refused = self.sites_rule(key).refusal(url)
+        ``key``, when it is off its workspace's sites lists (WS-102). ``rule``
+        is one already loaded for the key's workspace."""
+        refused = (rule if rule is not None else self.sites_rule(key)).refusal(url)
         if refused is not None:
             raise refused
+
+    @staticmethod
+    def _remembered(rule: SitesRule, page: str | None) -> tuple[str | None, str | None]:
+        """The remembered ``page`` to open at, and None; or, when the lists no
+        longer allow it, None and the `cleared` sentence (WS-103). Never a
+        refusal: the caller did not name the page."""
+        if not page:
+            return page, None
+        try:
+            refused = rule.refusal(page)
+        except ValueError:
+            return None, CLEARED_UNREAD
+        if refused is not None:
+            return None, CLEARED.format(site=refused.site)
+        return page, None
 
     def own(self, caller: Caller, named: str | None, acted: str) -> str:
         """The key of ``caller``'s own session, for a call that named
@@ -1334,7 +1359,7 @@ class Workspaces:
         # config value stays the config's, so the next explicit open reads the
         # config afresh, and a refused version is blamed on whoever set it.
         sources = {k: record.set_by.get(k, settings_module.CALLER) for k in replay}
-        page = self._page(name)
+        page, cleared = self._remembered(self.sites_rule(name), self._page(name))
         opened = self._opened(
             name,
             replay,
@@ -1356,7 +1381,11 @@ class Workspaces:
             replay,
             set_by=sources,
             replacing=record.session_id,
-            reopened={"cause": cause, "report": opened.get("site_data")},
+            reopened={
+                "cause": cause,
+                "report": opened.get("site_data"),
+                **({"cleared": cleared} if cleared else {}),
+            },
             grid_timeout=timeout,
             window_seen=_measured(opened),
             sent=opened.get("sent"),
@@ -1940,7 +1969,7 @@ class Workspaces:
                 sessions.logged(name),
                 type(exc).__name__,
             )
-        for key in ("reopened", "site_data"):
+        for key in ("reopened", "cleared", "site_data"):
             if settled.get(key):
                 summary[key] = settled[key]
         if settled.get("main_moved"):
@@ -2015,6 +2044,8 @@ class Workspaces:
                 "cause": told["cause"],
                 "message": faults.REOPENED[told["cause"]],
             }
+            if told.get("cleared"):
+                result["cleared"] = told["cleared"]
         try:
             if told and told["report"]:
                 # Words the browser said (a skipped site's reason): scrubbed as
@@ -2077,7 +2108,9 @@ class Workspaces:
             self._visit(name)
             if notice:
                 restored = len((notice.get("report") or {}).get("restored") or [])
-                exc.add_note(faults.reopen_note(notice["cause"], restored))
+                exc.add_note(
+                    faults.reopen_note(notice["cause"], restored, notice.get("cleared"))
+                )
         except Exception as problem:  # noqa: BLE001 - never masks the caller's error
             log.warning(
                 "the reopen notice for %s was not said: %s",
@@ -2191,7 +2224,7 @@ class Workspaces:
             planned = sessions.key_of(caller.name, name)
             timing.workspace = planned
             self._holds(planned, subject_of(caller.principal))
-            _, resolved = self._scrubbing(
+            _, resolved, _ = self._scrubbing(
                 planned, lambda: self._resolve_open(caller, planned, url, wanted)
             )
             key = self.session_of(caller, session, opening=True)
@@ -2260,7 +2293,7 @@ class Workspaces:
         """
         name = key
         self._refuse(key, "open_session")
-        previous, resolved = self._resolve_open(caller, key, url, wanted)
+        previous, resolved, rule = self._resolve_open(caller, key, url, wanted)
         settings = resolved.settings
         if timing is not None:
             timing.browser = _kind(settings)
@@ -2272,6 +2305,10 @@ class Workspaces:
         # through the cascade (coming back as Chrome when the workspace was
         # using Firefox is no fresh start), and an explicit `url` stands.
         inherited = None if as_bool(fresh) else (previous.get("url") or None)
+        # Judged only when it is the page the browser opens at (WS-103).
+        inherited, cleared = (
+            self._remembered(rule, inherited) if not url else (inherited, None)
+        )
         record = self.store.get(name)
         saved = self._restorable(record) if record else {}
         forgotten = None
@@ -2357,6 +2394,8 @@ class Workspaces:
         # What it says is checked for the secrets in scope where it opened.
         # Its URL was asked about before it was recorded (`_landing`).
         told, _ = self.scrubber.result(name, kept, told, [landed])
+        if cleared:
+            told["cleared"] = cleared
         # The page it opened on, new or remembered, is new to this caller in
         # this browser.
         self._hint(told, name, told.get("url"), scrubbed=True)
@@ -2437,10 +2476,11 @@ class Workspaces:
 
     def _resolve_open(
         self, caller: Caller, key: str, url: str | None, wanted: dict
-    ) -> tuple[dict, settings_module.Sourced]:
-        """What an open of the session ``key`` inherits (`context`) and the
-        settings it resolves to, or the ValueError that refuses it. Computes
-        and checks only: nothing is written and no browser is touched.
+    ) -> tuple[dict, settings_module.Sourced, SitesRule]:
+        """What an open of the session ``key`` inherits (`context`), the
+        settings it resolves to and the sites rule it is judged by, or the
+        error that refuses it. Computes and checks only: nothing is written
+        and no browser is touched.
         """
         previous = self.context(key)
         sources = previous.get("set_by") or {}
@@ -2479,10 +2519,11 @@ class Workspaces:
         # The caller's page, checked for the same reason, its scheme and then
         # its site (WS-102). A remembered one is where the browser already
         # was, so it is not the caller's to check.
+        rule = self.sites_rule(key)
         if url:
             allowed_navigation(url)
-            self.judge(key, url)
-        return previous, resolved
+            self.judge(key, url, rule)
+        return previous, resolved, rule
 
     def _named(self, key: str, answer: dict, subject: str) -> dict:
         """``answer`` as `open_session` gives it: its workspace, its session's

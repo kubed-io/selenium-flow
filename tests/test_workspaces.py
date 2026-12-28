@@ -382,6 +382,97 @@ def test_a_call_is_judged_by_the_config_it_started_with(tmp_path):
     workspaces.judge(NAMED_KEY, url)
 
 
+# ---- WS-103: the remembered page is judged, and dropped rather than refused ----
+
+BLOCK = "sites:\n  block: [blocked.example]\n"
+CLEARED = (
+    "the page this session was on, blocked.example, is not one this workspace "
+    "may visit now, so the browser opened on about:blank"
+)
+CLEARED_UNREAD = (
+    "the page this session was on cannot be read, so the browser opened on about:blank"
+)
+
+
+def left_on(tmp_path, page, config):
+    """A manager whose `NAMED` session was last on ``page``, its browser gone
+    since, with ``config`` now."""
+    workspaces = sited(tmp_path, config)
+    seated(
+        workspaces.store,
+        NAMED,
+        record=Session(session_id="dead"),
+        history=visits(page),
+    )
+    return workspaces
+
+
+@pytest.mark.parametrize(
+    "page, said",
+    [("https://blocked.example/x", CLEARED), ("https://exa mple.com/", CLEARED_UNREAD)],
+)
+def test_an_open_drops_a_remembered_page_the_lists_refuse(tmp_path, page, said):
+    workspaces = left_on(tmp_path, page, BLOCK)
+    told = workspaces.open_browser(Caller(NAMED))
+    assert workspaces.actions.opened_urls == [None]
+    assert (told["url"], told["cleared"]) == ("about:blank", said)
+
+
+@pytest.mark.parametrize(
+    "page, config, how, opened",
+    [
+        # A url the caller names stands, and a fresh open drops the page anyway.
+        (
+            "https://blocked.example/x",
+            BLOCK,
+            {"url": "https://example.com/"},
+            "https://example.com/",
+        ),
+        ("https://blocked.example/x", BLOCK, {"fresh": True}, None),
+        # A page the lists allow, and any page with no list, is gone back to.
+        ("https://example.com/x", BLOCK, {}, "https://example.com/x"),
+        ("https://exa mple.com/", "", {}, "https://exa mple.com/"),
+    ],
+)
+def test_an_open_that_drops_nothing_says_nothing(tmp_path, page, config, how, opened):
+    workspaces = left_on(tmp_path, page, config)
+    told = workspaces.open_browser(Caller(NAMED), **how)
+    assert workspaces.actions.opened_urls == [opened]
+    assert "cleared" not in told
+
+
+@pytest.mark.parametrize(
+    "page, said",
+    [("https://blocked.example/x", CLEARED), ("https://exa mple.com/", CLEARED_UNREAD)],
+)
+def test_a_reopen_drops_the_page_and_says_so_once_beside_reopened(tmp_path, page, said):
+    workspaces = left_on(tmp_path, page, BLOCK)
+    first = workspaces.act(Caller(NAMED), lambda s: {"url": "about:blank"})
+    assert workspaces.actions.opened_urls == [None]
+    assert first["reopened"]["cause"] == "reaped"
+    assert first["cleared"] == said
+    second = workspaces.act(Caller(NAMED), lambda s: {"url": "about:blank"})
+    assert "reopened" not in second and "cleared" not in second
+
+
+def test_a_call_that_fails_after_the_reopen_says_it_on_its_error_once(tmp_path):
+    """WS-23: the notice, `cleared` with it, goes on the error and is said."""
+    workspaces = left_on(tmp_path, "https://blocked.example/x", BLOCK)
+
+    def fails(_):
+        raise RuntimeError("x")
+
+    with pytest.raises(RuntimeError) as exc:
+        workspaces.act(Caller(NAMED), fails)
+    assert faults.message(exc.value) == (
+        f"x {faults.REOPENED['reaped']} The page this session was on, "
+        "blocked.example, is not one this workspace may visit now, so the "
+        "browser opened on about:blank."
+    )
+    after = workspaces.act(Caller(NAMED), lambda s: {"url": "about:blank"})
+    assert "reopened" not in after and "cleared" not in after
+
+
 def test_the_shared_library_is_the_one_thing_an_unnamed_caller_gets():
     """The other half of requiring a name, rather than an exception to it:
     `global` is read-only, so an unnamed caller can read the shared flows and can

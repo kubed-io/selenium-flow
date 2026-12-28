@@ -45,12 +45,14 @@ REOPENED = {
 }
 
 
-def reopen_note(cause: str, restored: int) -> str:
-    """What a replaced browser says: its cause, and how many sites' saved data
-    was put back."""
+def reopen_note(cause: str, restored: int, cleared: str | None = None) -> str:
+    """What a replaced browser says: its cause, how many sites' saved data was
+    put back, and the page it dropped (WS-103's ``cleared``) as a sentence."""
     text = REOPENED[cause]
     if restored:
         text += f" Saved site data was put back for {restored} site(s)."
+    if cleared:
+        text += f" {cleared[:1].upper()}{cleared[1:]}."
     return text
 
 
