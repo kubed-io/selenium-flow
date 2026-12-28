@@ -2091,7 +2091,9 @@ async def test_a_remembered_page_that_cannot_be_cleared_says_so(
     assert told["cleared"] == STUCK_LED.format(site=site)
     for answer in (told, again):
         assert (answer["url"], answer["off_sites"]) == ("", off)
-        assert "title" not in answer and "flows_here" not in answer
+        assert "flows_here" not in answer
+    # A join's answer never had a title.
+    assert told["title"] is None and "title" not in again
     assert again["joined"] is True
     assert server.workspaces.context(KEY)["url"] == GO
     quiet([str(told), str(again), *everything_logged()])

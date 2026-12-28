@@ -2641,8 +2641,7 @@ class Workspaces:
             told["cleared"] = cleared
         if off := self._stuck.get(kept):
             # Shown as any refused tab is (WS-107).
-            del told["title"]
-            told.update(url="", off_sites=off)
+            told.update(url="", title=None, off_sites=off)
         # The page it opened on, new or remembered, is new to this caller in
         # this browser.
         self._hint(told, name, told.get("url") or None, scrubbed=True)

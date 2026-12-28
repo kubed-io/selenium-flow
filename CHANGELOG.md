@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - An admin can list the sites a workspace may visit, `sites.allow` and `sites.block` in `workspace.yaml`, and the server refuses a URL off them; they bound the pages a tab shows, not what a page loads (#341).
+- A page that lands off a workspace's sites lists by a click, a redirect, a script or a popup is cleared, and the call that led there fails saying so (#344).
 - A flow whose sites the workspace's sites lists all keep out is listed as `unreachable`, and the `using-the-admin-ui` skill says how an admin changes the lists (#345).
 
 ### Changed
@@ -42,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A site on `sites.block` is refused as an IPv4-mapped IPv6 address and with an empty label in its host too (#344).
 - `/ready` stays 200 while every browser slot on the Grid is in use, so a readiness probe no longer takes a busy server out of its Service (#312).
 - `initialize` reports this server's version, as `/health` does, where it reported FastMCP's (#318).
 - Attaching your flows or files folder in claude.ai no longer fails (#338).

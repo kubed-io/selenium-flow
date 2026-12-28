@@ -538,11 +538,13 @@ CONTROLLED = (
     "A person holds this workspace's browser in the live view. Read control "
     "from GET /browser, with ?wait=, then decide again."
 )
-# An action's 409: a person in control, or its tab gone (`faults.TabClosed`).
+# An action's 409: a person in control, its tab gone (`faults.TabClosed`), or a
+# page off the sites lists (`faults.SiteLanded` and its kin).
 ACTION_CONFLICT = (
     "A person holds this workspace's browser in the live view (read control "
     "from GET /browser, with ?wait=, then decide again), or the tab the call "
-    "was to act on closed before it could act (call again)."
+    "was to act on closed before it could act (call again), or a page is off "
+    "the workspace's sites lists (go to another; an admin changes the lists)."
 )
 NOT_FOUND = {
     "network_body": (
