@@ -65,6 +65,10 @@ dependencies = [
   # AES-256-GCM. It arrives with FastMCP's JWT verifier; declared because the
   # modules import it. 43 is where hazmat.decrepit arrived.
   "cryptography>=43",
+  # urls.read_host maps an IDN host by UTS 46, as browsers do (WS-101);
+  # Python's own idna codec is IDNA 2003. It arrives with requests; declared
+  # because the module imports it.
+  "idna>=3.7",
 ]
 
 [project.optional-dependencies]

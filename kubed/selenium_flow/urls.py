@@ -9,8 +9,12 @@ same few functions, so a fix to one is a fix to all of them.
 
 from __future__ import annotations
 
+import ipaddress
 import re
-from urllib.parse import urlsplit, urlunsplit
+from typing import NamedTuple
+from urllib.parse import unquote_to_bytes, urlsplit, urlunsplit
+
+import idna
 
 # The userinfo of a URL. `GRID_URL` may carry credentials, and an exception's
 # text is quoted into logs and into the error a caller reads, so it is stripped
@@ -269,3 +273,185 @@ def allowed_navigation(url) -> str:
         return url
     refused = f"{scheme}:" if scheme else "a URL with no scheme"
     raise ValueError(f"only http(s) URLs can be opened here; {refused} cannot")
+
+
+# ---- the site a URL is on (WS-101) --------------------------------------------
+#
+# Read as the WHATWG URL standard reads a special scheme's authority and host,
+# because that is what the browser opens; `urllib` reads `\`, `@` and an IDN
+# differently. Nothing is resolved.
+
+# What the standard refuses in a domain once it is ASCII: its forbidden domain
+# code points (C0 controls, space, `%`, DEL and the URL's own delimiters).
+_FORBIDDEN = frozenset("".join(chr(c) for c in range(0x21)) + "#%/:<>?@[\\]^|\x7f")
+_ENDS = re.compile(r"[/\\?#]")
+_PORT = re.compile(r"[0-9]+")
+_HEX = frozenset("0123456789abcdefABCDEF:.")
+_DIGITS = {
+    8: frozenset("01234567"),
+    10: frozenset("0123456789"),
+    16: frozenset("0123456789abcdefABCDEF"),
+}
+
+
+class UrlSite(NamedTuple):
+    """The site a URL is on: its host, its port (explicit or the scheme's
+    default) and how a refusal names it (WS-102's ``<site>``)."""
+
+    host: str
+    port: int
+    shown: str
+
+
+def site_of(url: str) -> UrlSite | None:
+    """``url``'s site, or None when it has no host to judge (WS-101).
+
+    An http(s) URL's own, or a ``blob:`` URL's inner one. A ValueError when an
+    http(s) URL's host or port does not read; its text never quotes the URL.
+    """
+    scheme, rest = _scheme_of(_WITHIN.sub("", str(url)).strip(_AROUND))
+    if scheme == "blob":
+        scheme, rest = _scheme_of(rest)
+    if scheme not in WEB_SCHEMES:
+        return None
+    # Any run of `/` and `\` after the scheme, then the authority up to the
+    # first `/`, `\`, `?` or `#`; the userinfo runs to its last `@`.
+    authority = _ENDS.split(rest.lstrip("/\\"), maxsplit=1)[0]
+    host_text, port_text = _split_port(authority.rpartition("@")[2])
+    host = read_host(host_text) if host_text else None
+    if host is None or (port_text and not _PORT.fullmatch(port_text)):
+        raise ValueError("this URL's host or port cannot be read")
+    port = int(port_text) if port_text else DEFAULT_PORTS[scheme]
+    if port > 65535:
+        raise ValueError("this URL's host or port cannot be read")
+    shown = f"[{host}]" if ":" in host else host
+    if port != DEFAULT_PORTS[scheme]:
+        shown = f"{shown}:{port}"
+    return UrlSite(host, port, shown)
+
+
+def _scheme_of(text: str) -> tuple[str, str]:
+    found = SCHEME.match(text)
+    return (found.group(1).lower(), text[found.end() :]) if found else ("", text)
+
+
+def _split_port(hostport: str) -> tuple[str, str]:
+    """The host and the port text, split at the first `:` outside brackets."""
+    inside = False
+    for at, char in enumerate(hostport):
+        if char == "[":
+            inside = True
+        elif char == "]":
+            inside = False
+        elif char == ":" and not inside:
+            return hostport[:at], hostport[at + 1 :]
+    return hostport, ""
+
+
+def read_host(text: str) -> str | None:
+    """A URL's host as the browser reads it, or None when it refuses it.
+
+    Lowercase ASCII: an IDN host mapped by UTS 46, non-transitional, and written
+    in its ``xn--`` form; one trailing ``.`` dropped; an IPv4 address in any
+    form the browser reads, dotted; an IPv6 address canonical and unbracketed.
+    An empty label stays: it is an entry's to refuse (FLOW-24).
+    """
+    if text.startswith("["):
+        return _read_ipv6(text[1:-1]) if text.endswith("]") else None
+    domain = unquote_to_bytes(text).decode("utf-8", errors="replace")
+    ascii_domain = _to_ascii(domain)
+    if not ascii_domain or not _FORBIDDEN.isdisjoint(ascii_domain):
+        return None
+    if _ends_in_a_number(ascii_domain):
+        return _read_ipv4(ascii_domain)
+    host = ascii_domain.removesuffix(".")
+    return host or None
+
+
+def _to_ascii(domain: str) -> str | None:
+    """The standard's domain to ASCII, not strict.
+
+    `idna.encode` is not used: it applies IDNA 2008's code point table, which
+    refuses `☃`, a host browsers open as `xn--n3h`.
+    """
+    if domain.isascii() and not any(
+        label.lower().startswith("xn--") for label in domain.split(".")
+    ):
+        return domain.lower()
+    try:
+        mapped = idna.uts46_remap(domain, std3_rules=False, transitional=False)
+        labels = []
+        for label in mapped.split("."):
+            if label.startswith("xn--"):
+                # Decoded only to refuse bad punycode, as the standard does;
+                # the label stays as written.
+                label.encode("ascii")[4:].decode("punycode")
+            elif not label.isascii():
+                label = "xn--" + label.encode("punycode").decode("ascii")
+            labels.append(label)
+    except (idna.IDNAError, UnicodeError):
+        return None
+    return ".".join(labels)
+
+
+def _ends_in_a_number(domain: str) -> bool:
+    parts = domain.split(".")
+    if parts[-1] == "" and len(parts) > 1:
+        parts.pop()
+    last = parts[-1]
+    return bool(last) and (last.isdigit() or _ipv4_number(last) is not None)
+
+
+def _ipv4_number(part: str) -> int | None:
+    if not part:
+        return None
+    radix = 10
+    if part[:2].lower() == "0x":
+        part, radix = part[2:], 16
+    elif len(part) > 1 and part[0] == "0":
+        part, radix = part[1:], 8
+    if not part:
+        return 0
+    # Checked by hand: `int` would also take a second prefix (`0x0x1`).
+    return int(part, radix) if _DIGITS[radix].issuperset(part) else None
+
+
+def _read_ipv4(domain: str) -> str | None:
+    parts = domain.split(".")
+    if parts[-1] == "" and len(parts) > 1:
+        parts.pop()
+    numbers = [_ipv4_number(part) for part in parts]
+    if len(numbers) > 4 or None in numbers or any(n > 255 for n in numbers[:-1]):
+        return None
+    address = numbers[-1]
+    if address >= 256 ** (5 - len(numbers)):
+        return None
+    for index, number in enumerate(numbers[:-1]):
+        address += number * 256 ** (3 - index)
+    return str(ipaddress.IPv4Address(address))
+
+
+def _read_ipv6(text: str) -> str | None:
+    """The standard's serializer: the first longest run of two or more zero
+    pieces compressed, and never an embedded IPv4 (`compressed` keeps one)."""
+    if not text or not _HEX.issuperset(text):
+        return None
+    try:
+        packed = ipaddress.IPv6Address(text).packed
+    except ValueError:
+        return None
+    pieces = [int.from_bytes(packed[i : i + 2], "big") for i in range(0, 16, 2)]
+    start, length = -1, 1
+    run = 0
+    for index, piece in enumerate([*pieces, 1]):
+        if piece == 0:
+            run += 1
+        else:
+            if run > length:
+                start, length = index - run, run
+            run = 0
+    if start < 0:
+        return ":".join(f"{p:x}" for p in pieces)
+    head = ":".join(f"{p:x}" for p in pieces[:start])
+    tail = ":".join(f"{p:x}" for p in pieces[start + length :])
+    return f"{head}::{tail}"

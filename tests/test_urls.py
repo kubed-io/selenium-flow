@@ -225,3 +225,70 @@ def test_ensure_url_moves_between_routes_and_not_between_anchors(
 )
 def test_a_urls_userinfo_is_cut_however_its_at_is_spelt(text, scrubbed):
     assert urls.without_userinfo(text) == scrubbed
+
+
+# ---- the site a URL is on, read as the browser reads it (WS-101) -------------
+
+
+@pytest.mark.parametrize(
+    "url, site",
+    [
+        ("https://example.org\\@example.com/", ("example.org", 443, "example.org")),
+        ("https://example.com@example.org/", ("example.org", 443, "example.org")),
+        ("https://u:p@example.org/", ("example.org", 443, "example.org")),
+        ("https://EXAMPLE.%63om/", ("example.com", 443, "example.com")),
+        ("https://faß.de/", ("xn--fa-hia.de", 443, "xn--fa-hia.de")),
+        ("https://FAß.DE/", ("xn--fa-hia.de", 443, "xn--fa-hia.de")),
+        ("https://xn--fa-hia.de/", ("xn--fa-hia.de", 443, "xn--fa-hia.de")),
+        ("https://☃.example.com/", ("xn--n3h.example.com", 443, "xn--n3h.example.com")),
+        ("https://example.com./", ("example.com", 443, "example.com")),
+        ("http://2130706433/", ("127.0.0.1", 80, "127.0.0.1")),
+        ("http://0x7f.1/", ("127.0.0.1", 80, "127.0.0.1")),
+        ("http://127.1/", ("127.0.0.1", 80, "127.0.0.1")),
+        ("http://[0:0:0:0:0:0:0:1]:8080/", ("::1", 8080, "[::1]:8080")),
+        ("http://[::ffff:1.2.3.4]/", ("::ffff:102:304", 80, "[::ffff:102:304]")),
+        ("https://example.com:443/", ("example.com", 443, "example.com")),
+        ("https://example.com:/", ("example.com", 443, "example.com")),
+        ("http://example.com:8443/", ("example.com", 8443, "example.com:8443")),
+        ("HTTPS:\\\\example.com\\x", ("example.com", 443, "example.com")),
+        (" https://exa\tmple.com/ ", ("example.com", 443, "example.com")),
+        ("blob:https://example.com/0f1e", ("example.com", 443, "example.com")),
+    ],
+)
+def test_a_urls_site_is_read_as_the_browser_reads_it(url, site):
+    assert tuple(urls.site_of(url)) == site
+
+
+@pytest.mark.parametrize("url", ["about:blank", "about:srcdoc", "data:text/html,x"])
+def test_a_url_with_no_host_is_on_no_site(url):
+    assert urls.site_of(url) is None
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://exa mple.com/",
+        "http://1.2.3.4.5/",
+        "http://[::1/",
+        "https://example.com:99999/",
+    ],
+)
+def test_a_host_or_port_the_browser_cannot_read_is_refused_without_quoting_it(url):
+    with pytest.raises(ValueError) as refused:
+        urls.site_of(url)
+    text = str(refused.value)
+    assert "exa" not in text and "1.2.3.4" not in text
+    assert "::1" not in text and "99999" not in text
+
+
+@pytest.mark.parametrize(
+    "host, read",
+    [
+        ("Faß.de.", "xn--fa-hia.de"),
+        ("127.1", "127.0.0.1"),
+        ("[::1]", "::1"),
+        ("a..b", "a..b"),
+    ],
+)
+def test_a_host_is_read_as_the_browser_reads_it(host, read):
+    assert urls.read_host(host) == read
