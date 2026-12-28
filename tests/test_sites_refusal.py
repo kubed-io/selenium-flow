@@ -8,6 +8,7 @@ surface or a flow step that skips the check would reach the browser.
 from __future__ import annotations
 
 import logging
+from urllib.parse import quote
 
 import pytest
 from fastmcp import Client
@@ -163,3 +164,37 @@ async def test_an_unreadable_host_is_a_400_that_quotes_none_of_it(server, mcp_lo
             await client.call_tool("navigate", {"url": "https://exa mple.com/"})
     assert str(refused.value) == f"Error calling tool 'navigate': {UNREADABLE}"
     assert not any("exa mple" in text for _, text, _ in mcp_log)
+
+
+async def test_no_tool_or_token_route_changes_the_lists(server, tmp_path):
+    config = tmp_path / "workspaces" / WS / CONFIG_FILE
+    before = config.read_bytes()
+    steps = [{"tool": "navigate", "args": {"url": "https://example.com/"}}]
+    body = {"sites": ["other.example"], "steps": steps}
+    http = TestClient(server.mcp.server.http_app(), headers={"Sf-Workspace": WS})
+    async with Client(server.mcp.server) as client:
+        takes = {
+            tool.name: set(tool.inputSchema.get("properties", {}))
+            for tool in await client.list_tools()
+        }
+        assert not [
+            n for n, args in takes.items() if args & {"allow", "block", "config"}
+        ]
+        assert [n for n, args in takes.items() if "sites" in args] == ["save_flow"]
+
+        # The doors that write a YAML file the caller names.
+        for name in ("workspace", CONFIG_FILE, "../workspace"):
+            for tool, args in (
+                ("save_flow", {"name": name, **body}),
+                ("delete_flow", {"name": name}),
+            ):
+                await client.call_tool(tool, args, raise_on_error=False)
+            path = f"/flows/{quote(name, safe='')}"
+            http.put(path, json=body)
+            http.delete(path)
+
+        assert config.read_bytes() == before
+        await client.call_tool("open_session", {})
+        with pytest.raises(ToolError) as refused:
+            await client.call_tool("navigate", {"url": BLOCKED})
+    assert str(refused.value) == f"Error calling tool 'navigate': {REFUSED}"

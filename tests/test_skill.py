@@ -18,6 +18,7 @@ its own tests; these check selenium-flow's skills, as its server serves them.
 import json
 import pathlib
 import re
+import textwrap
 
 import pytest
 import yaml
@@ -26,6 +27,7 @@ from fastmcp.skills import Skill, SkillsClientExtension
 from kubed.mcp.protocol import MCPError
 
 from kubed.selenium_flow.mcp import skill as skill_module
+from kubed.selenium_flow.workspace.config import REFUSED, SETTINGS, parse
 
 from .conftest import over_http
 
@@ -829,3 +831,43 @@ def test_workspaces_page_does_not_say_the_name_is_enough_to_drive_a_browser():
         "anyone who can call this server and knows it drives your browser" not in page
     )
     assert "A caller with another subject gets a 403" in page
+
+
+# ---- a workspace's config --------------------------------------------------
+
+CONFIG_PAGE = SKILLS_DIR / "using-the-admin-ui/references/WORKSPACE_CONFIG.md"
+YAML_BLOCK = re.compile(r"^( *)```yaml\n(.*?)^\1```", re.MULTILINE | re.DOTALL)
+
+
+def test_the_config_page_lists_every_setting():
+    page = CONFIG_PAGE.read_text()
+    for setting in SETTINGS:
+        assert f"\n| `{setting}` |" in page, setting
+    with pytest.raises(ValueError) as refused:
+        parse("colour: x")
+    sentence = REFUSED.format(reason=refused.value)
+    link = "https://flows.example.com/#/workspaces/research-bot/config"
+    assert f"{sentence}: {link}" in page
+
+
+def test_every_config_the_page_hands_over_can_be_saved():
+    blocks = [
+        textwrap.dedent(block)
+        for _, block in YAML_BLOCK.findall(CONFIG_PAGE.read_text())
+    ]
+    configs = [parse(block) for block in blocks]
+    assert any(c.sites and c.sites.allow and c.sites.block for c in configs)
+
+
+def test_the_page_says_how_the_sites_lists_are_changed():
+    page = CONFIG_PAGE.read_text()
+    assert has_heading(page, "The sites lists")
+    section = collapsed(page.split("## The sites lists", 1)[1].split("\n## ", 1)[0])
+    for said in (
+        "workspace://current/config",
+        "config_url",
+        "**Fix now**",
+        "sign-in",
+        "no firewall",
+    ):
+        assert said in section, said
