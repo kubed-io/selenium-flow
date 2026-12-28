@@ -74,25 +74,28 @@ site on `sites.block` is refused either way.
 No tool changes the lists. When a URL is refused as off them, do not retry it and
 do not look for another way to the page. Tell the person which site the task needs
 and why, give them `config_url`, which the refusal ends with too, and hand them
-the new lists in one of the three ways above. The lists go beside what the file
-already holds:
+the new lists in one of the three ways above. The third works only when the lists
+already allow the admin page's own site, since your browser is judged by them
+too; otherwise use the first or second. The lists go beside what the file already
+holds:
 
 ```yaml
 sites:
   allow:
-  - app.example.com
+  - '*.example.com'
   - login.example.org
   block:
-  - admin.app.example.com
+  - admin.example.com
 ```
 
 - **A sign-in through another domain** needs that domain in `sites.allow` too, as
   `login.example.org` is here, since the browser goes there.
 - **A flow that can't be reached here** names only sites the lists keep out. Its
   line in `flow://flows/_index.md` ends `Can't be reached here.` An admin fixes it:
-  give the person `config_url` and say that **Fix now**, on the Flows tab, adds the
-  flow's sites to `sites.allow`. They can also add them in the Config tab's editor,
-  which is where a `sites.block` entry is taken out.
+  give the person `config_url`. When `sites.allow` is what keeps it out, say that
+  **Fix now**, on the Flows tab, adds the flow's sites to it. A `sites.block` entry
+  is taken out in the Config tab's editor, where the sites can also be added by
+  hand.
 - **They are no firewall.** The lists keep the browser on its sites. A page's own
   requests still reach other sites.
 

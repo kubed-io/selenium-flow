@@ -869,5 +869,7 @@ def test_the_page_says_how_the_sites_lists_are_changed():
         "**Fix now**",
         "sign-in",
         "no firewall",
+        "The third works only when the lists already allow the admin page's own site",
+        "When `sites.allow` is what keeps it out",
     ):
         assert said in section, said
