@@ -2349,17 +2349,17 @@ async def test_a_site_refused_again_is_counted(server, surface):
 
 
 def _writes(server, monkeypatch):
-    """Every write of the workspace's record the store is asked for."""
-    asked = []
-    real = server.workspaces.store.change
+    """The key of every record the store writes. `_written` is the one place a
+    `MemoryStore` stores one, whichever method asked."""
+    written = []
+    real = server.workspaces.store._written
 
-    def change(key, fn, **kwargs):
-        if key == WS:
-            asked.append(key)
-        return real(key, fn, **kwargs)
+    def write(key, *args):
+        written.append(key)
+        return real(key, *args)
 
-    monkeypatch.setattr(server.workspaces.store, "change", change)
-    return asked
+    monkeypatch.setattr(server.workspaces.store, "_written", write)
+    return written
 
 
 async def test_a_refusal_adds_no_write(server, monkeypatch):
@@ -2367,11 +2367,35 @@ async def test_a_refusal_adds_no_write(server, monkeypatch):
         await opened(client)
         writes = _writes(server, monkeypatch)
         await client.call_tool("navigate", {"url": NEXT})
-        allowed = len(writes)
+        allowed = sorted(writes)
         writes.clear()
         await refused(client, "navigate", {"url": REFUSED_PAGE})
-    assert allowed and len(writes) == allowed
+    assert WS in allowed and sorted(writes) == allowed
     assert kept_on_record(server) == ELSEWHERE
+
+
+async def test_a_click_that_lands_off_the_lists_is_counted_once(server):
+    # The read of the landing is refused too, and the tab check clears it.
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        on_click(server)
+        await refused(client, "interact", CLICK)
+    assert brief(listed(server)) == ELSEWHERE
+
+
+async def test_a_write_that_finds_no_record_loses_no_refusal(server, monkeypatch):
+    alive(server, monkeypatch)
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        # The workspace's record lapsed under a live session.
+        server.workspaces.store.delete(WS)
+        await refused(client, "navigate", {"url": REFUSED_PAGE})
+        assert server.workspaces.store.get(WS) is None
+        assert brief(listed(server)) == ELSEWHERE
+        await opened(client)
+        await client.call_tool("navigate", {"url": NEXT})
+    assert kept_on_record(server) == ELSEWHERE
+    assert brief(listed(server)) == ELSEWHERE
 
 
 async def test_a_refused_open_shows_at_once_and_is_kept_by_the_next_call(server):
