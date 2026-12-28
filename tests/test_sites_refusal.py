@@ -138,6 +138,24 @@ async def test_a_flow_step_is_refused_and_the_run_carries_on_when_told(server):
     assert not any("other.example" in url for url in gets(server))
 
 
+async def test_a_flow_marked_unreachable_still_runs(server):
+    steps = [
+        {"tool": "navigate", "args": {"url": BLOCKED}, "onError": "continue"},
+        {"tool": "navigate", "args": {"url": "https://example.com/next"}},
+    ]
+    server.flows.save(WS, "off", {"sites": ["other.example"], "steps": steps})
+    http = TestClient(server.mcp.server.http_app(), headers={"Sf-Workspace": WS})
+    (listed,) = http.get("/flows").json()["flows"]
+    assert listed["unreachable"] is True
+    async with Client(server.mcp.server) as client:
+        await client.call_tool("open_session", {})
+        ran = await client.call_tool("run_flow", {"name": "off"}, raise_on_error=False)
+    first, second = ran.structured_content["steps"]
+    assert (first["ok"], first["error"]) == (False, REFUSED)
+    assert second["ok"] is True
+    assert gets(server)[-1] == "https://example.com/next"
+
+
 async def test_an_unreadable_host_is_a_400_that_quotes_none_of_it(server, mcp_log):
     async with Client(server.mcp.server) as client:
         await client.call_tool("open_session", {})

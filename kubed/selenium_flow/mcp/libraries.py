@@ -40,8 +40,8 @@ BYTES = "application/octet-stream"
 
 def flow_entry(summary: dict) -> Entry:
     """One `flow://flows` row from a catalogue entry: its description, then the
-    parameters it declares and whether it is shared, which ride in `_meta` too,
-    with its tags when it has any (FLOW-53)."""
+    parameters it declares, whether it is shared and whether it can't be reached
+    here, which ride in `_meta` too, with its tags when it has any (FLOW-53)."""
     parameters = list(Shape({"parameters": summary.get("parameters")}).properties)
     shared = bool(summary.get("shared"))
     # A hand edit may say anything; a row's description is text.
@@ -54,6 +54,9 @@ def flow_entry(summary: dict) -> Entry:
     meta = {f"{META}/parameters": parameters, f"{META}/shared": shared}
     if summary.get("tags"):
         meta[f"{META}/tags"] = list(summary["tags"])
+    if summary.get("unreachable"):
+        words.append("Can't be reached here.")
+        meta[f"{META}/unreachable"] = True
     return Entry(
         f"flows/{summary['name']}",
         name=summary["name"],
@@ -75,7 +78,9 @@ class FlowLibrary(Library):
 
     def listing(self, caller) -> dict:
         """The catalogue as the caller reads it: what `show` draws for the folder."""
-        return flowapi.catalogue(self.store, caller.library)
+        return flowapi.catalogue(
+            self.store, caller.library, self.workspaces.sites_rule(caller.library)
+        )
 
     @collection("flows", name="Saved Flows", description=flowapi.LIST_DESCRIPTION)
     async def flows(self, caller) -> list[Entry] | None:
@@ -89,7 +94,10 @@ class FlowLibrary(Library):
             # hand edit may say anything, and the rows reach a directory read
             # and a completion too, which are not reads.
             return workspaces.scrubbed(
-                caller.named, lambda: flowapi.catalogue(store, caller.library)
+                caller.named,
+                lambda: flowapi.catalogue(
+                    store, caller.library, workspaces.sites_rule(caller.library)
+                ),
             )
 
         listing = await _answered(listed)

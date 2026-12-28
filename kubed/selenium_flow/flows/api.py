@@ -45,6 +45,7 @@ from ..mcp.tools import SecretRef, Session
 from ..names import GLOBAL_WORKSPACE, valid_name
 from ..workspace import calls as calls_module
 from ..workspace import sessions
+from ..workspace.sites import SitesRule
 from . import document as flowdoc
 from . import engine, places, redact, template
 from . import library as flowlib
@@ -132,12 +133,13 @@ def _context():
         return None
 
 
-def catalogue(store, workspace: str, every: bool = False) -> dict:
+def catalogue(store, workspace: str, rule: SitesRule, every: bool = False) -> dict:
     """Every flow this workspace can run: its own, plus the shared library's
     it is offered, or all of those with ``every`` (the admin's view).
 
     A name defined in both resolves to this workspace's, and each entry says
-    which library it came from.
+    which library it came from. ``rule`` is that workspace's sites rule, and an
+    entry whose sites it all keeps out is marked `unreachable` (FLOW-60).
     """
     store = _require(store)
     entries = {}
@@ -159,6 +161,12 @@ def catalogue(store, workspace: str, every: bool = False) -> dict:
                 entries[summary["name"]] = {**summary, "shared": True}
     for summary in store.summaries(workspace):
         entries[summary["name"]] = {**summary, "shared": own_are_shared}
+    # The shared library alone is no workspace, so no lists apply to it.
+    if not own_are_shared:
+        for entry in entries.values():
+            sites = entry.get(places.SITES)
+            if sites and not any(rule.reaches(places.parse_site(s)) for s in sites):
+                entry["unreachable"] = True
     return {
         "workspace": workspace,
         "count": len(entries),
@@ -835,7 +843,9 @@ def _routes(
         return await answer(
             request,
             "list",
-            lambda caller, _body: catalogue(store, caller.library),
+            lambda caller, _body: catalogue(
+                store, caller.library, workspaces.sites_rule(caller.library)
+            ),
         )
 
     @mcp.custom_route(f"{prefix}{SCHEMA_PATH}", methods=["GET"], name="flows_schema")
