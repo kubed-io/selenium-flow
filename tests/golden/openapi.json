@@ -2058,6 +2058,10 @@
             "maxItems": 20,
             "type": "array"
           },
+          "unreachable": {
+            "description": "Present, and true, only when this workspace's sites lists keep out every site the flow names. The flow still runs, and a step that goes to such a site is refused.",
+            "type": "boolean"
+          },
           "workspace": {
             "type": "string"
           }
