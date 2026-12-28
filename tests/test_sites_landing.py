@@ -1328,6 +1328,25 @@ async def test_with_no_list_nothing_more_is_asked(tmp_path, monkeypatch):
     assert asked[0] == asked[1]
 
 
+@pytest.mark.parametrize("config", [None, "sites: {}\n"], ids=["none", "no-sites"])
+async def test_with_no_list_a_failed_call_asks_nothing_more(
+    tmp_path, monkeypatch, config
+):
+    server = build(tmp_path, monkeypatch, config)
+
+    def breaks():
+        raise WebDriverException("no")
+
+    server.driver.element.on_click = breaks
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        del server.driver.log[:]
+        await refused(client, "interact", CLICK)
+    log = server.driver.log
+    # The check after comes next: no `current_url` of the failure's own.
+    assert log[log.index(("element", "click")) + 1] == ("window_handles",)
+
+
 # ---- a refused page is shown by its site only, held or not -----------------
 
 OFF = "other.example is off this workspace's sites"
@@ -1703,7 +1722,12 @@ async def test_the_record_after_a_run_that_was_cleared(server):
     assert gets(server)[-1] == NEXT
 
 
-async def test_a_step_that_fails_on_an_allowed_page_reports_it(server):
+@pytest.mark.parametrize("config", [ALLOW_ONLY, None], ids=["lists", "none"])
+async def test_a_step_that_fails_on_an_allowed_page_reports_it(
+    tmp_path, monkeypatch, config
+):
+    server = build(tmp_path, monkeypatch, config)
+
     def breaks():
         raise WebDriverException("the click failed")
 

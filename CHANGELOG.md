@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A result's `url` and `title` can be null, for a tab off the sites lists, and `off_sites` then says which site it is on (#344).
 - A flow's `sites` read an IDN host as browsers do, so `faß.de` matches `xn--fa-hia.de` and no longer `fass.de` (#341).
 - A JWT whose `sub` is `default` now signs in as `oidc:default`, and one whose `sub` is `anonymous` is refused, on `/mcp` and the admin page; a half-set `oidc` names what is missing (#325).
 - **BREAKING:** the server's config takes `file://<path>` and `env://<NAME>` references for its secrets. A secret's key `{file: P}` becomes `file://P` and `{env: N}` becomes `env://N`, while `{value: …}` keeps working; `live.password_file` (`LIVE_PASSWORD_FILE`) becomes `live.password: file://P` (`LIVE_PASSWORD`); `secrets.temp.key` takes `file://` or `env://`, and `selenium-flow check` now reads it. `AUTH_TOKEN=file://P` works too (#333).

@@ -371,6 +371,9 @@ class Actions:
         # ``readable(url)`` raises for a page a result must not be read from,
         # asked as each result reads where it is. Wired like `sites`.
         self.readable = None
+        # Whether a list bounds the call. When none does a recipe takes no
+        # ``readable``, so a failed call reads nothing more. None: ask always.
+        self.bounded = None
         # ``off_sites(url)`` answers what a tab list shows in place of a page
         # the lists refuse, or None. Wired like `sites`.
         self.off_sites = None
@@ -602,7 +605,7 @@ class Actions:
         """Judge the tabs a call could have acted on, and clear each refused one.
 
         The current tab, and with ``after`` the tab the call began on and each
-        one numbered since it began; else each this check found opened. After a
+        one numbered since it began; else each this check found opened.
         Whatever an earlier check left unjudged is judged too. After a
         clearing the windows are listed again and the tab the session moved to
         is judged in turn, `MOVE_ATTEMPTS` rounds at most. What ``followed``
@@ -1974,7 +1977,7 @@ class Actions:
             at_with_local_files,
             PRESENCE,
             navigable=self._navigable,
-            readable=self.readable,
+            readable=self._judging(),
         )
         return recipe.run(
             session_id, attach, url=url, selector=selector, wait_timeout=wait_timeout
@@ -2410,6 +2413,10 @@ class Actions:
         ):
             raise NotFound(BODY_CLOSED)
 
+    def _judging(self):
+        """``readable`` for one call's recipe."""
+        return self.readable if self.bounded is None or self.bounded() else None
+
     def _recipe(self, wait=None, retry_stale=False) -> Recipe:
         """The road for an action that takes ``url``: through `_at`.
 
@@ -2420,7 +2427,7 @@ class Actions:
             wait,
             retry_stale,
             navigable=self._navigable,
-            readable=self.readable,
+            readable=self._judging(),
         )
 
     def _reattached(self, wait=None) -> Recipe:
@@ -2433,7 +2440,9 @@ class Actions:
                 look(driver)
             return driver
 
-        return Recipe(reattach, wait, navigable=self._navigable, readable=self.readable)
+        return Recipe(
+            reattach, wait, navigable=self._navigable, readable=self._judging()
+        )
 
     def _at(self, session_id: str, url=None, look=None):
         """Reconnect, and put the browser on ``url`` if it is not already there.

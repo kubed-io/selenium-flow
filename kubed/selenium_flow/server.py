@@ -653,6 +653,11 @@ class SeleniumMCP:
         self.actions.readable = lambda url: self.workspaces.unread(
             acting() or key_of(clients.caller().name, DEFAULT), url
         )
+        self.actions.bounded = lambda: (
+            self.workspaces.sites_rule(
+                acting() or key_of(clients.caller().name, DEFAULT)
+            ).bounds
+        )
         self.apps = (
             apps.register(self.mcp, self.actions, auth_token, base)
             if apps_enabled
