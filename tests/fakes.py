@@ -958,8 +958,8 @@ class ScriptedDriver:
     on the log's order, or on whether an entry is there at all.
 
     ``dialog`` is the text of an open native dialog, or None: while it is open,
-    reading ``current_url`` or ``title`` raises ``UnexpectedAlertPresentException``
-    as a real driver does. ``scripts`` maps a substring of a script to what
+    reading ``current_url`` or ``title``, and ``get``, raise
+    ``UnexpectedAlertPresentException`` as a real driver does. ``scripts`` maps a substring of a script to what
     ``execute_script`` returns for it, first match winning, else None. ``element``
     is what every locator finds, and ``focused`` what ``switch_to.active_element``
     answers: the same element unless a test sets another.
@@ -1057,8 +1057,11 @@ class ScriptedDriver:
 
     def get(self, url):
         self.log.append(("get", url))
+        if self.dialog is not None:
+            raise UnexpectedAlertPresentException("dialog open")
         self._page()
         self.__dict__["_url"] = url
+        self._page()  # ``pages`` too, which a channel's ``getTree`` reads
 
     def execute_script(self, script, *args):
         self.log.append(("execute_script", script))

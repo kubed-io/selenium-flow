@@ -67,7 +67,13 @@ def test_an_open_dialog_is_reported_as_page_state_and_never_raised(
 ):
     """The click landed and opened a prompt: failing the action for that would
     report a success as a failure, and the caller learns from `dialog` what to do."""
-    scripted(dialog=DIALOG, scripts={"readyState": "complete", "return true": True})
+    driver = scripted(
+        dialog=DIALOG, scripts={"readyState": "complete", "return true": True}
+    )
+    if name == "navigate":
+        # A driver loads nothing under a dialog: the page it loads opens one.
+        driver.__dict__["dialog"] = None
+        driver.__dict__["get"] = lambda url: driver.__dict__.update(dialog=DIALOG)
     result = EVERY_ACTION[name](actions)
     assert result["url"] is None and result["title"] is None
     assert result["dialog"] == DIALOG

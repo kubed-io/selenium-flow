@@ -1,0 +1,414 @@
+"""A page that lands off the sites lists is cleared and said (WS-104, WS-105).
+
+The real `Actions` over a `ScriptedDriver`, with and without a BiDi channel: a
+window in ``driver.pages`` is a tab, and moving its URL is the page moving.
+"""
+
+import pytest
+from selenium.common.exceptions import (
+    UnexpectedAlertPresentException,
+    WebDriverException,
+)
+
+from kubed.selenium_flow import errors, faults
+from kubed.selenium_flow.core.tabs import (
+    CLEARING,
+    Cleared,
+    Clearing,
+    names_url,
+    refuse_landed,
+    refuse_moved,
+)
+from kubed.selenium_flow.flows.places import parse_site
+from kubed.selenium_flow.workspace.sites import SitesRule
+
+from . import site_data_fakes
+from .fakes import FakeChannel
+
+JUDGE = SitesRule(None, (parse_site("blocked.example"),)).refusal
+
+HOME = "https://example.test/"
+OK = "https://example.com/"
+BAD = "https://blocked.example/secret?token=abc"
+BLANK = "about:blank"
+
+
+@pytest.fixture(params=[True, False], ids=["bidi", "no-bidi"])
+def bidi(request):
+    return request.param
+
+
+def _browser(actions, scripted, bidi, **settings):
+    """A browser whose first tab has been checked once, as a call before."""
+    driver = scripted(**settings)
+    if bidi:
+        channel = FakeChannel()
+        channel.windows = driver.pages
+        actions.channels = site_data_fakes.channels_for(channel)
+    actions.check_tabs("abc", JUDGE)
+    return driver
+
+
+def _tab(driver, handle, url):
+    driver.pages[handle] = (url, "A page")
+
+
+def _check(actions, **kwargs):
+    return actions.check_tabs("abc", JUDGE, **kwargs)
+
+
+def _verdicts(answer):
+    return [(c.refused and c.refused.site, c.now) for c in answer[CLEARING].tabs]
+
+
+def _current(actions):
+    return actions.tabs.get("abc").current
+
+
+@pytest.mark.parametrize("after", [False, True], ids=["before", "after"])
+def test_a_tab_that_moved_off_the_lists_is_sent_to_blank(
+    actions, scripted, bidi, after
+):
+    driver = _browser(actions, scripted, bidi)
+    _tab(driver, "w1", BAD)
+    answer = _check(actions, after=after)
+    assert ("get", BLANK) in driver.log
+    assert _current(actions) == "t1" and "tab" not in answer
+    assert _verdicts(answer) == [("blocked.example", "blank")]
+    assert answer[CLEARING].url == BLANK
+
+
+def test_a_refused_popup_is_closed(actions, scripted, bidi):
+    driver = _browser(actions, scripted, bidi)
+    _tab(driver, "w2", BAD)
+    answer = _check(actions, after=True)
+    assert list(driver.pages) == ["w1"] and driver.current == "w1"
+    assert _current(actions) == "t1"
+    assert not {"opened", "closed", "tab"} & set(answer)
+    assert _verdicts(answer) == [("blocked.example", "closed")]
+    assert answer[CLEARING].url == HOME
+
+
+def test_several_popups_in_one_call_are_each_judged(actions, scripted, bidi):
+    driver = _browser(actions, scripted, bidi)
+    _tab(driver, "w2", "https://blocked.example/2")
+    _tab(driver, "w3", OK)
+    _tab(driver, "w4", "https://blocked.example:8443/4")
+    answer = _check(actions, after=True)
+    assert list(driver.pages) == ["w1", "w3"] and driver.current == "w1"
+    assert answer["opened"] == [{"tab": "t3", "url": OK if bidi else None}]
+    assert "closed" not in answer and "tab" not in answer
+    assert _verdicts(answer) == [
+        ("blocked.example:8443", "closed"),
+        ("blocked.example", "closed"),
+    ]
+
+
+def test_the_tab_behind_an_allowed_popup_is_judged(actions, scripted, bidi):
+    driver = _browser(actions, scripted, bidi)
+    _tab(driver, "w1", BAD)
+    _tab(driver, "w2", OK)
+    answer = _check(actions, after=True)
+    assert driver.pages["w1"][0] == BLANK
+    assert _current(actions) == "t2" and driver.current == "w2"
+    assert answer["tab"] == "t2" and answer["url"] == OK
+    assert _verdicts(answer) == [("blocked.example", "blank")]
+    assert answer[CLEARING].url == OK
+
+
+def test_the_tab_a_closed_popup_leaves_is_judged_too(actions, scripted, bidi):
+    driver = _browser(actions, scripted, bidi)
+    _tab(driver, "w1", BAD)
+    _tab(driver, "w2", BAD)
+    answer = _check(actions)
+    assert list(driver.pages) == ["w1"] and driver.pages["w1"][0] == BLANK
+    assert _verdicts(answer) == [
+        ("blocked.example", "closed"),
+        ("blocked.example", "blank"),
+    ]
+    assert answer[CLEARING].url == BLANK
+
+
+def test_a_popup_that_is_the_only_tab_left_is_blanked(actions, scripted, bidi):
+    driver = _browser(actions, scripted, bidi)
+    _tab(driver, "w2", BAD)
+    del driver.pages["w1"]
+    answer = _check(actions, after=True)
+    assert ("close",) not in driver.log
+    assert driver.pages["w2"][0] == BLANK
+    assert _verdicts(answer) == [("blocked.example", "blank")]
+    assert answer["closed"] == ["t1"] and answer["tab"] == "t2"
+    assert answer["url"] == BLANK == answer[CLEARING].url
+    assert answer["opened"] == [{"tab": "t2", "url": BLANK}]
+
+
+def test_a_tab_the_call_opened_is_closed(actions, scripted, bidi):
+    driver = _browser(actions, scripted, bidi)
+    actions.tab("abc", "open", url=OK)
+    _tab(driver, "w2", BAD)
+    answer = _check(actions, after=True)
+    assert list(driver.pages) == ["w1"] and driver.current == "w1"
+    assert _current(actions) == "t1"
+    assert _verdicts(answer) == [("blocked.example", "closed")]
+
+
+def test_a_tab_opened_by_an_earlier_call_is_blanked(actions, scripted):
+    driver = _browser(actions, scripted, True)
+    actions.tab("abc", "open", url=OK)
+    _check(actions)
+    _tab(driver, "w2", BAD)
+    assert _verdicts(_check(actions, after=True)) == [("blocked.example", "blank")]
+    assert list(driver.pages) == ["w1", "w2"]
+
+
+def test_a_popup_gone_before_it_is_cleared_is_skipped(actions, scripted):
+    driver = _browser(actions, scripted, False)
+
+    def judge(url):
+        if url == BAD:
+            driver.pages.pop("w2", None)
+        return JUDGE(url)
+
+    _tab(driver, "w2", BAD)
+    assert actions.check_tabs("abc", judge) == {}
+    assert driver.current == "w1" and _current(actions) == "t1"
+
+
+@pytest.mark.parametrize(
+    "url", [BLANK, "about:srcdoc", "data:text/html,x", "blob:null/1"]
+)
+def test_a_page_with_no_site_is_left_alone(actions, scripted, bidi, url):
+    driver = _browser(actions, scripted, bidi)
+    _tab(driver, "w1", url)
+    assert _check(actions) == {}
+    assert ("get", BLANK) not in driver.log
+
+
+def test_a_blob_page_is_judged_by_its_origin(actions, scripted, bidi):
+    driver = _browser(actions, scripted, bidi)
+    _tab(driver, "w1", "blob:https://example.com/1")
+    assert _check(actions) == {}
+    _tab(driver, "w1", "blob:https://blocked.example/1")
+    assert _verdicts(_check(actions)) == [("blocked.example", "blank")]
+
+
+def test_a_page_whose_host_cannot_be_read_is_cleared(actions, scripted, bidi):
+    driver = _browser(actions, scripted, bidi)
+    _tab(driver, "w1", "https://a..example.com/")
+    assert _verdicts(_check(actions)) == [(None, "blank")]
+    assert driver.pages["w1"][0] == BLANK
+
+
+def test_a_refused_page_under_a_dialog_is_cleared(actions, scripted, bidi):
+    driver = _browser(actions, scripted, bidi)
+    _tab(driver, "w1", BAD)
+    driver.__dict__["dialog"] = "stay"
+    answer = _check(actions)
+    if not bidi:
+        assert answer == {} and driver.dialog == "stay"
+        return
+    assert ("alert", "dismiss") in driver.log and driver.dialog is None
+    assert driver.pages["w1"][0] == BLANK
+    assert _verdicts(answer) == [("blocked.example", "blank")]
+
+
+def test_a_tab_that_cannot_be_cleared_is_stuck(actions, scripted, bidi):
+    driver = _browser(actions, scripted, True)
+    _tab(driver, "w1", BAD)
+
+    def get(url):
+        driver.log.append(("get", url))
+        driver.__dict__["dialog"] = "again"
+        raise UnexpectedAlertPresentException("dialog open")
+
+    driver.__dict__["get"] = get
+    answer = _check(actions)
+    assert _verdicts(answer) == [("blocked.example", "stuck")]
+    assert driver.log.count(("get", BLANK)) == 3
+    answered = [e[1] for e in driver.log if e[0] == "alert" and e[1] != "text"]
+    assert answered == ["dismiss", "accept", "accept"]
+
+
+def test_a_popup_with_a_dialog_is_answered_and_closed(actions, scripted):
+    driver = _browser(actions, scripted, True)
+    _tab(driver, "w2", BAD)
+    close = driver.close
+
+    def closing():
+        if driver.dialog is not None:
+            raise UnexpectedAlertPresentException("dialog open")
+        close()
+
+    driver.__dict__["close"] = closing
+    driver.__dict__["dialog"] = "stay"
+    assert _verdicts(_check(actions)) == [("blocked.example", "closed")]
+    assert list(driver.pages) == ["w1"]
+
+
+def test_a_lost_node_while_blanking_still_raises(actions, scripted):
+    driver = _browser(actions, scripted, True)
+    _tab(driver, "w1", BAD)
+
+    def get(url):
+        raise WebDriverException("tab crashed")
+
+    driver.__dict__["get"] = get
+    with pytest.raises(faults.NodeLost):
+        _check(actions)
+
+
+def test_with_bidi_the_verdict_costs_no_read(actions, scripted):
+    driver = _browser(actions, scripted, True)
+    driver.log.clear()
+    actions.check_tabs("abc")
+    plain = driver.names()
+    driver.log.clear()
+    _check(actions)
+    assert driver.names() == plain
+
+
+def test_without_bidi_the_verdict_costs_one_read(actions, scripted):
+    driver = _browser(actions, scripted, False)
+    driver.log.clear()
+    actions.check_tabs("abc")
+    plain = driver.names()
+    driver.log.clear()
+    _check(actions)
+    assert driver.names() == [*plain, "current_url"]
+
+
+def test_an_allowed_page_keeps_the_frame(actions, scripted, bidi):
+    driver = _browser(actions, scripted, bidi)
+    driver.switch_to.frame(0)
+    _check(actions)
+    _check(actions, after=True)
+    assert driver.frames == 1
+
+
+def test_ending_the_browser_forgets_what_began(actions, scripted, monkeypatch):
+    scripted()
+    monkeypatch.setattr(actions.grid, "quit", lambda session_id: None)
+    _check(actions)
+    assert "abc" in actions.began
+    actions.end_browser("abc")
+    assert "abc" not in actions.began
+
+
+# ---- what a clearing is refused with ----------------------------------------
+
+FIX = {
+    "allow": "An admin adds it in workspace.yaml",
+    "block": "An admin removes the entry that matches it in workspace.yaml",
+}
+NOW = {
+    "blank": "is now on about:blank",
+    "closed": "is now closed",
+    "stuck": "could not be cleared: end this browser with end_browser",
+}
+
+
+@pytest.mark.parametrize("config_url", [None, "https://example.com/config"])
+@pytest.mark.parametrize("now", list(NOW))
+@pytest.mark.parametrize("kept_by", list(FIX))
+def test_what_each_refusal_says(kept_by, now, config_url):
+    refused = faults.SiteRefused("blocked.example", kept_by, config_url)
+    fix = f"{FIX[kept_by]}: {config_url}" if config_url else FIX[kept_by]
+    site = f"may visit (sites.{kept_by})"
+    page = "https://elsewhere.example/path"
+    said = {
+        faults.SiteLanded("click", refused, now, page): (
+            f"the click call left a tab on blocked.example, which this workspace "
+            f"may not visit (sites.{kept_by}), and that tab {NOW[now]}. {fix}"
+        ),
+        faults.SiteMoved(refused, now, page): (
+            f"the page this session is on, blocked.example, is not one this "
+            f"workspace {site}; it moved there since the last call, and the tab "
+            f"{NOW[now]}. {fix}"
+        ),
+        faults.SiteUnread(refused): (
+            f"the page this call read, blocked.example, is not one this workspace "
+            f"{site}, so nothing read from it is returned. {fix}"
+        ),
+    }
+    for exc, text in said.items():
+        assert str(exc) == text
+        assert errors.status_for(exc) == 409
+        assert exc.site == "blocked.example" and "elsewhere" not in str(exc)
+
+
+@pytest.mark.parametrize("now", list(NOW))
+def test_what_a_page_that_cannot_be_read_is_refused_with(now):
+    site = "a page whose host or port cannot be read"
+    said = {
+        faults.SiteLanded("click", None, now, BAD): (
+            f"the click call left a tab on {site}, which this workspace may not "
+            f"visit, and that tab {NOW[now]}"
+        ),
+        faults.SiteMoved(None, now, BAD): (
+            f"the page this session is on, {site}, is not one this workspace may "
+            f"visit; it moved there since the last call, and the tab {NOW[now]}"
+        ),
+        faults.SiteUnread(None): (
+            f"the page this call read, {site}, is not one this workspace may "
+            f"visit, so nothing read from it is returned"
+        ),
+    }
+    for exc, text in said.items():
+        assert str(exc) == text and exc.site is None
+        assert errors.status_for(exc) == 409
+
+
+@pytest.mark.parametrize(
+    "tool, arguments, named",
+    [
+        ("navigate", {"url": OK}, True),
+        ("extract", {"url": OK}, True),
+        ("extract", {}, False),
+        ("extract", {"url": "  "}, False),
+        ("extract", {"url": None}, False),
+        ("tab", {"action": "open", "url": OK}, True),
+        ("tab", {"action": " Open ", "url": OK}, True),
+        ("tab", {"action": "open"}, False),
+        ("tab", {"action": "switch", "url": "example"}, False),
+        ("tab", {"url": OK}, False),
+    ],
+)
+def test_names_url(tool, arguments, named):
+    assert names_url(tool, arguments) is named
+
+
+def _change(*nows, url=BLANK):
+    refused = faults.SiteRefused("blocked.example", "block")
+    tabs = tuple(Cleared(refused, now) for now in nows)
+    return {CLEARING: Clearing(tabs, url)}
+
+
+def test_a_call_that_names_no_url_is_refused_after_a_move():
+    with pytest.raises(faults.SiteMoved) as caught:
+        refuse_moved(_change("blank"), False)
+    assert (caught.value.site, caught.value.page) == ("blocked.example", BLANK)
+
+
+def test_a_call_that_names_a_url_goes_on_unless_a_tab_is_stuck():
+    refuse_moved({}, False)
+    refuse_moved(_change("blank", "closed"), True)
+    with pytest.raises(faults.SiteMoved):
+        refuse_moved(_change("blank", "stuck"), True)
+
+
+def test_a_refused_call_says_where_the_session_moved_before_it():
+    change = {**_change("closed"), "tab": "t1", "url": HOME}
+    with pytest.raises(faults.SiteMoved) as caught:
+        refuse_moved(change, False)
+    assert caught.value.__notes__ == [
+        f"The session moved to tab t1 ({HOME}) before this call."
+    ]
+
+
+def test_a_landing_replaces_the_calls_failure_and_logs_its_type(caplog):
+    refuse_landed({}, "click", None)
+    caplog.set_level("DEBUG")
+    with pytest.raises(faults.SiteLanded) as caught:
+        refuse_landed(_change("blank"), "click", ValueError("secret text"))
+    assert caught.value.__context__ is None
+    assert "ValueError" in caplog.text and "secret text" not in caplog.text
