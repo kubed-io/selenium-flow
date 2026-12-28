@@ -5,8 +5,8 @@ A hint for finding a flow, never a restriction on running one.
 A site is a host with an optional port, and without one matches any port:
 right for finding a flow and wrong for a password's leash, so this shares no
 code with `secrets.origin`. The scheme is ignored, and a site is never a URL.
-Hosts are IDNA-encoded and a port is explicit or the scheme's default, as the
-browser reports them.
+A host is read as the browser reads one (`urls.read_host`, FLOW-20), and a port
+is explicit or the scheme's default.
 
 A path is exact, with `*` for one segment and `**` for any depth, matched with
 case and without the query. A path entry may name a hash route after `#`,
@@ -15,7 +15,6 @@ matched as a second path.
 
 from __future__ import annotations
 
-import ipaddress
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -46,7 +45,7 @@ PATHS_SHAPE = "paths must be a list of paths, such as [/login, /admin/login]"
 
 @dataclass(frozen=True)
 class Site:
-    host: str  # lowercased, IDNA, no brackets; without "*." when wildcard
+    host: str  # as `urls.read_host` reads it; without "*." when wildcard
     port: int | None  # None: any port
     wildcard: bool  # "*.host": any depth of subdomain, never the apex
 
@@ -179,34 +178,23 @@ def _site_problem(entry: str) -> str | None:
 def _site_parts(text: str) -> tuple[str, int | None] | None:
     """(host, port) of a bare ``host[:port]``, or None when it is not a host name.
 
-    A port outside 1-65535 is returned as written; the caller says so."""
+    The host is read as the browser reads one (`urls.read_host`, WS-101), so a
+    site and the URL it matches read alike. An empty label is refused here: the
+    browser reads `a..b`, but no site is called that. A port outside 1-65535 is
+    returned as written; the caller says so."""
     if text.startswith("["):
-        host, closed, rest = text[1:].partition("]")
-        if not closed:
+        inside, closed, rest = text[1:].partition("]")
+        if not closed or (rest and not rest.startswith(":")):
             return None
-        try:
-            ipaddress.IPv6Address(host)
-        except ValueError:
-            return None
-        if rest and not rest.startswith(":"):
-            return None
-        port_text = rest[1:] if rest else None
-        host = host.lower()
+        host_text, port_text = f"[{inside}]", rest[1:] if rest else None
     else:
-        host, _, port_text = text.partition(":")
+        host_text, colon, port_text = text.partition(":")
         if ":" in port_text:
             return None
-        port_text = port_text if ":" in text else None
-        host = host.lower()
-        if not host:
-            return None
-        try:
-            if not host.isascii():
-                host = host.encode("idna").decode("ascii")
-            else:
-                host.encode("idna")
-        except UnicodeError:
-            return None
+        port_text = port_text if colon else None
+    host = urls.read_host(host_text) if host_text else None
+    if host is None or "" in host.split("."):
+        return None
     port = None
     if port_text is not None:
         if not port_text.isascii() or not port_text.isdigit():

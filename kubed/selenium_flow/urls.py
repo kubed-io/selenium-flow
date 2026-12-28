@@ -120,26 +120,16 @@ def route_of(url: str | None) -> str | None:
 def page_key(url: str | None) -> tuple[str, int, str, str | None] | None:
     """``(host, port, path, route)`` of an http(s) page, or None; never raises.
 
-    The host is lowercased, IDNA-encoded and unbracketed, the port explicit or
-    its scheme's default, the path without a trailing ``/``, the route as
-    `route_of` has it. It runs inside a store's compare-and-set, so a URL that
-    will not parse is None, not an error.
+    The host and port are `site_of`'s, the path without a trailing ``/``, the
+    route as `route_of` has it. It runs inside a store's compare-and-set, so a
+    URL that will not parse is None, not an error.
     """
     try:
         parts = urlsplit((url or "").strip())
-        scheme = parts.scheme.lower()
-        host = (parts.hostname or "").lower()
-        port = parts.port
-        if scheme not in WEB_SCHEMES or not host:
+        site = site_of(url) if parts.scheme.lower() in WEB_SCHEMES else None
+        if site is None:
             return None
-        if not host.isascii():
-            host = host.encode("idna").decode("ascii")
-        return (
-            host,
-            port if port is not None else DEFAULT_PORTS[scheme],
-            parts.path.rstrip("/"),
-            route_of(url),
-        )
+        return (site.host, site.port, parts.path.rstrip("/"), route_of(url))
     except (ValueError, TypeError, AttributeError):
         return None
 
