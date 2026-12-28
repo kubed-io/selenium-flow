@@ -1782,3 +1782,223 @@ def test_the_refusal_that_replaces_a_failure_carries_none_of_it(
     logged = [r.getMessage() for r in caplog.records]
     for text in (str(said.value), faults.formatted(said.value), *logged):
         assert "/secret" not in text and "token" not in text
+
+
+# ---- the first page of a browser -------------------------------------------
+
+LED = (
+    "the page this session was on leads to other.example, which this workspace "
+    "may not visit, so the browser opened on about:blank"
+)
+
+
+def alive(server, monkeypatch, *answers):
+    """The Grid answers ``answers`` in turn, then that the browser lives."""
+    left = list(answers)
+    monkeypatch.setattr(
+        server.actions.grid, "is_alive", lambda _id: left.pop(0) if left else True
+    )
+
+
+async def answered(client, tool="open_session", arguments=None):
+    return (await client.call_tool(tool, arguments or {})).structured_content
+
+
+@pytest.mark.parametrize("surface", ["mcp", "http"])
+async def test_an_open_whose_url_redirects_off_the_lists_is_a_409_and_stays_open(
+    server, surface, monkeypatch, everything_logged
+):
+    alive(server, monkeypatch)
+    server.driver.__dict__["_title"] = "Private"
+    server.driver.redirects[GO] = REFUSED_PAGE
+    if surface == "mcp":
+        async with Client(server.mcp.server) as client:
+            said = await refused(client, "open_session", {"url": GO})
+    else:
+        answer = http_of(server).post("/browser", json={"url": GO})
+        assert answer.status_code == 409, answer.text
+        said = answer.json()["error"]
+    assert said == landed("open_session")
+    assert page_of(server) == "about:blank"
+    since = len(server.driver.log)
+    async with Client(server.mcp.server) as client:
+        again = await answered(client)
+    assert again["joined"] is True
+    assert not any(e[0] in ("get", "quit") for e in server.driver.log[since:])
+    assert "other.example" not in str(server.workspaces.history(KEY))
+    quiet([said, str(again), *everything_logged()])
+
+
+async def test_an_open_that_joins_and_navigates_off_the_lists(server, monkeypatch):
+    alive(server, monkeypatch)
+    server.driver.redirects[GO] = REFUSED_PAGE
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        assert await refused(client, "open_session", {"url": GO}) == landed("navigate")
+
+
+@pytest.mark.parametrize(
+    "lands_on, cleared",
+    [
+        (REFUSED_PAGE, LED),
+        (
+            "https://a..example.com/",
+            "the page this session was on cannot be read, so the browser opened "
+            "on about:blank",
+        ),
+    ],
+    ids=["refused", "unread"],
+)
+async def test_a_remembered_page_that_leads_off_the_lists_opens_on_blank(
+    server, lands_on, cleared, everything_logged
+):
+    async with Client(server.mcp.server) as client:
+        await opened(client, url=GO)
+        await client.call_tool("end_browser", {})
+        server.driver.redirects[GO] = lands_on
+        told = await answered(client)
+    assert (told["url"], told["cleared"]) == ("about:blank", cleared)
+    assert "left" not in told and "off_sites" not in told
+    assert server.workspaces.context(KEY)["url"] == GO
+    quiet([str(told), *everything_logged()])
+
+
+async def test_a_reopen_whose_page_leads_off_the_lists_says_so_once(
+    server, monkeypatch, everything_logged
+):
+    alive(server, monkeypatch, False)
+    async with Client(server.mcp.server) as client:
+        await opened(client, url=GO)
+        server.driver.redirects[GO] = REFUSED_PAGE
+        read = {"selector": {"css": "h1"}}
+        first = await answered(client, "extract", read)
+        second = await answered(client, "extract", read)
+    assert first["reopened"] and first["cleared"] == LED
+    assert "reopened" not in second and "cleared" not in second
+    assert page_of(server) == "about:blank"
+    assert server.workspaces.context(KEY)["url"] == GO
+    quiet([str(first), str(second), *everything_logged()])
+
+
+async def test_an_open_on_an_allowed_page_says_nothing(server):
+    async with Client(server.mcp.server) as client:
+        told = await answered(client, arguments={"url": GO})
+    assert told["url"] == GO and "cleared" not in told and "left" not in told
+
+
+# Each way the first page can fail once the tab is on a refused one.
+def _go_fails(server, monkeypatch):
+    real = ScriptedDriver.get
+
+    def get(self, url):
+        real(self, url)
+        lands(server)
+        raise TimeoutException(f"timed out loading {REFUSED_PAGE} Private")
+
+    monkeypatch.setattr(ScriptedDriver, "get", get)
+
+
+def _read_fails(name):
+    def breaks(server, monkeypatch):
+        real = getattr(ScriptedDriver, name)
+        failed = []
+
+        def read(self):
+            if not failed:
+                failed.append(True)
+                lands(server)
+                raise WebDriverException(f"at {REFUSED_PAGE} Private")
+            return real.fget(self)
+
+        monkeypatch.setattr(ScriptedDriver, name, property(read))
+
+    return breaks
+
+
+def _a_dialog_hides_it(server, monkeypatch):
+    real = ScriptedDriver.get
+
+    def get(self, url):
+        real(self, url)
+        lands(server)
+        self.__dict__["dialog"] = "Private token"
+
+    monkeypatch.setattr(ScriptedDriver, "get", get)
+
+
+FIRST_PAGE_FAILS = [
+    _go_fails,
+    _read_fails("current_url"),
+    _read_fails("title"),
+    _a_dialog_hides_it,
+]
+FAILS_IDS = ["go", "url", "title", "dialog"]
+
+
+def _quits(server, monkeypatch):
+    monkeypatch.setattr(
+        server.actions.grid, "quit", lambda _id: server.driver.log.append(("quit",))
+    )
+
+
+@pytest.mark.parametrize("breaks", FIRST_PAGE_FAILS, ids=FAILS_IDS)
+@pytest.mark.parametrize("remembered", [False, True], ids=["named", "remembered"])
+async def test_a_first_page_that_fails_off_the_lists_says_its_site_only(
+    server, monkeypatch, everything_logged, breaks, remembered
+):
+    async with Client(server.mcp.server) as client:
+        if remembered:
+            await opened(client, url=GO)
+            await client.call_tool("end_browser", {})
+        _quits(server, monkeypatch)
+        breaks(server, monkeypatch)
+        since = len(server.driver.log)
+        with log_lines("kubed", logging.DEBUG) as lines:
+            said = await refused(
+                client, "open_session", {} if remembered else {"url": GO}
+            )
+    assert said == UNREAD
+    log = server.driver.log[since:]
+    # The page is read while there is still a browser to read it from.
+    reads = [i for i, entry in enumerate(log) if entry == ("current_url",)]
+    assert reads and log.index(("quit",)) > reads[-1]
+    assert "other.example" not in str(server.workspaces.history(KEY))
+    quiet([said, *everything_logged(), *(text for _, text, _ in lines)])
+
+
+@pytest.mark.parametrize("breaks", FIRST_PAGE_FAILS, ids=FAILS_IDS)
+def test_the_failed_first_page_carries_nothing_of_it(server, monkeypatch, breaks):
+    breaks(server, monkeypatch)
+    judge = server.workspaces.sites_rule(KEY).refusal
+    with pytest.raises(faults.SiteUnread) as said:
+        server.actions.open_session(url=GO, judge=judge)
+    quiet([str(said.value), faults.formatted(said.value)])
+
+
+def test_a_first_page_that_fails_on_an_allowed_page_fails_as_it_did(
+    server, monkeypatch
+):
+    server.driver.raising["get"] = TimeoutException("too slow")
+    judge = server.workspaces.sites_rule(KEY).refusal
+    with pytest.raises(TimeoutException):
+        server.actions.open_session(url=GO, judge=judge)
+
+
+async def test_a_first_page_that_cannot_be_cleared_says_to_end_the_browser(
+    server, monkeypatch
+):
+    server.driver.redirects[GO] = REFUSED_PAGE
+    monkeypatch.setattr(server.actions, "_blanked", lambda _driver: False)
+    async with Client(server.mcp.server) as client:
+        said = await refused(client, "open_session", {"url": GO})
+    assert said == landed(
+        "open_session", "could not be cleared: end this browser with end_browser"
+    )
+
+
+async def test_an_open_that_lost_the_bind_raises_nothing(server, monkeypatch):
+    server.driver.redirects[GO] = REFUSED_PAGE
+    monkeypatch.setattr(server.workspaces, "remember", lambda *a, **k: "another")
+    async with Client(server.mcp.server) as client:
+        told = await answered(client, arguments={"url": GO})
+    assert "note" in told and "left" not in told

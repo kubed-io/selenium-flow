@@ -40,6 +40,7 @@ from ..faults import (
     NotFound,
     ScriptTimedOut,
     SiteRefused,
+    SiteUnread,
     Traceback,
     formatted,
     lost,
@@ -276,8 +277,9 @@ TAB_ID = re.compile(r"^t[1-9][0-9]*$")
 
 
 # What `open_session`'s result carries for the workspace and never for a
-# caller: the Grid's id, what was sent, and what the Grid says ran.
-OPEN_PRIVATE = ("session_id", "sent", "ran")
+# caller: the Grid's id, what was sent, what the Grid says ran, and what its
+# first page was cleared of.
+OPEN_PRIVATE = ("session_id", "sent", "ran", "left")
 
 
 def _resize(driver, width, height) -> None:
@@ -1176,6 +1178,7 @@ class Actions:
         on_created=None,
         on_ready=None,
         on_quit=None,
+        judge: Callable[[str], SiteRefused | None] | None = None,
     ) -> dict:
         """Start a browser session with the settings it runs under.
 
@@ -1206,6 +1209,11 @@ class Actions:
         it exists quits it, and the open fails with that failure, not the
         quit's. ``on_quit`` is called with the Grid's id once the quit is done;
         a quit that failed may leave the browser running, so it is not called.
+
+        ``judge`` answers the sites lists' refusal of a URL (WS-104). A first
+        page it refuses is sent to ``about:blank``, and the answer's ``left``
+        holds what was cleared. A first page that fails there is
+        `faults.SiteUnread`.
         """
         name = normalize_browser(browser)
         insecure = as_bool(insecure, False)
@@ -1254,6 +1262,7 @@ class Actions:
                 site_data=site_data,
                 on_created=on_created,
                 on_ready=on_ready,
+                judge=judge,
             )
         except BaseException:
             # Nobody was handed it, so quit it rather than hold a Grid slot until
@@ -1290,6 +1299,7 @@ class Actions:
         site_data,
         on_created,
         on_ready,
+        judge,
     ) -> dict:
         """Everything `open_session` does once the browser exists."""
         session_id = driver.session_id
@@ -1348,10 +1358,9 @@ class Actions:
         if on_ready is not None:
             on_ready(session_id)
 
-        current_url, title = "about:blank", ""
+        current_url, title, left = "about:blank", "", None
         if url:
-            browser.go(driver, url)
-            current_url, title = driver.current_url, driver.title
+            current_url, title, left = self._first_page(driver, url, judge)
 
         size = driver.get_window_size()
         # What the cascade resolved to. `browser` is always present: a refresh
@@ -1394,9 +1403,52 @@ class Actions:
         if report and (report["restored"] or report["skipped"]):
             result["site_data"] = report
         # For the workspace record and the admin only (`OPEN_PRIVATE`).
+        if left is not None:
+            result["left"] = left
         result["sent"] = built.sent
         result["ran"] = ran
         return result
+
+    def _first_page(
+        self, driver, url: str, judge
+    ) -> tuple[str, str, _tabs.Cleared | None]:
+        """Load a new browser's first page: its URL and title, or
+        ``about:blank``, no title and what was cleared when ``judge`` refuses
+        where it landed."""
+        bad, refused, failure = False, None, None
+        try:
+            browser.go(driver, url)
+            current_url = driver.current_url
+            if judge is not None:
+                bad, refused = _verdict(judge, current_url)
+            if not bad:
+                return current_url, driver.title, None
+            now = "blank" if self._blanked(driver) else "stuck"
+            return "about:blank", "", _tabs.Cleared(refused, now)
+        except Exception as exc:  # noqa: BLE001 - re-raised or replaced below
+            failure = exc
+        # Read now: the browser is quit on the way out of here.
+        if judge is not None and not bad:
+            bad, refused = _verdict(judge, self._url_of_failed_page(driver))
+        if not bad:
+            raise failure
+        # By type: its text can quote the page.
+        log.debug("a first page off the sites lists failed: %s", type(failure).__name__)
+        raise SiteUnread(refused) from None
+
+    @staticmethod
+    def _url_of_failed_page(driver) -> str | None:
+        """The current tab's URL after a failure, past a dialog that hides it,
+        or None when it cannot be read."""
+        for _ in range(MOVE_ATTEMPTS):
+            try:
+                return driver.current_url
+            except UnexpectedAlertPresentException:
+                with contextlib.suppress(Exception):
+                    driver.switch_to.alert.dismiss()
+            except Exception:  # noqa: BLE001 - a page that cannot be read
+                break
+        return None
 
     def save_site_data(self, session_id: str, url=None) -> dict:
         """Capture the browser's cookies, the page's storage, and the

@@ -195,6 +195,11 @@ CLEARED = (
 CLEARED_UNREAD = (
     "the page this session was on cannot be read, so the browser opened on about:blank"
 )
+# The same for a remembered page that was allowed and led somewhere refused.
+CLEARED_LED = (
+    "the page this session was on leads to {site}, which this workspace may not "
+    "visit, so the browser opened on about:blank"
+)
 
 
 # `remember`'s "leave who opened it alone": a silent reopen after a reap is the
@@ -972,6 +977,14 @@ class Workspaces:
             return None, CLEARED.format(site=refused.site)
         return page, None
 
+    @staticmethod
+    def _led(left: tabs_module.Cleared) -> str:
+        """The `cleared` sentence for a remembered page whose landing ``left``
+        a page the lists refuse (WS-103)."""
+        if left.refused is None:
+            return CLEARED_UNREAD
+        return CLEARED_LED.format(site=left.refused.site)
+
     def own(self, caller: Caller, named: str | None, acted: str) -> str:
         """The key of ``caller``'s own session, for a call that named
         ``named`` and acts in ``acted``: what its pointers are read against
@@ -1423,11 +1436,13 @@ class Workspaces:
         # config value stays the config's, so the next explicit open reads the
         # config afresh, and a refused version is blamed on whoever set it.
         sources = {k: record.set_by.get(k, settings_module.CALLER) for k in replay}
-        page, cleared = self._remembered(self.sites_rule(name), self._page(name))
+        rule = self.sites_rule(name)
+        page, cleared = self._remembered(rule, self._page(name))
         opened = self._opened(
             name,
             replay,
             url=page or None,
+            **({"judge": rule.refusal} if rule.bounds else {}),
             version_from=settings_module.version_from(sources),
             **(self._recorded(name, replay) if replay.get("record") else {}),
             **({"site_data": saved} if saved else {}),
@@ -1436,6 +1451,8 @@ class Workspaces:
         # Nobody asked for this reopen, so the record holds a notice until
         # `touch` hands it to the first result. A reopen alongside this one may
         # bind first; then this acts on its browser.
+        if left := opened.get("left"):
+            cleared = self._led(left)
         timeout = self._timeout_of(opened["session_id"])
         reopened_at = opened.get("url", page)
         kept = self.remember(
@@ -2454,6 +2471,7 @@ class Workspaces:
             settings,
             url=url or inherited,
             version_from=resolved.version_from,
+            **({"judge": rule.refusal} if rule.bounds else {}),
             **(self._recorded(name, settings) if settings.get("record") else {}),
             **({"site_data": saved} if saved else {}),
             **settings,
@@ -2512,6 +2530,12 @@ class Workspaces:
                     faults.message(exc),
                 )
                 noted = f"this recording cannot be filed: {type(exc).__name__}"
+        if left := opened.get("left"):
+            if url:
+                # The caller named it: said as any landing is, now that the
+                # browser is bound and the session can go on from it.
+                raise faults.SiteLanded("open_session", left.refused, left.now, None)
+            cleared = self._led(left)
         if forgotten is not None:
             opened["site_data"] = {"forgotten": forgotten}
         # The Grid's id is how the browser is reached and not part of what a
