@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import ClassVar
 
 from ..faults import SiteRefused
-from ..flows.places import Site, site_matches
+from ..flows.places import Site, site_covers, site_matches, sites_overlap
 from ..urls import UrlSite, site_of
 from .store import refused_with
 
@@ -57,6 +57,16 @@ class SitesRule:
         if self.allow is not None and not _listed(self.allow, site):
             return SiteRefused(site.shown, "allow", self.config_url)
         return None
+
+    def reaches(self, site: Site) -> bool:
+        """Whether the lists let any of ``site`` be visited (FLOW-60).
+
+        A block counts only when one entry of it covers all of ``site``: one
+        that removes part of ``site`` leaves it reachable, even when that part
+        is all an allow entry lets through."""
+        if self.block is not None and any(site_covers(e, site) for e in self.block):
+            return False
+        return self.allow is None or any(sites_overlap(e, site) for e in self.allow)
 
 
 SitesRule.EVERYWHERE = SitesRule(None, None)

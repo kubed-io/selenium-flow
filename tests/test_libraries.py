@@ -22,6 +22,7 @@ from mcp_types import INVALID_PARAMS
 
 from kubed.selenium_flow.flows import api as flowapi
 from kubed.selenium_flow.mcp.libraries import flow_entry
+from kubed.selenium_flow.workspace.sites import SitesRule
 
 from .conftest import NAMED, calling_as, over_http
 from .fakes import request
@@ -164,7 +165,7 @@ async def test_show_draws_the_flows_folder(data_server, monkeypatch):
     assert result.structured_content == {
         "component": "flows",
         "uri": "flow://flows",
-        "data": flowapi.catalogue(data_server.flows, NAMED),
+        "data": flowapi.catalogue(data_server.flows, NAMED, SitesRule.EVERYWHERE),
     }
     assert [block.text for block in result.content] == [
         "Showing flow://flows to the person: 1 flow."
