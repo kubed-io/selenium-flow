@@ -45,6 +45,7 @@ from ..flows.library import load_typed, yaml_complaint
 from ..flows.store import WorkspaceLayout, open_regular
 from ..flows.tags import Filter
 from ..names import CONFIG_FILE, GLOBAL_WORKSPACE, InvalidName, valid_name
+from .sites import SitesRule
 
 log = logging.getLogger(__name__)
 
@@ -607,6 +608,24 @@ class Configs:
             return Filter(())
         rows = _value(loaded.config, "flows.global")
         return None if rows is None else Filter.parse(rows)
+
+    def sites(self, name: str) -> SitesRule:
+        """The sites this workspace may visit, as the file is now (WS-100).
+        A refused file allows none; its calls are refused before they ask."""
+        loaded = self.load(name)
+        url = self.url(name)
+        if loaded.error is not None:
+            return SitesRule((), None, url)
+        lists = loaded.config.sites if loaded.config is not None else None
+        if lists is None or (lists.allow is None and lists.block is None):
+            return SitesRule.EVERYWHERE
+
+        def parsed(entries):
+            if entries is None:
+                return None
+            return tuple(places.parse_site(entry) for entry in entries)
+
+        return SitesRule(parsed(lists.allow), parsed(lists.block), url)
 
     def refusal(self, name: str) -> Conflict | None:
         """Why every call naming this workspace is refused, or None."""

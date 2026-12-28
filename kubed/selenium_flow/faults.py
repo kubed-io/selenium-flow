@@ -112,6 +112,33 @@ class TabClosed(Conflict):
         super().__init__(TAB_CLOSED.format(tab=tab, url=url))
 
 
+# WS-102's two refusals, by the list that keeps the site out.
+SITE_REFUSED = {
+    "allow": (
+        "{site} is not one of the sites this workspace may visit (sites.allow). "
+        "An admin adds it in workspace.yaml"
+    ),
+    "block": (
+        "{site} is blocked in this workspace (sites.block). An admin removes the "
+        "entry that matches it in workspace.yaml"
+    ),
+}
+
+
+class SiteRefused(Conflict):
+    """A URL a caller named is off the workspace's sites lists: a 409 (WS-102).
+
+    It names the site, never the URL. ``kept_by`` is the list that keeps the
+    site out, ``allow`` or ``block``."""
+
+    def __init__(self, site: str, kept_by: str, config_url: str | None = None):
+        self.site = site
+        self.kept_by = kept_by
+        self.config_url = config_url
+        text = SITE_REFUSED[kept_by].format(site=site)
+        super().__init__(f"{text}: {config_url}" if config_url else text)
+
+
 def window_gone(exc: BaseException) -> bool:
     """Whether a driver's failure says the window it acted on is gone.
 
