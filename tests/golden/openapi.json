@@ -7541,7 +7541,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view. Read control from GET /browser, with ?wait=, then decide again."
+            "description": "A person holds this workspace's browser in the live view. Read control from GET /browser, with ?wait=, then decide again. Or the url, or the page it led to, is off the workspace's sites lists: open another."
           },
           "413": {
             "content": {
