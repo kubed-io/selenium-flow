@@ -1084,6 +1084,8 @@ class ScriptedDriver:
             raise UnexpectedAlertPresentException("dialog open")
         self._page()
         self.__dict__["_url"] = self.redirects.get(url, url)
+        if url == "about:blank":
+            self.__dict__["_title"] = ""  # as a browser's blank page has none
         self.hangs.discard(self.current)  # the page that hung is gone
         self._page()  # ``pages`` too, which a channel's ``getTree`` reads
 

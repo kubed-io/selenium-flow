@@ -234,7 +234,7 @@ class Recipe:
         log.debug(
             "a call failed on a page off the sites lists: %s", type(failure).__name__
         )
-        raise refusal
+        raise refusal from None
 
     def _refused_page(self, reached: list) -> faults.SiteUnread | None:
         """The refusal of the page the browser is on, or None."""

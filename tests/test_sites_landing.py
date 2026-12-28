@@ -1567,3 +1567,204 @@ def test_a_hand_back_notice_keeps_the_off_sites_mark():
     episode = Episode(KEY, "abc", ["alex"], 0.0, "released")
     notice = back_notice(episode, {"tab": "t2", "off_sites": OFF})
     assert (notice["tab"], notice["off_sites"]) == ("t2", OFF)
+
+
+# ---- a flow's steps ---------------------------------------------------------
+
+CLICK_STEP = {"tool": "interact", "args": CLICK}
+EXTRACT_STEP = {"tool": "extract", "args": {"selector": {"css": "h1"}}, "return": True}
+WRITE_STEP = {"tool": "write", "args": {"selector": {"css": "#p"}, "text": "abc"}}
+NEXT_STEP = {"tool": "navigate", "args": {"url": NEXT}}
+
+
+async def ran(client, server, *steps):
+    """The report of a flow of ``steps``, run in the open browser."""
+    server.flows.save(WS, "trip", {"steps": list(steps)})
+    answer = await client.call_tool("run_flow", {"name": "trip"}, raise_on_error=False)
+    return answer.structured_content
+
+
+def between_steps(server, monkeypatch, do):
+    """``do`` once, after the next check that follows a step."""
+    real = server.workspaces.followed
+    left = [do]
+
+    def followed(*args, after=False):
+        found = real(*args, after=after)
+        if after and left:
+            left.pop()()
+        return found
+
+    monkeypatch.setattr(server.workspaces, "followed", followed)
+
+
+@pytest.mark.parametrize(
+    "step, moves, now",
+    [
+        (
+            {"tool": "navigate", "args": {"url": GO}},
+            lambda server: server.driver.redirects.update({GO: REFUSED_PAGE}),
+            "is now on about:blank",
+        ),
+        (
+            {"tool": "execute_script", "args": {"script": "location = 1"}},
+            _script_moves,
+            "is now on about:blank",
+        ),
+        (CLICK_STEP, _click_opens, "is now closed"),
+        (
+            {"tool": "execute_script", "args": {"script": "open(1)"}},
+            _script_opens,
+            "is now closed",
+        ),
+    ],
+    ids=["redirect", "script", "popup", "popups"],
+)
+async def test_a_step_that_lands_off_the_lists_fails(
+    server, everything_logged, step, moves, now
+):
+    moves(server)
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        report = await ran(client, server, step, NEXT_STEP)
+    (line,) = report["steps"]
+    assert (line["tool"], line["ok"]) == (step["tool"], False)
+    assert line["error"] == landed(step["tool"], now)
+    assert report["status"] == "failed"
+    assert NEXT not in gets(server)
+    assert list(server.driver.pages) == ["w1"]
+    says_only_the_site(report)
+    quiet(everything_logged())
+
+
+async def test_the_run_goes_on_from_a_cleared_page_when_told(server):
+    on_click(server)
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        report = await ran(
+            client, server, {**CLICK_STEP, "onError": "continue"}, EXTRACT_STEP
+        )
+    first, second = report["steps"]
+    assert (first["ok"], first["error"]) == (False, landed("interact"))
+    assert second["ok"] is True
+    assert second["result"]["url"] == BLANK
+    assert report["status"] == "ok"
+
+
+async def test_a_page_that_moved_between_two_steps(server, monkeypatch):
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        between_steps(server, monkeypatch, lambda: lands(server))
+        report = await ran(client, server, EXTRACT_STEP, WRITE_STEP)
+    second = report["steps"][1]
+    assert (second["ok"], second["error"]) == (False, moved())
+    assert report["status"] == "failed"
+    assert not any(e[:2] == ("element", "send_keys") for e in server.driver.log)
+    assert page_of(server) == BLANK
+    says_only_the_site(report)
+
+
+async def test_a_step_that_names_a_url_goes_on_after_a_move(server, monkeypatch):
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        between_steps(server, monkeypatch, lambda: lands(server))
+        report = await ran(client, server, EXTRACT_STEP, NEXT_STEP)
+    assert [line["ok"] for line in report["steps"]] == [True, True]
+    assert page_of(server) == NEXT
+
+
+async def test_a_run_keeps_the_rule_it_began_with(server, monkeypatch):
+    config = server.folder / CONFIG_FILE
+    wider = "sites:\n  allow: [example.com, other.example]\n"
+    on_click(server)
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        between_steps(server, monkeypatch, lambda: config.write_text(wider))
+        report = await ran(client, server, EXTRACT_STEP, CLICK_STEP)
+    assert config.read_text() == wider
+    assert report["steps"][1]["error"] == landed("interact")
+
+
+async def test_the_record_after_a_run_that_was_cleared(server):
+    on_click(server)
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        await ran(client, server, NEXT_STEP, CLICK_STEP)
+        assert server.workspaces.context(KEY)["url"] == NEXT
+        await client.call_tool("end_browser", {})
+        await opened(client)
+    assert gets(server)[-1] == NEXT
+
+
+@pytest.mark.parametrize("step", [CLICK_STEP, EXTRACT_STEP], ids=["click", "extract"])
+async def test_a_step_refused_while_held_reports_nothing_of_the_page(
+    server, held, everything_logged, step
+):
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        await client.call_tool("navigate", {"url": NEXT})
+        held.held = True
+        lands(server)
+        report = await ran(client, server, step)
+    assert report["steps"][0]["ok"] is False
+    assert "url" not in report["steps"][0]
+    assert not {"url", "title"} & set(report)
+    for word in ("secret?", "/secret", "token=", "Private"):
+        assert word not in json.dumps(report)
+    assert server.workspaces.context(KEY)["url"] == NEXT
+    quiet(everything_logged())
+
+
+@pytest.mark.parametrize("lands_there", [True, False], ids=["there", "unknown"])
+async def test_a_step_whose_check_after_cannot_finish_fails(
+    server, everything_logged, monkeypatch, lands_there
+):
+    real = server.actions.check_tabs
+
+    def fails_after(*args, after=False):
+        if after:
+            raise WebDriverException(f"Reached error page: {REFUSED_PAGE}")
+        return real(*args, after=after)
+
+    if lands_there:
+        on_click(server)
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        await client.call_tool("navigate", {"url": NEXT})
+        monkeypatch.setattr(server.actions, "check_tabs", fails_after)
+        report = await ran(client, server, CLICK_STEP, EXTRACT_STEP)
+    (line,) = report["steps"]
+    # A refusal of the page it read stands; else the tab is said to be stuck.
+    assert line["ok"] is False
+    assert (line["error"] == UNREAD) if lands_there else "end_browser" in line["error"]
+    assert report["status"] == "failed"
+    if lands_there:
+        assert "url" not in line and not {"url", "title"} & set(report)
+    for word in ("secret?", "/secret", "token=", "Private"):
+        assert word not in json.dumps(report)
+    assert server.workspaces.context(KEY)["url"] == NEXT
+    quiet(everything_logged())
+
+
+def test_the_refusal_that_replaces_a_failure_carries_none_of_it(
+    actions, scripted, monkeypatch, caplog
+):
+    driver = scripted()
+    driver.pages["w1"] = (BAD, "A page")
+
+    def find(*args, **kwargs):
+        raise WebDriverException(f"Reached error page: {BAD}")
+
+    monkeypatch.setitem(driver.__dict__, "find_elements", find)
+    monkeypatch.setitem(driver.__dict__, "find_element", find)
+
+    def readable(url):
+        raise faults.SiteUnread(JUDGE(url))
+
+    actions.readable = readable
+    caplog.set_level(logging.DEBUG)
+    with pytest.raises(faults.SiteUnread) as said:
+        actions.extract("abc", selector={"css": "h1"}, wait_timeout=0)
+    logged = [r.getMessage() for r in caplog.records]
+    for text in (str(said.value), faults.formatted(said.value), *logged):
+        assert "/secret" not in text and "token" not in text
