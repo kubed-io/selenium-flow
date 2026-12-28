@@ -359,6 +359,9 @@ class Actions:
         # ``readable(url)`` raises for a page a result must not be read from,
         # asked as each result reads where it is. Wired like `sites`.
         self.readable = None
+        # ``off_sites(url)`` answers what a tab list shows in place of a page
+        # the lists refuse, or None. Wired like `sites`.
+        self.off_sites = None
 
     def _navigable(self, url) -> None:
         """Refuse a ``url`` a caller named: its scheme (ACT-17), then its site
@@ -959,9 +962,10 @@ class Actions:
                 url, title = page.get("url"), page.get("title")
             else:
                 url, title = seen.get(k.tab, (None, None))
-            listed.append(
-                {"tab": k.tab, "url": url, "title": title, "current": current}
-            )
+            row = {"tab": k.tab, "url": url, "title": title, "current": current}
+            if self.off_sites is not None and (off := self.off_sites(url)):
+                row.update(url=None, title=None, off_sites=off)
+            listed.append(row)
         return listed
 
     def tabs_listed(self, session_id: str) -> list[dict]:
@@ -1044,7 +1048,7 @@ class Actions:
             def unknown(what, among=None):
                 among = among or state
                 listing = ", ".join(
-                    f"{t['tab']} ({t['url'] or 'unknown'})"
+                    f"{t['tab']} ({t['url'] or t.get('off_sites') or 'unknown'})"
                     for t in self._listed(
                         session_id,
                         driver,

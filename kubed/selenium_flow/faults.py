@@ -244,7 +244,7 @@ def note_moved(
     change = after if "tab" in after else before
     if "tab" not in change:
         return
-    url = change.get("url")
+    url = change.get("url") or change.get("off_sites")
     where = f" ({url})" if url else ""
     when = "during" if ran else "before"
     exc.add_note(f"{MOVED_NOTE}{change['tab']}{where} {when} this call.")

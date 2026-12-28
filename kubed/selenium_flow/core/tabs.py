@@ -227,7 +227,7 @@ def merged(result, before: dict, after: dict):
         if both:
             result[key] = both
     if "tab" in after:
-        for key in ("tab", "url", "title"):
+        for key in ("tab", "url", "title", "off_sites"):
             if key in after:
                 result[key] = after[key]
         result["in_frame"] = False

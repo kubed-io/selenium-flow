@@ -6,6 +6,7 @@ The second half drives a real server, with a `workspace.yaml` on disk, so a
 surface that skips a check is caught.
 """
 
+import json
 import logging
 
 import pytest
@@ -1317,3 +1318,184 @@ async def test_with_no_list_nothing_more_is_asked(tmp_path, monkeypatch):
             await client.call_tool("interact", CLICK)
         asked.append(server.driver.log[:])
     assert asked[0] == asked[1]
+
+
+# ---- a refused page is shown by its site only, held or not -----------------
+
+OFF = "other.example is off this workspace's sites"
+
+
+def says_only_the_site(*texts):
+    said = " ".join(str(t) for t in texts)
+    assert "other.example" in said
+    for word in ("secret?", "/secret", "token=", "Private"):
+        assert word not in said
+
+
+@pytest.fixture
+def everything_logged(caplog_all, mcp_log):
+    with log_lines("kubed", logging.DEBUG) as lines:
+        yield lambda: [
+            *(r.getMessage() for r in caplog_all.records),
+            *(text for _, text, _ in (*lines, *mcp_log)),
+        ]
+
+
+def quiet(texts):
+    for text in texts:
+        for word in ("secret?", "token=t", "/secret", "Private"):
+            assert word not in text
+
+
+@pytest.mark.parametrize(
+    "tool, arguments",
+    [("extract", {"selector": {"css": "h1"}}), ("screenshot", {})],
+    ids=["extract", "screenshot"],
+)
+async def test_a_read_while_held_with_a_refused_popup_names_only_its_site(
+    server, held, everything_logged, tool, arguments
+):
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        held.held = True
+        lands(server, "w2")
+        said = await refused(client, tool, arguments)
+    says_only_the_site(said)
+    assert OFF in said
+    quiet(everything_logged())
+    assert server.workspaces.context(KEY)["url"] in ("", ALLOWED)
+
+
+async def test_control_asked_for_mid_call_says_and_records_nothing_of_the_popup(
+    server, held, everything_logged
+):
+    def opens_and_is_asked_for():
+        lands(server, "w2")
+        held.held = True
+
+    server.driver.element.on_click = opens_and_is_asked_for
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        result = (await client.call_tool("interact", CLICK)).structured_content
+    says_only_the_site(result)
+    assert result["opened"] == [{"tab": "t2", "url": None, "off_sites": OFF}]
+    assert (result["url"], result["title"], result["off_sites"]) == (None, None, OFF)
+    quiet(everything_logged())
+    assert server.workspaces.context(KEY)["url"] in ("", ALLOWED)
+    assert "other.example" not in str(server.workspaces.history(KEY))
+
+
+def _with_bidi(server):
+    channel = FakeChannel(titles={"w1": "Private", "w2": "Example"})
+    channel.windows = server.driver.pages
+    server.actions.channels = site_data_fakes.channels_for(channel)
+    return channel
+
+
+async def _resource(client, uri):
+    return (await client.read_resource(uri))[0].text
+
+
+@pytest.mark.parametrize("uri", ["workspace://current", "workspace://current/tabs"])
+async def test_the_status_shows_a_refused_current_tab_by_its_site(
+    server, everything_logged, uri
+):
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        lands(server)
+        text = await _resource(client, uri)
+    says_only_the_site(text)
+    assert OFF in text and page_of(server) == REFUSED_PAGE
+    quiet(everything_logged())
+
+
+async def test_a_session_resource_shows_a_refused_tab_by_its_site(server):
+    async with Client(server.mcp.server) as client:
+        await opened(client, session="tester-7f3a")
+        lands(server)
+        text = await _resource(client, "session://tester-7f3a/tabs")
+    says_only_the_site(text)
+
+
+async def test_a_background_tab_is_shown_by_its_site_and_an_allowed_one_as_it_is(
+    server, everything_logged
+):
+    _with_bidi(server)
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        await client.call_tool("tab", {"action": "open", "url": NEXT})
+        server.driver.pages["w2"] = (NEXT, "Example")
+        lands(server)
+        status = json.loads(await _resource(client, "workspace://current"))
+        listed = (await client.call_tool("tab", {})).structured_content
+        switch = {"action": "switch", "url": "oken=t"}
+        no_match = await refused(client, "tab", switch)
+    for tabs in (status["tabs"], listed["tabs"]):
+        assert tabs[0] == {
+            "tab": "t1",
+            "url": None,
+            "title": None,
+            "current": False,
+            "off_sites": OFF,
+        }
+        assert tabs[1]["url"] == NEXT and tabs[1]["title"] == "Example"
+    assert f"t1 ({OFF})" in no_match
+    says_only_the_site(status, listed)
+    quiet(everything_logged())
+    assert page_of(server) == REFUSED_PAGE, "shown, never cleared"
+
+
+async def test_tab_list_with_the_current_tab_refused_names_only_its_site(server):
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        lands(server)
+        said = await refused(client, "tab", {})
+    assert said == moved()
+
+
+async def test_a_remembered_page_the_lists_now_refuse_is_not_shown(server):
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        await client.call_tool("navigate", {"url": NEXT})
+        (server.folder / CONFIG_FILE).write_text("sites:\n  allow: [other.example]\n")
+        status = json.loads(await _resource(client, "workspace://current"))
+        joined = (await client.call_tool("open_session", {})).structured_content
+    assert "/next" not in json.dumps([status, joined])
+    assert joined["off_sites"] == "example.com is off this workspace's sites"
+    assert status["sessions"][0]["off_sites"] == joined["off_sites"]
+
+
+async def test_a_hand_back_shows_a_refused_page_the_person_reached_by_its_site(
+    server, everything_logged
+):
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+    pages = [
+        {"url": REFUSED_PAGE, "title": "Private"},
+        {"url": NEXT, "title": "Next"},
+        {"url": REFUSED_PAGE, "title": "Private"},
+    ]
+    told = server.workspaces.handed_back(KEY, handed(followed=True, pages=pages))
+    assert told["visited"] == [
+        {"url": None, "off_sites": OFF},
+        {"url": NEXT, "title": "Next"},
+        {"url": None, "off_sites": OFF},
+    ]
+    says_only_the_site(told)
+    quiet(everything_logged())
+
+
+async def test_a_route_that_names_a_url_goes_on_after_a_move(server):
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+    lands(server)
+    answered = http_of(server).post("/browser/navigate", json={"url": NEXT})
+    assert answered.status_code == 200, answered.text
+
+
+async def test_an_open_that_joins_with_a_url_goes_on_after_a_move(server):
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        lands(server)
+        await opened(client, url=NEXT)
+    assert page_of(server) == NEXT

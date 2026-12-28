@@ -645,6 +645,10 @@ class SeleniumMCP:
         self.actions.sites = lambda url: self.workspaces.judge(
             acting() or key_of(clients.caller().name, DEFAULT), url
         )
+        # And what a tab list shows of a page they refuse.
+        self.actions.off_sites = lambda url: self.workspaces.off_sites(
+            acting() or key_of(clients.caller().name, DEFAULT), url
+        )
         # And every page a result reads (WS-104).
         self.actions.readable = lambda url: self.workspaces.unread(
             acting() or key_of(clients.caller().name, DEFAULT), url
