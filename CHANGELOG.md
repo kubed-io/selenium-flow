@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-28
+
 ### Changed
 
 - A JWT whose `sub` is `default` now signs in as `oidc:default`, and one whose `sub` is `anonymous` is refused, on `/mcp` and the admin page; a half-set `oidc` names what is missing (#325).
