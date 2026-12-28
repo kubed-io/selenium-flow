@@ -55,14 +55,4 @@ SitesRule.EVERYWHERE = SitesRule(None, None)
 
 
 def _listed(entries: tuple[Site, ...], site: UrlSite) -> bool:
-    return any(_matches(entry, site) for entry in entries)
-
-
-def _matches(entry: Site, site: UrlSite) -> bool:
-    """FLOW-20's match, but a wildcard never matches a host with an empty label,
-    which is no subdomain (a fullwidth dot can make one). It never matches an
-    address either: a wildcard whose host ends in a number is an address, and
-    WS-99 refuses it before any rule holds it."""
-    if entry.wildcard and "" in site.host.split("."):
-        return False
-    return site_matches(entry, site.host, site.port)
+    return any(site_matches(entry, site.host, site.port) for entry in entries)

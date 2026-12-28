@@ -102,12 +102,18 @@ def rule(allow=None, block=None, config_url=None) -> SitesRule:
             "example.com:8080",
         ),
         ({"allow": ["example.com"]}, "http://[::1]:8080/", "allow", "[::1]:8080"),
-        # A wildcard needs a subdomain: the fullwidth dot leaves an empty label.
+        # An IPv4-mapped IPv6 address is the IPv4 address it reaches (WS-101).
         (
-            {"allow": ["*.example.com"]},
-            "https://\N{FULLWIDTH FULL STOP}example.com/",
-            "allow",
-            ".example.com",
+            {"block": ["192.0.2.1"]},
+            "http://[::ffff:192.0.2.1]/",
+            "block",
+            "192.0.2.1",
+        ),
+        (
+            {"block": ["[::ffff:192.0.2.1]"]},
+            "http://192.0.2.1/",
+            "block",
+            "192.0.2.1",
         ),
         # A URL with no host reaches no site; a blob: is judged by its inside.
         ({"allow": ["example.com"]}, "about:blank", None, None),
@@ -143,6 +149,27 @@ def test_with_neither_list_nothing_is_read():
 def test_with_a_list_an_unreadable_host_or_port_is_a_400(lists, url):
     with pytest.raises(ValueError) as refused:
         rule(**lists, config_url=CONFIG_URL).refusal(url)
+    assert str(refused.value) == UNREADABLE
+    assert status_for(refused.value) == 400
+
+
+@pytest.mark.parametrize(
+    "lists, url",
+    [
+        ({"block": ["example.org"]}, "https://a..example.org/"),
+        ({"block": ["example.org"]}, "https://example.org../"),
+        ({"block": ["*.example.org"]}, "https://a..example.org/"),
+        ({"block": ["*.example.org"]}, "https://example.org../"),
+        # The fullwidth dot leaves an empty label, which is no subdomain.
+        (
+            {"allow": ["*.example.com"]},
+            "https://\N{FULLWIDTH FULL STOP}example.com/",
+        ),
+    ],
+)
+def test_with_a_list_a_host_with_an_empty_label_is_a_400(lists, url):
+    with pytest.raises(ValueError) as refused:
+        rule(**lists).refusal(url)
     assert str(refused.value) == UNREADABLE
     assert status_for(refused.value) == 400
 

@@ -246,7 +246,16 @@ def test_a_urls_userinfo_is_cut_however_its_at_is_spelt(text, scrubbed):
         ("http://0x7f.1/", ("127.0.0.1", 80, "127.0.0.1")),
         ("http://127.1/", ("127.0.0.1", 80, "127.0.0.1")),
         ("http://[0:0:0:0:0:0:0:1]:8080/", ("::1", 8080, "[::1]:8080")),
-        ("http://[::ffff:1.2.3.4]/", ("::ffff:102:304", 80, "[::ffff:102:304]")),
+        # An IPv4-mapped address is the IPv4 address it reaches.
+        ("http://[::ffff:1.2.3.4]/", ("1.2.3.4", 80, "1.2.3.4")),
+        ("http://[::ffff:192.0.2.1]/", ("192.0.2.1", 80, "192.0.2.1")),
+        ("http://[::ffff:c000:201]/", ("192.0.2.1", 80, "192.0.2.1")),
+        (
+            "http://[0:0:0:0:0:ffff:c000:0201]:8080/",
+            ("192.0.2.1", 8080, "192.0.2.1:8080"),
+        ),
+        ("http://[::192.0.2.1]/", ("::c000:201", 80, "[::c000:201]")),
+        ("https://example.org./", ("example.org", 443, "example.org")),
         ("https://example.com:443/", ("example.com", 443, "example.com")),
         ("https://example.com:/", ("example.com", 443, "example.com")),
         ("http://example.com:8443/", ("example.com", 8443, "example.com:8443")),
@@ -282,11 +291,28 @@ def test_a_host_or_port_the_browser_cannot_read_is_refused_without_quoting_it(ur
 
 
 @pytest.mark.parametrize(
+    "url",
+    [
+        "https://a..example.org/",
+        "https://.example.org/",
+        "https://example.org../",
+        "https://example.org%2e%2e/",
+        "http://192.0.2.1../",
+        "https://\N{FULLWIDTH FULL STOP}example.org/",
+    ],
+)
+def test_a_host_with_an_empty_label_cannot_be_read(url):
+    with pytest.raises(ValueError, match="cannot be read"):
+        urls.site_of(url)
+
+
+@pytest.mark.parametrize(
     "host, read",
     [
         ("Faß.de.", "xn--fa-hia.de"),
         ("127.1", "127.0.0.1"),
         ("[::1]", "::1"),
+        ("[::ffff:192.0.2.1]", "192.0.2.1"),
         ("a..b", "a..b"),
     ],
 )
