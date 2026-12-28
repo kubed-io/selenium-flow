@@ -376,8 +376,10 @@ def reaches_the_file(tree: ast.Module) -> set[str]:
 
 def test_only_the_admins_route_calls_what_writes_a_config():
     """Holds what calling with made-up arguments cannot: a writer only some
-    argument reaches. The whole map is compared, so a new caller fails and so
-    does a renamed writer."""
+    argument reaches. The whole map of files to names is compared, so it fails
+    when a new file uses one of the names, when a listed file takes up another
+    of them, and when a writer is renamed. One more call of a name already
+    listed for its file passes."""
     package = Path(kubed.selenium_flow.__file__).parent
     found = {}
     for path in package.rglob("*.py"):

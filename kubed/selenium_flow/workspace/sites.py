@@ -53,8 +53,9 @@ class SitesRule:
     def reaches(self, site: Site) -> bool:
         """Whether the lists let any of ``site`` be visited (FLOW-60).
 
-        A block that removes only part of what an allow entry lets through
-        still reads as reachable."""
+        A block counts only when one entry of it covers all of ``site``: one
+        that removes part of ``site`` leaves it reachable, even when that part
+        is all an allow entry lets through."""
         if self.block is not None and any(site_covers(e, site) for e in self.block):
             return False
         return self.allow is None or any(sites_overlap(e, site) for e in self.allow)

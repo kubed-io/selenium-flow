@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - An admin can list the sites a workspace may visit, `sites.allow` and `sites.block` in `workspace.yaml`, and the server refuses a URL off them; they bound the pages a tab shows, not what a page loads (#341).
+- A flow whose sites the workspace's sites lists all keep out is listed as `unreachable`, and the `using-the-admin-ui` skill says how an admin changes the lists (#345).
 
 ### Changed
 

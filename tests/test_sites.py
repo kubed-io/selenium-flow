@@ -218,6 +218,7 @@ def test_a_refused_file_allows_nothing(configs, tmp_path):
         ({"block": ["example.org"]}, "example.com", True),
         ({"block": ["example.com"]}, "example.com", False),
         ({"block": ["example.com"]}, "example.com:8443", False),
+        ({"block": ["example.com"]}, "*.example.com", True),
         ({"block": ["example.com:443"]}, "example.com", True),
         ({"block": ["example.com:443"]}, "example.com:443", False),
         ({"block": ["*.example.com"]}, "app.example.com", False),
