@@ -305,6 +305,18 @@ class Actions:
         # refused while a person holds the browser. Duck-typed because core
         # imports no live/. None: never refused.
         self.control = None
+        # `sites(url)` raises the refusal of a URL off the caller's workspace's
+        # sites lists (WS-102), and returns otherwise. Wired by the server,
+        # since which workspace is calling is not this layer's to see. None:
+        # every site may be opened.
+        self.sites = None
+
+    def _navigable(self, url) -> None:
+        """Refuse a ``url`` a caller named: its scheme (ACT-17), then its site
+        (WS-102), both before the browser is touched."""
+        allowed_navigation(url)
+        if self.sites is not None:
+            self.sites(url)
 
     def _refuse(self, session_id: str, tool: str) -> None:
         refusal = self.control and self.control.refusal(session_id, tool)
@@ -638,7 +650,7 @@ class Actions:
         if resolved == "list" and (tab_id or text):
             raise ValueError("list takes neither an id nor a url")
         if resolved == "open" and text:
-            allowed_navigation(text)
+            self._navigable(text)
 
         def body(at, channel):
             driver = at.driver
@@ -1040,7 +1052,7 @@ class Actions:
         The recipe skips a page the browser is already on, so ``url`` is the
         body's, and is checked here as the recipe checks its own.
         """
-        allowed_navigation(url)
+        self._navigable(url)
 
         def go(at):
             browser.go(at.driver, url)
@@ -1484,7 +1496,7 @@ class Actions:
                 if temp_dir:
                     shutil.rmtree(temp_dir, ignore_errors=True)
 
-        return Recipe(at_with_local_files, PRESENCE).run(
+        return Recipe(at_with_local_files, PRESENCE, navigable=self._navigable).run(
             session_id, attach, url=url, selector=selector, wait_timeout=wait_timeout
         )
 
@@ -1920,7 +1932,7 @@ class Actions:
 
         Built per call, so a test that patches `_at` is heard.
         """
-        return Recipe(self._at, wait, retry_stale)
+        return Recipe(self._at, wait, retry_stale, navigable=self._navigable)
 
     def _reattached(self, wait=None) -> Recipe:
         """The road for an action that takes no ``url``: a bare reattach, which
@@ -1932,7 +1944,7 @@ class Actions:
                 look(driver)
             return driver
 
-        return Recipe(reattach, wait)
+        return Recipe(reattach, wait, navigable=self._navigable)
 
     def _at(self, session_id: str, url=None, look=None):
         """Reconnect, and put the browser on ``url`` if it is not already there.

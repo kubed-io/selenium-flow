@@ -82,6 +82,7 @@ from .config import Configs
 from .keepers import Keep, Keepers
 from .origins import OriginChanged, Origins
 from .scrub import Scrubber
+from .sites import SitesRule
 from .store import (
     DEFAULT_TTL_SECONDS,
     MemoryStore,
@@ -167,6 +168,13 @@ def _acting_in(key: str):
         yield
     finally:
         _ACTING.reset(token)
+
+
+# The sites rule of the workspace the call in flight acts in, as its config was
+# when the call, or the flow run, began (WS-100, WS-69): ``(workspace, rule)``.
+_SITES: ContextVar[tuple[str, SitesRule] | None] = ContextVar(
+    "acting_sites", default=None
+)
 
 
 # `remember`'s "leave who opened it alone": a silent reopen after a reap is the
@@ -831,12 +839,49 @@ class Workspaces:
         # server's own words and is not.
         return self.scrubber.resource(name, {**view, "capturing": capturing})
 
-    @staticmethod
-    def acting_in(key: str):
+    def acting_in(self, key: str):
         """Run a block as acting in the session ``key``, for what the action
         layer asks back about it (`acting`): a flow's steps, which no `_said`
         wraps one by one."""
-        return _acting_in(key)
+        return self._acting(key)
+
+    @contextlib.contextmanager
+    def _acting(self, key: str):
+        """`_acting_in`, with the workspace's sites rule taken as its config is
+        now, unless the block is inside one that took it already (WS-69)."""
+        workspace = sessions.split(key)[0]
+        taken = _SITES.get()
+        if taken is None or taken[0] != workspace:
+            taken = (workspace, self._load_sites(workspace))
+        token = _SITES.set(taken)
+        try:
+            with _acting_in(key):
+                yield
+        finally:
+            _SITES.reset(token)
+
+    def _load_sites(self, workspace: str) -> SitesRule:
+        try:
+            return self.configs.sites(workspace)
+        except InvalidName:
+            # No folder can have the name, so no config sets a list.
+            return SitesRule.EVERYWHERE
+
+    def sites_rule(self, key: str) -> SitesRule:
+        """The sites rule the session ``key`` is judged by: the one its call
+        took, when one is in flight for its workspace, else its config's now."""
+        workspace = sessions.split(key)[0]
+        taken = _SITES.get()
+        if taken is not None and taken[0] == workspace:
+            return taken[1]
+        return self._load_sites(workspace)
+
+    def judge(self, key: str, url: str) -> None:
+        """Raise the refusal of ``url``, which a caller named in the session
+        ``key``, when it is off its workspace's sites lists (WS-102)."""
+        refused = self.sites_rule(key).refusal(url)
+        if refused is not None:
+            raise refused
 
     def own(self, caller: Caller, named: str | None, acted: str) -> str:
         """The key of ``caller``'s own session, for a call that named
@@ -1531,7 +1576,7 @@ class Workspaces:
                 begun = self.calls.begin(
                     name, session_id, browser=kind, tool=tool, own=own
                 )
-                with _acting_in(name):
+                with self._acting(name):
                     result = call(session_id)
             except Exception as exc:  # noqa: BLE001 - re-raised below, scrubbed
                 if begun is not None:
@@ -2431,10 +2476,12 @@ class Workspaces:
             settings.get("capabilities"),
             remembered=wanted.get("capabilities") in (None, ""),
         )
-        # The caller's page, checked for the same reason. A remembered one is
-        # where the browser already was, so it is not the caller's to check.
+        # The caller's page, checked for the same reason, its scheme and then
+        # its site (WS-102). A remembered one is where the browser already
+        # was, so it is not the caller's to check.
         if url:
             allowed_navigation(url)
+            self.judge(key, url)
         return previous, resolved
 
     def _named(self, key: str, answer: dict, subject: str) -> dict:

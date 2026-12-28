@@ -17,9 +17,11 @@ from kubed.mcp.auth import Principal
 from kubed.selenium_flow import faults
 from kubed.selenium_flow.config import WorkspaceSettings
 from kubed.selenium_flow.core import pointer
+from kubed.selenium_flow.flows.store import LocalFlowStore
 from kubed.selenium_flow.mcp import clients as clients_module
 from kubed.selenium_flow.names import GLOBAL_WORKSPACE
 from kubed.selenium_flow.workspace import store as store_module
+from kubed.selenium_flow.workspace.config import CONFIG_FILE, Configs
 from kubed.selenium_flow.workspace.store import (
     DEFAULT_PREFIX,
     MemoryStore,
@@ -340,6 +342,44 @@ def test_opening_on_a_page_that_is_not_the_web_costs_the_held_browser_nothing():
         workspaces.open_browser(Caller(NAMED), url="file:///etc/passwd")
     assert str(refused.value) == "only http(s) URLs can be opened here; file: cannot"
     assert actions.opened == 1 and actions.closed == []
+
+
+def sited(tmp_path, text):
+    """A manager whose `NAMED` workspace has ``text`` as its config."""
+    (tmp_path / NAMED).mkdir(exist_ok=True)
+    (tmp_path / NAMED / CONFIG_FILE).write_text(text)
+    configs = Configs(LocalFlowStore(tmp_path))
+    return Workspaces(RecordingActions(), MemoryStore(), configs=configs)
+
+
+def test_opening_on_a_site_off_the_lists_costs_the_held_browser_nothing(tmp_path):
+    """WS-102, refused where the scheme is, before the held browser is ended."""
+    workspaces = sited(tmp_path, "sites:\n  block: [blocked.example]\n")
+    actions = workspaces.actions
+    workspaces.open_browser(Caller(NAMED))
+    with pytest.raises(faults.SiteRefused):
+        workspaces.open_browser(Caller(NAMED), url="https://blocked.example/")
+    assert actions.opened == 1 and actions.closed == []
+
+
+def test_a_call_is_judged_by_the_config_it_started_with(tmp_path):
+    """WS-69: a rewrite during a call, or a run, reaches the next one."""
+    workspaces = sited(tmp_path, "sites:\n  allow: [example.com]\n")
+    url = "https://other.example/"
+    with workspaces.acting_in(NAMED_KEY):
+        with pytest.raises(faults.SiteRefused):
+            workspaces.judge(NAMED_KEY, url)
+        (tmp_path / NAMED / CONFIG_FILE).write_text(
+            "sites:\n  allow: [example.com, other.example]\n"
+        )
+        with pytest.raises(faults.SiteRefused):
+            workspaces.judge(NAMED_KEY, url)
+        with (
+            workspaces.acting_in(f"{NAMED}/tester"),
+            pytest.raises(faults.SiteRefused),
+        ):
+            workspaces.judge(f"{NAMED}/tester", url)
+    workspaces.judge(NAMED_KEY, url)
 
 
 def test_the_shared_library_is_the_one_thing_an_unnamed_caller_gets():
