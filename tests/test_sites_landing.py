@@ -8,6 +8,7 @@ surface that skips a check is caught.
 
 import json
 import logging
+from urllib.parse import quote
 
 import pytest
 from fastmcp import Client
@@ -43,7 +44,13 @@ from kubed.selenium_flow.workspace.sites import SitesRule
 
 from . import site_data_fakes
 from .conftest import calling_as, log_lines
-from .fakes import BindingCatalogue, FakeChannel, ScriptedDriver, handed
+from .fakes import (
+    BindingCatalogue,
+    FakeChannel,
+    ScriptedDriver,
+    _ScriptedAlert,
+    handed,
+)
 
 JUDGE = SitesRule(None, (parse_site("blocked.example"),)).refusal
 
@@ -1892,8 +1899,9 @@ def _go_fails(server, monkeypatch):
 
     def get(self, url):
         real(self, url)
-        lands(server)
-        raise TimeoutException(f"timed out loading {REFUSED_PAGE} Private")
+        if url != "about:blank":
+            lands(server)
+            raise TimeoutException(f"timed out loading {REFUSED_PAGE} Private")
 
     monkeypatch.setattr(ScriptedDriver, "get", get)
 
@@ -1920,8 +1928,9 @@ def _a_dialog_hides_it(server, monkeypatch):
 
     def get(self, url):
         real(self, url)
-        lands(server)
-        self.__dict__["dialog"] = "Private token"
+        if url != "about:blank":
+            lands(server)
+            self.__dict__["dialog"] = "Private token"
 
     monkeypatch.setattr(ScriptedDriver, "get", get)
 
@@ -1942,21 +1951,15 @@ def _quits(server, monkeypatch):
 
 
 @pytest.mark.parametrize("breaks", FIRST_PAGE_FAILS, ids=FAILS_IDS)
-@pytest.mark.parametrize("remembered", [False, True], ids=["named", "remembered"])
 async def test_a_first_page_that_fails_off_the_lists_says_its_site_only(
-    server, monkeypatch, everything_logged, breaks, remembered
+    server, monkeypatch, everything_logged, breaks
 ):
     async with Client(server.mcp.server) as client:
-        if remembered:
-            await opened(client, url=GO)
-            await client.call_tool("end_browser", {})
         _quits(server, monkeypatch)
         breaks(server, monkeypatch)
         since = len(server.driver.log)
         with log_lines("kubed", logging.DEBUG) as lines:
-            said = await refused(
-                client, "open_session", {} if remembered else {"url": GO}
-            )
+            said = await refused(client, "open_session", {"url": GO})
     assert said == UNREAD
     log = server.driver.log[since:]
     # The page is read while there is still a browser to read it from.
@@ -1998,7 +2001,271 @@ async def test_a_first_page_that_cannot_be_cleared_says_to_end_the_browser(
 
 async def test_an_open_that_lost_the_bind_raises_nothing(server, monkeypatch):
     server.driver.redirects[GO] = REFUSED_PAGE
-    monkeypatch.setattr(server.workspaces, "remember", lambda *a, **k: "another")
+    real = server.workspaces.remember
+
+    def raced(name, session_id, *args, **kwargs):
+        # Another open binds first.
+        real(name, "another", "", {}, replacing=kwargs.get("replacing"))
+        return real(name, session_id, *args, **kwargs)
+
+    quit_ = []
+    monkeypatch.setattr(server.workspaces, "remember", raced)
+    monkeypatch.setattr(server.actions.grid, "quit", quit_.append)
     async with Client(server.mcp.server) as client:
         told = await answered(client, arguments={"url": GO})
     assert "note" in told and "left" not in told
+    assert quit_ == [server.driver.session_id]
+
+
+STUCK = "could not be cleared: end this browser with end_browser"
+STUCK_LED = (
+    "the page this session was on leads to {site}, which this workspace may not "
+    f"visit, and that tab {STUCK}"
+)
+
+
+def _keeps_a_dialog(server, monkeypatch, stays_up):
+    """The refused page answers leaving it with a dialog. With ``stays_up``
+    it is up again however it is answered. While one is up the window's size
+    is not answered either."""
+    real = ScriptedDriver.get
+    real_size = ScriptedDriver.get_window_size
+
+    def size(self):
+        if self.dialog is not None:
+            raise UnexpectedAlertPresentException(
+                "unexpected alert open", alert_text=self.dialog
+            )
+        return real_size(self)
+
+    monkeypatch.setattr(ScriptedDriver, "get_window_size", size)
+
+    def get(self, url):
+        if url == "about:blank" and self._page()[0] != "about:blank":
+            if stays_up:
+                self.__dict__["dialog"] = "Private alert"
+            raise UnexpectedAlertPresentException(
+                "unexpected alert open", alert_text="Private alert"
+            )
+        real(self, url)
+
+    monkeypatch.setattr(ScriptedDriver, "get", get)
+    if stays_up:
+        for name in ("accept", "dismiss"):
+            monkeypatch.setattr(_ScriptedAlert, name, lambda self: None)
+
+
+async def _remembers(client, server, lands_on=REFUSED_PAGE):
+    await opened(client, url=GO)
+    await client.call_tool("end_browser", {})
+    server.driver.redirects[GO] = lands_on
+
+
+async def test_a_page_that_keeps_a_dialog_open_reaches_the_stuck_answer(
+    server, monkeypatch, everything_logged
+):
+    server.driver.redirects[GO] = REFUSED_PAGE
+    _keeps_a_dialog(server, monkeypatch, stays_up=True)
+    async with Client(server.mcp.server) as client:
+        said = await refused(client, "open_session", {"url": GO})
+    assert said == landed("open_session", STUCK)
+    quiet([said, *everything_logged()])
+
+
+@pytest.mark.parametrize(
+    "lands_on, site",
+    [(REFUSED_PAGE, "other.example"), ("https://a..example.com/", faults.UNREAD_PAGE)],
+    ids=["refused", "unread"],
+)
+@pytest.mark.parametrize("stays_up", [False, True], ids=["answered", "stays-up"])
+async def test_a_remembered_page_that_cannot_be_cleared_says_so(
+    server, monkeypatch, everything_logged, lands_on, site, stays_up
+):
+    alive(server, monkeypatch)
+    off = OFF if lands_on == REFUSED_PAGE else "a page off this workspace's sites"
+    async with Client(server.mcp.server) as client:
+        await _remembers(client, server, lands_on)
+        _keeps_a_dialog(server, monkeypatch, stays_up)
+        told = await answered(client)
+        again = await answered(client)
+    assert told["cleared"] == STUCK_LED.format(site=site)
+    for answer in (told, again):
+        assert (answer["url"], answer["off_sites"]) == ("", off)
+        assert "title" not in answer and "flows_here" not in answer
+    assert again["joined"] is True
+    assert server.workspaces.context(KEY)["url"] == GO
+    quiet([str(told), str(again), *everything_logged()])
+
+
+async def test_a_named_open_that_is_stuck_is_shown_so_when_joined(server, monkeypatch):
+    alive(server, monkeypatch)
+    server.driver.redirects[GO] = REFUSED_PAGE
+    _keeps_a_dialog(server, monkeypatch, stays_up=False)
+    async with Client(server.mcp.server) as client:
+        await refused(client, "open_session", {"url": GO})
+        again = await answered(client)
+    assert (again["url"], again["off_sites"]) == ("", OFF)
+
+
+async def test_a_stuck_tab_that_is_cleared_later_is_no_longer_said(server, monkeypatch):
+    alive(server, monkeypatch)
+    async with Client(server.mcp.server) as client:
+        await _remembers(client, server)
+        with monkeypatch.context() as dialog:
+            _keeps_a_dialog(server, dialog, stays_up=False)
+            await answered(client)
+        assert await refused(client, "interact", CLICK) == moved()
+        again = await answered(client)
+    assert "off_sites" not in again and again["url"] == GO
+
+
+async def test_a_reopen_that_cannot_clear_its_page_says_one_thing(
+    server, monkeypatch, everything_logged
+):
+    alive(server, monkeypatch, False)
+    async with Client(server.mcp.server) as client:
+        await opened(client, url=GO)
+        server.driver.redirects[GO] = REFUSED_PAGE
+        _keeps_a_dialog(server, monkeypatch, stays_up=False)
+        said = await refused(client, "extract", {"selector": {"css": "h1"}})
+        again = await answered(client)
+    sentence = STUCK_LED.format(site="other.example")
+    assert said.startswith(
+        moved("could not be cleared: end this browser with end_browser").split(
+            " An admin"
+        )[0]
+    )
+    assert sentence[1:] in said and "about:blank" not in said
+    assert (again["url"], again["off_sites"]) == ("", OFF)
+    quiet([said, str(again), *everything_logged()])
+
+
+@pytest.mark.parametrize("breaks", FIRST_PAGE_FAILS, ids=FAILS_IDS)
+async def test_a_remembered_page_that_fails_off_the_lists_is_a_landing(
+    server, monkeypatch, everything_logged, breaks
+):
+    async with Client(server.mcp.server) as client:
+        await opened(client, url=GO)
+        await client.call_tool("end_browser", {})
+        breaks(server, monkeypatch)
+        first = await answered(client)
+        await client.call_tool("end_browser", {})
+        server.driver.redirects[GO] = REFUSED_PAGE
+        second = await answered(client)
+    for told in (first, second):
+        assert (told["url"], told["title"], told["cleared"]) == ("about:blank", "", LED)
+    assert server.workspaces.context(KEY)["url"] == GO
+    quiet([str(first), str(second), *everything_logged()])
+
+
+NETERROR = "about:neterror?e=connectionFailure&u={}&c=UTF-8&d=Private"
+
+
+def _ends_on(server, monkeypatch, page, error):
+    """The first page fails, leaving the tab on the browser's ``page``."""
+    real = ScriptedDriver.get
+
+    def get(self, url):
+        real(self, url)
+        if url != "about:blank":
+            lands(server, url=page)
+            raise WebDriverException(error)
+
+    monkeypatch.setattr(ScriptedDriver, "get", get)
+
+
+def _neterror(server, monkeypatch):
+    page = NETERROR.format(quote(REFUSED_PAGE, safe=""))
+    _ends_on(server, monkeypatch, page, f"Reached error page: {page}")
+
+
+def _no_url(failure):
+    def breaks(server, monkeypatch):
+        _ends_on(server, monkeypatch, REFUSED_PAGE, f"at {REFUSED_PAGE} Private")
+
+        def read(self):
+            raise failure
+
+        monkeypatch.setattr(ScriptedDriver, "current_url", property(read))
+
+    return breaks
+
+
+UNOPENED = (
+    "the page could not be opened, and where it stopped cannot be checked "
+    "against this workspace's sites lists: retry with another url, or "
+    "open_session(fresh=true)"
+)
+
+
+@pytest.mark.parametrize(
+    "breaks, answer",
+    [
+        (_neterror, UNREAD),
+        (
+            _no_url(
+                UnexpectedAlertPresentException("open", alert_text="Private alert")
+            ),
+            UNOPENED,
+        ),
+        (_no_url(TimeoutException(f"timed out on {REFUSED_PAGE}")), UNOPENED),
+    ],
+    ids=["neterror", "dialog", "timeout"],
+)
+@pytest.mark.parametrize("surface", ["mcp", "http"])
+async def test_a_failed_first_page_says_nothing_of_where_it_stopped(
+    server, monkeypatch, everything_logged, breaks, answer, surface
+):
+    breaks(server, monkeypatch)
+    if surface == "mcp":
+        async with Client(server.mcp.server) as client:
+            said = await refused(client, "open_session", {"url": GO})
+    else:
+        response = http_of(server).post("/browser", json={"url": GO})
+        assert response.status_code == 409, response.text
+        said = response.json()["error"]
+    assert said == answer
+    logged = everything_logged()
+    assert any("a first page" in line for line in logged)
+    quiet([said, *logged])
+
+
+async def test_a_neterror_on_a_remembered_page_is_a_landing(
+    server, monkeypatch, everything_logged
+):
+    async with Client(server.mcp.server) as client:
+        await opened(client, url=GO)
+        await client.call_tool("end_browser", {})
+        _neterror(server, monkeypatch)
+        told = await answered(client)
+    assert (told["url"], told["cleared"]) == ("about:blank", LED)
+    quiet([str(told), *everything_logged()])
+
+
+@pytest.mark.parametrize(
+    "page",
+    ["chrome-error://chromewebdata/", NETERROR.format(quote(ALLOWED, safe=""))],
+    ids=["chrome-error", "neterror-allowed"],
+)
+async def test_an_error_page_that_quotes_nothing_refused_keeps_the_drivers_error(
+    server, monkeypatch, page
+):
+    _ends_on(server, monkeypatch, page, "net::ERR_CONNECTION_REFUSED")
+    async with Client(server.mcp.server) as client:
+        said = await refused(client, "open_session", {"url": GO})
+    assert "net::ERR_CONNECTION_REFUSED" in said
+
+
+async def test_a_stuck_tab_that_moves_on_by_itself_is_no_longer_said(
+    server, monkeypatch
+):
+    alive(server, monkeypatch)
+    async with Client(server.mcp.server) as client:
+        await _remembers(client, server)
+        with monkeypatch.context() as dialog:
+            _keeps_a_dialog(server, dialog, stays_up=False)
+            await answered(client)
+        lands(server, url=NEXT)
+        await client.call_tool("interact", CLICK)
+        again = await answered(client)
+    assert "off_sites" not in again

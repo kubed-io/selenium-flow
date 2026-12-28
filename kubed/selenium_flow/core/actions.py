@@ -17,6 +17,7 @@ import tempfile
 import time
 from collections.abc import Callable
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import requests
 from selenium.common.exceptions import (
@@ -38,6 +39,7 @@ from ..errors import GONE, UNAVAILABLE
 from ..faults import (
     BidiUnavailable,
     NotFound,
+    PageUnopened,
     ScriptTimedOut,
     SiteRefused,
     SiteUnread,
@@ -150,6 +152,14 @@ def _verdict(
         if refused:
             return True, refused
     return False, None
+
+
+def _behind_neterror(url: str) -> str:
+    """The page Firefox's error page at ``url`` stands for, which is in its
+    ``u`` parameter; any other URL as it is."""
+    if url.startswith("about:neterror"):
+        return next(iter(parse_qs(urlsplit(url).query).get("u", [])), url)
+    return url
 
 
 def _shown(judge: Callable[[str], SiteRefused | None] | None, url: str | None):
@@ -1179,6 +1189,7 @@ class Actions:
         on_ready=None,
         on_quit=None,
         judge: Callable[[str], SiteRefused | None] | None = None,
+        remembered: bool = False,
     ) -> dict:
         """Start a browser session with the settings it runs under.
 
@@ -1213,7 +1224,9 @@ class Actions:
         ``judge`` answers the sites lists' refusal of a URL (WS-104). A first
         page it refuses is sent to ``about:blank``, and the answer's ``left``
         holds what was cleared. A first page that fails there is
-        `faults.SiteUnread`.
+        `faults.SiteUnread`, or, for a ``url`` that is ``remembered`` and not
+        the caller's, is cleared as landing there is. One that fails where its
+        URL cannot be read is `faults.PageUnopened`.
         """
         name = normalize_browser(browser)
         insecure = as_bool(insecure, False)
@@ -1263,6 +1276,7 @@ class Actions:
                 on_created=on_created,
                 on_ready=on_ready,
                 judge=judge,
+                remembered=remembered,
             )
         except BaseException:
             # Nobody was handed it, so quit it rather than hold a Grid slot until
@@ -1300,6 +1314,7 @@ class Actions:
         on_created,
         on_ready,
         judge,
+        remembered: bool,
     ) -> dict:
         """Everything `open_session` does once the browser exists."""
         session_id = driver.session_id
@@ -1358,11 +1373,13 @@ class Actions:
         if on_ready is not None:
             on_ready(session_id)
 
+        # Read before the first page: one that keeps a dialog open refuses it.
+        size = driver.get_window_size()
+
         current_url, title, left = "about:blank", "", None
         if url:
-            current_url, title, left = self._first_page(driver, url, judge)
+            current_url, title, left = self._first_page(driver, url, judge, remembered)
 
-        size = driver.get_window_size()
         # What the cascade resolved to. `browser` is always present: a refresh
         # replays it to reopen the same browser rather than the default one.
         applied = {
@@ -1410,11 +1427,11 @@ class Actions:
         return result
 
     def _first_page(
-        self, driver, url: str, judge
+        self, driver, url: str, judge, remembered: bool
     ) -> tuple[str, str, _tabs.Cleared | None]:
         """Load a new browser's first page: its URL and title, or
         ``about:blank``, no title and what was cleared when ``judge`` refuses
-        where it landed."""
+        where it landed, or where it failed and ``url`` is ``remembered``."""
         bad, refused, failure = False, None, None
         try:
             browser.go(driver, url)
@@ -1423,18 +1440,36 @@ class Actions:
                 bad, refused = _verdict(judge, current_url)
             if not bad:
                 return current_url, driver.title, None
-            now = "blank" if self._blanked(driver) else "stuck"
-            return "about:blank", "", _tabs.Cleared(refused, now)
+            return self._cleared_first_page(driver, refused)
         except Exception as exc:  # noqa: BLE001 - re-raised or replaced below
             failure = exc
-        # Read now: the browser is quit on the way out of here.
-        if judge is not None and not bad:
-            bad, refused = _verdict(judge, self._url_of_failed_page(driver))
+        if judge is None:
+            raise failure
+        # By type, here and below: its text can quote the page.
+        if not bad:
+            # Read now: the browser is quit on the way out of here.
+            stopped = self._url_of_failed_page(driver)
+            if stopped is None:
+                log.debug(
+                    "a first page failed where its URL cannot be read: %s",
+                    type(failure).__name__,
+                )
+                raise PageUnopened() from None
+            bad, refused = _verdict(judge, _behind_neterror(stopped))
         if not bad:
             raise failure
-        # By type: its text can quote the page.
         log.debug("a first page off the sites lists failed: %s", type(failure).__name__)
+        if remembered:
+            # A browser that cannot be cleared at all fails the open below.
+            with contextlib.suppress(Exception):
+                return self._cleared_first_page(driver, refused)
         raise SiteUnread(refused) from None
+
+    def _cleared_first_page(
+        self, driver, refused: SiteRefused | None
+    ) -> tuple[str, str, _tabs.Cleared]:
+        now = "blank" if self._blanked(driver) else "stuck"
+        return "about:blank", "", _tabs.Cleared(refused, now)
 
     @staticmethod
     def _url_of_failed_page(driver) -> str | None:

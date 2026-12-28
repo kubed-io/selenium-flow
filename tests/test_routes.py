@@ -809,6 +809,7 @@ STATUS_TABLE = (
         (faults.SiteLanded("click", None, "blank", None), 409),  # WS-104
         (faults.SiteMoved(None, "blank", None), 409),  # WS-105
         (faults.SiteUnread(None), 409),
+        (faults.PageUnopened(), 409),  # WS-104
     ]
     + [(faults.NodeRefused("it said no", blamed=True), 400)]
     + [(faults.NodeRefused("it said no", blamed=False), 503)]

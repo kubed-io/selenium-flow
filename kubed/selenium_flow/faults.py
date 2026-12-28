@@ -250,6 +250,19 @@ def note_moved(
     exc.add_note(f"{MOVED_NOTE}{change['tab']}{where} {when} this call.")
 
 
+class PageUnopened(Conflict):
+    """A new browser's first page failed where its URL cannot be read, with
+    sites lists set: a 409. A fixed sentence, because the browser's own words
+    may quote a page the lists refuse."""
+
+    def __init__(self):
+        super().__init__(
+            "the page could not be opened, and where it stopped cannot be checked "
+            "against this workspace's sites lists: retry with another url, or "
+            "open_session(fresh=true)"
+        )
+
+
 class NoSession(ValueError):
     """The caller's workspace has no session open: a 400, since the fix is the
     caller's — call ``open_session`` — unless the call says otherwise

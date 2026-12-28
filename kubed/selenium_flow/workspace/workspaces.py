@@ -200,6 +200,11 @@ CLEARED_LED = (
     "the page this session was on leads to {site}, which this workspace may not "
     "visit, so the browser opened on about:blank"
 )
+# And for one whose tab would not leave it.
+CLEARED_STUCK = (
+    "the page this session was on leads to {site}, which this workspace may not "
+    f"visit, and that tab {faults.CLEARED['stuck']}"
+)
 
 
 # `remember`'s "leave who opened it alone": a silent reopen after a reap is the
@@ -639,6 +644,9 @@ class Workspaces:
         # TTL (the default for a store without `ttl`).
         ttl = getattr(self.store, "ttl", DEFAULT_TTL_SECONDS)
         self.origins = Origins(ttl=ttl)
+        # A browser whose tab would not leave a refused page, and what stands
+        # for that tab: an open's join reads the record, which does not hold it.
+        self._stuck: dict[str, str] = {}
         self.scrubber = Scrubber(catalogue, capture, origins=self.origins, ttl=ttl)
         self.origins.listen(self.scrubber.changed)
 
@@ -935,7 +943,15 @@ class Workspaces:
             refused = self.sites_rule(key).refusal(url)
         except ValueError:
             return OFF_SITES_UNREAD
-        return None if refused is None else OFF_SITES.format(site=refused.site)
+        return None if refused is None else self._off(refused)
+
+    @staticmethod
+    def _off(refused: faults.SiteRefused | None) -> str:
+        """What stands for a tab on a page ``refused``, None when its host
+        could not be read (WS-107)."""
+        if refused is None:
+            return OFF_SITES_UNREAD
+        return OFF_SITES.format(site=refused.site)
 
     def _shown_tabs(self, key: str, change: dict) -> dict:
         """What a tab check found, with no URL or title of a refused page."""
@@ -977,10 +993,17 @@ class Workspaces:
             return None, CLEARED.format(site=refused.site)
         return page, None
 
+    def _note_stuck(self, browser: str, left: tabs_module.Cleared | None) -> None:
+        if left is not None and left.now == "stuck":
+            self._stuck[browser] = self._off(left.refused)
+
     @staticmethod
     def _led(left: tabs_module.Cleared) -> str:
         """The `cleared` sentence for a remembered page whose landing ``left``
         a page the lists refuse (WS-103)."""
+        if left.now == "stuck":
+            site = left.refused.site if left.refused else faults.UNREAD_PAGE
+            return CLEARED_STUCK.format(site=site)
         if left.refused is None:
             return CLEARED_UNREAD
         return CLEARED_LED.format(site=left.refused.site)
@@ -1442,7 +1465,7 @@ class Workspaces:
             name,
             replay,
             url=page or None,
-            **({"judge": rule.refusal} if rule.bounds else {}),
+            **({"judge": rule.refusal, "remembered": True} if rule.bounds else {}),
             version_from=settings_module.version_from(sources),
             **(self._recorded(name, replay) if replay.get("record") else {}),
             **({"site_data": saved} if saved else {}),
@@ -1473,6 +1496,7 @@ class Workspaces:
             ran=opened.get("ran"),
         )
         if kept == opened["session_id"]:
+            self._note_stuck(kept, opened.get("left"))
             # The same workspace on the same pages: the reaped browser's secret
             # forms carry over, and the new one starts unframed on the page it
             # reopened at.
@@ -1779,6 +1803,8 @@ class Workspaces:
             return {tabs_module.CLEARING: tabs_module.Clearing((stuck,), None)}
         clearing = change.get(tabs_module.CLEARING)
         if clearing is not None:
+            if all(tab.now != "stuck" for tab in clearing.tabs):
+                self._stuck.pop(session_id, None)
             self.origins.framed(name, session_id, False)
             self.origins.arrived(name, session_id, clearing.url)
             for tab in clearing.tabs:
@@ -2179,6 +2205,9 @@ class Workspaces:
             told, page, moved = self._touch(
                 name, *pages, browser=browser, since=since, deliver=deliver
             )
+            # A page reported from it: its tab is no longer stuck.
+            if browser and any(pages):
+                self._stuck.pop(browser, None)
             if hint and page:
                 self._hint(result, name, page, scrubbed=True)
         if told:
@@ -2471,7 +2500,7 @@ class Workspaces:
             settings,
             url=url or inherited,
             version_from=resolved.version_from,
-            **({"judge": rule.refusal} if rule.bounds else {}),
+            **({"judge": rule.refusal, "remembered": not url} if rule.bounds else {}),
             **(self._recorded(name, settings) if settings.get("record") else {}),
             **({"site_data": saved} if saved else {}),
             **settings,
@@ -2515,6 +2544,8 @@ class Workspaces:
             # earlier browser captured is not this one's.
             self.capture.discard(name)
         self._told("opened", name, kept, _kind(settings), timeout)
+        left = opened.get("left")
+        self._note_stuck(kept, left)
         noted = None
         if settings.get("record"):
             try:
@@ -2530,7 +2561,7 @@ class Workspaces:
                     faults.message(exc),
                 )
                 noted = f"this recording cannot be filed: {type(exc).__name__}"
-        if left := opened.get("left"):
+        if left:
             if url:
                 # The caller named it: said as any landing is, now that the
                 # browser is bound and the session can go on from it.
@@ -2551,9 +2582,13 @@ class Workspaces:
         told, _ = self.scrubber.result(name, kept, told, [landed])
         if cleared:
             told["cleared"] = cleared
+        if off := self._stuck.get(kept):
+            # Shown as any refused tab is (WS-107).
+            del told["title"]
+            told.update(url="", off_sites=off)
         # The page it opened on, new or remembered, is new to this caller in
         # this browser.
-        self._hint(told, name, told.get("url"), scrubbed=True)
+        self._hint(told, name, told.get("url") or None, scrubbed=True)
         return self._named(key, told, subject_of(caller.principal))
 
     def _joinable(
@@ -2871,7 +2906,8 @@ class Workspaces:
         }
         if note is not None:
             held["note"] = note
-        if off := self.off_sites(name, held["url"]):
+        stuck = self._stuck.get(record.session_id) if record else None
+        if off := stuck or self.off_sites(name, held["url"]):
             held.update(url="", off_sites=off)
         for key in ("width", "height"):
             if key in settings:
