@@ -177,6 +177,14 @@ def names_url(tool: str, arguments: Mapping) -> bool:
     return str(arguments.get("action", "list")).strip().lower() == "open"
 
 
+def _named(clearing: Clearing) -> tuple[faults.SiteRefused | None, str]:
+    """What a sentence says of ``clearing``: the first tab's site, and that it
+    is stuck when any tab is, since the browser then has to be ended."""
+    first = clearing.tabs[0]
+    stuck = any(c.now == "stuck" for c in clearing.tabs)
+    return first.refused, "stuck" if stuck else first.now
+
+
 def refuse_moved(change: dict, names_url: bool) -> None:
     """Refuse a call, before it acts, when the check before it cleared a tab
     (WS-105). One that names a URL goes on, unless a tab would not clear."""
@@ -185,8 +193,7 @@ def refuse_moved(change: dict, names_url: bool) -> None:
         return
     if names_url and all(c.now != "stuck" for c in clearing.tabs):
         return
-    first = clearing.tabs[0]
-    exc = faults.SiteMoved(first.refused, first.now, clearing.url)
+    exc = faults.SiteMoved(*_named(clearing), clearing.url)
     faults.note_moved(exc, change, {}, ran=False)
     raise exc
 
@@ -203,8 +210,7 @@ def refuse_landed(change: dict, tool: str, failure: BaseException | None) -> Non
             "a call that landed off the sites lists failed too: %s",
             type(failure).__name__,
         )
-    first = clearing.tabs[0]
-    raise faults.SiteLanded(tool, first.refused, first.now, clearing.url) from None
+    raise faults.SiteLanded(tool, *_named(clearing), clearing.url) from None
 
 
 def merged(result, before: dict, after: dict):

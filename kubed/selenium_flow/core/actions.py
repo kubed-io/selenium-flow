@@ -136,6 +136,12 @@ def _verdict(
     return False, None
 
 
+def _shown(judge: Callable[[str], SiteRefused | None] | None, url: str | None):
+    """``url``, or None when ``judge`` refuses it: a refused page's URL is
+    never part of an answer (WS-102)."""
+    return None if judge is not None and _verdict(judge, url)[0] else url
+
+
 def run_script(driver, script: str):
     """``driver.execute_script``, raising `ScriptTimedOut` when the script ran
     out of time.
@@ -401,60 +407,87 @@ class Actions:
 
         With ``judge``, which refuses a URL off the workspace's sites lists,
         the tabs are judged too and a refused one is cleared (`_judged`), said
-        under `tabs.CLEARING`. ``after`` marks the check after a call.
+        under `tabs.CLEARING`. ``after`` marks the check after a call. Nothing
+        it answers carries the URL of a refused page, and a judged check that
+        fails says a tab is stuck, so the call is refused.
         """
+        if not after:
+            # Kept again by a judged check alone: an older one would make a tab
+            # an earlier call opened look like this call's.
+            self.began.pop(session_id, None)
         with node_answering(), self._tab_channel(session_id) as channel:
             driver = self.grid.reconnect(session_id)
-            handles, tree = self._windows(session_id, driver, channel)
-            state = self.tabs.get(session_id)
-            current = None
-            if state is None:
-                try:
-                    current = driver.current_window_handle
-                except NoSuchWindowException:
-                    current = None
-            found, handles, tree, page = self._follow(
-                session_id, driver, channel, state, current, (handles, tree)
-            )
-            clearing = None
-            if judge is not None:
-                found, handles, tree, page, clearing = self._judged(
-                    session_id,
-                    driver,
-                    channel,
-                    judge,
-                    state,
-                    (found, handles, tree, page),
-                    after,
-                )
-            if found.moved or len(handles) > 1 or clearing:
-                # A person may have activated another tab since the last call.
-                self._front(session_id, found.handle, tree, channel)
+            try:
+                return self._checked(session_id, driver, channel, judge, after)
+            except Exception as exc:
+                if judge is None or isinstance(exc, NotFound) or lost(exc):
+                    raise
+                log.info("the tabs could not be judged: %s", type(exc).__name__)
+                unjudged = _tabs.Cleared(None, "stuck")
+                return {_tabs.CLEARING: _tabs.Clearing((unjudged,), None)}
 
-            answer: dict = {}
-            if found.opened:
-                followed = found.state.current
-                answer["opened"] = [
-                    {
-                        "tab": tab,
-                        "url": page.get("url")
+    def _checked(
+        self,
+        session_id: str,
+        driver,
+        channel,
+        judge: Callable[[str], SiteRefused | None] | None,
+        after: bool,
+    ) -> dict:
+        """`check_tabs` on the browser it reached."""
+        handles, tree = self._windows(session_id, driver, channel)
+        state = self.tabs.get(session_id)
+        current = None
+        if state is None:
+            try:
+                current = driver.current_window_handle
+            except NoSuchWindowException:
+                current = None
+        found, handles, tree, page = self._follow(
+            session_id, driver, channel, state, current, (handles, tree)
+        )
+        clearing = None
+        if judge is not None:
+            found, handles, tree, page, clearing = self._judged(
+                session_id,
+                driver,
+                channel,
+                judge,
+                state,
+                (found, handles, tree, page),
+                after,
+            )
+        if found.moved or len(handles) > 1 or clearing:
+            # A person may have activated another tab since the last call.
+            self._front(session_id, found.handle, tree, channel)
+
+        answer: dict = {}
+        if found.opened:
+            followed = found.state.current
+            answer["opened"] = [
+                {
+                    "tab": tab,
+                    "url": _shown(
+                        judge,
+                        page.get("url")
                         if tab == followed and found.moved
                         else (tree or {}).get(found.state.by_id(tab).handle),
-                    }
-                    for tab in found.opened
-                ]
-            if found.closed:
-                answer["closed"] = found.closed
-            if found.moved:
-                answer.update(
-                    tab=found.state.current,
-                    url=page.get("url"),
-                    title=page.get("title"),
-                    in_frame=False,
-                )
-            if clearing:
-                answer[_tabs.CLEARING] = clearing
-            return answer
+                    ),
+                }
+                for tab in found.opened
+            ]
+        if found.closed:
+            answer["closed"] = found.closed
+        if found.moved:
+            answer.update(
+                tab=found.state.current,
+                url=page.get("url"),
+                title=page.get("title"),
+                in_frame=False,
+            )
+        if clearing:
+            answer[_tabs.CLEARING] = clearing
+        return answer
 
     def _follow(
         self,
@@ -532,71 +565,108 @@ class Actions:
         stuck: set[str] = set()
         urls: dict[str, str | None] = {}
         strayed = False  # the driver was switched to read a tab
-        for _ in range(MOVE_ATTEMPTS):
-            live = set(handles)
-            acted = False
-            for tab in dict.fromkeys(due):
-                known = found.state.by_id(tab)
-                if known is None or known.handle in stuck:
-                    continue
-                handle = known.handle
-                listed = (tree or {}).get(handle)
-                read = page.get("url") if handle == found.handle else None
-                try:
-                    if not (listed or read):
-                        # The current tab is where the driver already is.
-                        strayed = strayed or handle != found.handle
-                        if strayed:
-                            self._onto(driver, handle)
-                        try:
-                            listed = driver.current_url
-                        except UnexpectedAlertPresentException:
-                            continue  # judged when a check can read it
-                    urls[handle] = listed or read
-                    bad, refused = _verdict(judge, listed, read)
-                    if not bad:
+        failed = False
+        try:
+            for _ in range(MOVE_ATTEMPTS):
+                live = set(handles)
+                acted = False
+                for tab in dict.fromkeys(due):
+                    known = found.state.by_id(tab)
+                    if known is None or known.handle in stuck:
                         continue
-                    self._onto(driver, handle)
-                    if handle in opened and len(live) > 1:
-                        done = self._answering(driver, driver.close)
-                        now = "closed" if done else "stuck"
+                    handle = known.handle
+                    listed = (tree or {}).get(handle)
+                    read = page.get("url") if handle == found.handle else None
+                    refused = None
+                    try:
+                        if not (listed or read):
+                            # The current tab is where the driver already is.
+                            strayed = strayed or handle != found.handle
+                            if strayed:
+                                self._onto(driver, handle)
+                            try:
+                                listed = driver.current_url
+                            except UnexpectedAlertPresentException:
+                                continue  # judged when a check can read it
+                        urls[handle] = listed or read
+                        bad, refused = _verdict(judge, listed, read)
+                        if not bad:
+                            continue
+                    except NoSuchWindowException:
+                        acted = True  # gone already: nothing to clear, list again
+                        continue
+                    except Exception as exc:
+                        if lost(exc):
+                            raise
+                        # Not judged, so cleared as a refused one is.
+                        log.info("a tab was not judged: %s", type(exc).__name__)
+                    try:
+                        self._onto(driver, handle)
+                        if handle in opened and len(live) > 1:
+                            done = self._answering(driver, driver.close)
+                            now = "closed" if done else "stuck"
+                        else:
+                            now = "blank" if self._blanked(driver) else "stuck"
+                    except NoSuchWindowException:
+                        acted = True
+                        continue
+                    except Exception as exc:
+                        if lost(exc):
+                            raise
+                        log.info("a tab was not cleared: %s", type(exc).__name__)
+                        now = "stuck"
+                    acted = True
+                    cleared.append(_tabs.Cleared(refused, now))
+                    if now == "closed":
+                        live.discard(handle)
+                    elif now == "blank":
+                        urls[handle] = "about:blank"
                     else:
-                        now = "blank" if self._blanked(driver) else "stuck"
-                except NoSuchWindowException:
-                    acted = True  # gone already: nothing to clear, list again
-                    continue
-                acted = True
-                cleared.append(_tabs.Cleared(refused, now))
-                if now == "closed":
-                    live.discard(handle)
-                elif now == "blank":
-                    urls[handle] = "about:blank"
-                else:
-                    stuck.add(handle)
-            if not acted:
-                break
-            found, handles, tree, page = self._follow(
-                session_id,
-                driver,
-                channel,
-                found.state,
-                None,
-                self._windows(session_id, driver, channel),
-                strayed=True,
-            )
-            new = {k.handle for k in found.state.known if k.tab in found.opened}
-            opened |= new
-            due = [found.state.current, *found.opened]
-        if strayed:
-            with contextlib.suppress(NoSuchWindowException):
+                        stuck.add(handle)
+                if not acted:
+                    break
+                found, handles, tree, page = self._follow(
+                    session_id,
+                    driver,
+                    channel,
+                    found.state,
+                    None,
+                    self._windows(session_id, driver, channel),
+                    strayed=True,
+                )
+                new = {k.handle for k in found.state.known if k.tab in found.opened}
+                opened |= new
+                due = [found.state.current, *found.opened]
+            if strayed:
+                with contextlib.suppress(NoSuchWindowException):
+                    self._onto(driver, found.handle)
+            moved = found.state.current != start.current or seeded_moved
+            if cleared and moved:
+                page = self._page_of_move(driver)
+        except Exception as exc:
+            # What was cleared is still said: a check that raised would read as
+            # one that passed.
+            if not cleared and (lost(exc) or isinstance(exc, NotFound)):
+                raise
+            log.info("judging the tabs stopped: %s", type(exc).__name__)
+            failed = True
+            if not cleared:
+                cleared.append(_tabs.Cleared(None, "stuck"))
+            with contextlib.suppress(Exception):
                 self._onto(driver, found.handle)
         if not after:
             self.began[session_id] = found.state
 
         end = found.state
         moved = end.current != start.current or seeded_moved
-        if cleared:
-            page = self._page_of_move(driver) if moved else {}
+        # A page that is not known to be allowed is never said.
+        hidden = (
+            failed
+            or found.handle in stuck
+            or (bool(page.get("url")) and _verdict(judge, page["url"])[0])
+        )
+        if hidden:
+            page = {"url": None, "title": None}
         net = _tabs.Reconciled(
             end,
             [k.tab for k in end.known if _tabs.tab_number(k.tab) >= start.next],
@@ -609,9 +679,14 @@ class Actions:
         )
         if not cleared:
             return net, handles, tree, page, None
-        url = (
-            page.get("url") or urls.get(found.handle) or (tree or {}).get(found.handle)
-        )
+        url = None
+        if not hidden:
+            url = _shown(
+                judge,
+                page.get("url")
+                or urls.get(found.handle)
+                or (tree or {}).get(found.handle),
+            )
         return net, handles, tree, page, _tabs.Clearing(tuple(cleared), url)
 
     def _blanked(self, driver) -> bool:

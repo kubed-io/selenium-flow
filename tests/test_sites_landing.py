@@ -213,7 +213,9 @@ def test_a_refused_page_under_a_dialog_is_cleared(actions, scripted, bidi):
 
 
 def test_a_tab_that_cannot_be_cleared_is_stuck(actions, scripted, bidi):
-    driver = _browser(actions, scripted, True)
+    driver = _browser(actions, scripted, bidi)
+    if not bidi:  # a dialog there before the check would hide the URL
+        driver.__dict__["dialog"] = None
     _tab(driver, "w1", BAD)
 
     def get(url):
@@ -232,17 +234,174 @@ def test_a_tab_that_cannot_be_cleared_is_stuck(actions, scripted, bidi):
 def test_a_popup_with_a_dialog_is_answered_and_closed(actions, scripted):
     driver = _browser(actions, scripted, True)
     _tab(driver, "w2", BAD)
-    close = driver.close
-
-    def closing():
-        if driver.dialog is not None:
-            raise UnexpectedAlertPresentException("dialog open")
-        close()
-
-    driver.__dict__["close"] = closing
     driver.__dict__["dialog"] = "stay"
     assert _verdicts(_check(actions)) == [("blocked.example", "closed")]
     assert list(driver.pages) == ["w1"]
+
+
+def _unclosable(driver):
+    def close():
+        driver.log.append(("close",))
+        raise WebDriverException("could not close https://blocked.example/secret")
+
+    driver.__dict__["close"] = close
+
+
+def _says_nothing_of_the_page(answer):
+    """No path out of the check: the answer, the clearing, the refusals."""
+    assert "secret" not in repr(answer)
+    for names in (False, True):
+        try:
+            refuse_moved(answer, names)
+        except faults.SiteMoved as exc:
+            assert "secret" not in faults.message(exc) + repr(vars(exc))
+    with pytest.raises(faults.SiteLanded) as caught:
+        refuse_landed(answer, "click", None)
+    assert "secret" not in str(caught.value) + repr(vars(caught.value))
+
+
+@pytest.mark.parametrize("after", [False, True], ids=["before", "after"])
+def test_a_popup_that_cannot_be_closed_is_stuck_and_its_url_is_not_said(
+    actions, scripted, bidi, after
+):
+    driver = _browser(actions, scripted, bidi)
+    _unclosable(driver)
+    _tab(driver, "w2", BAD)
+    answer = _check(actions, after=after)
+    assert _verdicts(answer) == [("blocked.example", "stuck")]
+    assert answer["tab"] == "t2"
+    assert answer["url"] is None and answer["title"] is None
+    assert answer[CLEARING].url is None
+    assert answer["opened"] == [{"tab": "t2", "url": None}]
+    _says_nothing_of_the_page(answer)
+
+
+def test_a_page_still_unjudged_after_the_last_round_has_no_url(actions, scripted, bidi):
+    """A page that opens another popup each time one is closed."""
+    driver = _browser(actions, scripted, bidi)
+    close = driver.close
+
+    def closing():
+        close()
+        driver.__dict__["opened"] += 1
+        _tab(driver, f"w{driver.opened + 1}", BAD)
+
+    driver.__dict__["close"] = closing
+    _tab(driver, "w2", BAD)
+    answer = _check(actions, after=True)
+    assert [c.now for c in answer[CLEARING].tabs] == ["closed"] * 3
+    assert answer["url"] is None and answer["title"] is None
+    assert answer[CLEARING].url is None
+    assert [o["url"] for o in answer["opened"]] == [None]
+    _says_nothing_of_the_page(answer)
+
+
+def test_a_popup_opened_during_a_clearing_is_judged(actions, scripted, bidi):
+    driver = _browser(actions, scripted, bidi)
+    close = driver.close
+
+    def closing():
+        close()
+        driver.__dict__["close"] = close
+        _tab(driver, "w3", BAD)
+
+    driver.__dict__["close"] = closing
+    _tab(driver, "w2", BAD)
+    answer = _check(actions, after=True)
+    assert list(driver.pages) == ["w1"] and driver.current == "w1"
+    assert [c.now for c in answer[CLEARING].tabs] == ["closed", "closed"]
+
+
+# ---- a check that goes wrong fails closed -------------------------------------
+
+
+def test_a_tab_that_cannot_be_read_is_cleared_and_the_rest_judged(actions, scripted):
+    """The call's own tab hangs after a popup of its was closed."""
+    driver = _browser(actions, scripted, False)
+    _tab(driver, "w1", BAD)
+    _tab(driver, "w2", OK)
+    _tab(driver, "w3", BAD)
+    driver.hangs.add("w1")
+    answer = _check(actions, after=True)
+    assert driver.pages["w1"][0] == BLANK and list(driver.pages) == ["w1", "w2"]
+    assert driver.current == "w1" and _current(actions) == "t1"
+    assert _verdicts(answer) == [("blocked.example", "closed"), (None, "blank")]
+    _says_nothing_of_the_page(answer)
+
+
+def test_a_popup_that_cannot_be_read_does_not_spare_the_others(actions, scripted):
+    driver = _browser(actions, scripted, False)
+    _tab(driver, "w2", OK)
+    _tab(driver, "w3", BAD)
+    _tab(driver, "w4", OK)
+    driver.hangs.add("w2")
+    answer = _check(actions, after=True)
+    assert list(driver.pages) == ["w1", "w4"] and driver.current == "w4"
+    assert _verdicts(answer) == [(None, "closed"), ("blocked.example", "closed")]
+
+
+@pytest.mark.parametrize("said", ["the listing failed", "tab crashed"])
+def test_a_failure_after_a_clearing_still_reports_it(actions, scripted, said):
+    driver = _browser(actions, scripted, False)
+    close = driver.close
+
+    def closing():
+        close()
+        driver.__dict__["switch_to"] = _Failing(WebDriverException(said))
+
+    driver.__dict__["close"] = closing
+    _tab(driver, "w2", BAD)
+    answer = _check(actions)
+    assert _verdicts(answer) == [("blocked.example", "closed")]
+    assert answer[CLEARING].url is None
+    _says_nothing_of_the_page(answer)
+
+
+@pytest.mark.parametrize(
+    "failure", [WebDriverException(BAD), ConnectionError(BAD)], ids=["driver", "net"]
+)
+def test_a_check_that_cannot_reach_a_tab_refuses(actions, scripted, failure):
+    """The switch to a popup fails before anything is judged."""
+    driver = _browser(actions, scripted, False)
+    _tab(driver, "w2", BAD)
+    driver.__dict__["switch_to"] = _Failing(failure)
+    answer = _check(actions, after=True)
+    assert _verdicts(answer) == [(None, "stuck")]
+    _says_nothing_of_the_page(answer)
+
+
+class _Failing:
+    """A ``switch_to`` whose every switch raises."""
+
+    def __init__(self, failure):
+        self.failure = failure
+
+    def window(self, handle):
+        raise self.failure
+
+
+@pytest.mark.parametrize("kind", ["landed", "moved"])
+def test_a_stuck_tab_behind_the_one_named_still_says_to_end_the_browser(kind):
+    change = _change("blank", "stuck")
+    with pytest.raises(faults.Conflict) as caught:
+        if kind == "landed":
+            refuse_landed(change, "click", None)
+        else:
+            refuse_moved(change, True)
+    assert "could not be cleared: end this browser with end_browser. " in str(
+        caught.value
+    )
+    assert caught.value.site == "blocked.example"
+
+
+def test_a_check_before_that_judges_nothing_forgets_what_began(actions, scripted):
+    """A person held the browser for the check before and let go mid-call."""
+    driver = _browser(actions, scripted, True)
+    actions.tab("abc", "open", url=OK)
+    actions.check_tabs("abc")
+    _tab(driver, "w2", BAD)
+    assert _verdicts(_check(actions, after=True)) == [("blocked.example", "blank")]
+    assert list(driver.pages) == ["w1", "w2"]
 
 
 def test_a_lost_node_while_blanking_still_raises(actions, scripted):

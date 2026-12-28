@@ -27,6 +27,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from pydantic import ConfigDict, TypeAdapter
 from selenium.common.exceptions import (
     NoSuchWindowException,
+    TimeoutException,
     UnexpectedAlertPresentException,
 )
 
@@ -958,11 +959,14 @@ class ScriptedDriver:
     on the log's order, or on whether an entry is there at all.
 
     ``dialog`` is the text of an open native dialog, or None: while it is open,
-    reading ``current_url`` or ``title``, and ``get``, raise
-    ``UnexpectedAlertPresentException`` as a real driver does. ``scripts`` maps a substring of a script to what
-    ``execute_script`` returns for it, first match winning, else None. ``element``
-    is what every locator finds, and ``focused`` what ``switch_to.active_element``
-    answers: the same element unless a test sets another.
+    reading ``current_url`` or ``title``, ``get`` and ``close`` raise
+    ``UnexpectedAlertPresentException`` as a real driver does. ``hangs`` holds
+    the handles whose page never answers: ``current_url`` raises
+    ``TimeoutException`` there. ``scripts`` maps a substring of a script to
+    what ``execute_script`` returns for it, first match winning, else None.
+    ``element`` is what every locator finds, and ``focused`` what
+    ``switch_to.active_element`` answers: the same element unless a test sets
+    another.
 
     ``pages`` maps each open window handle to its ``(url, title)`` and
     ``current`` is the handle the driver is on: a test opens a popup by adding
@@ -997,6 +1001,7 @@ class ScriptedDriver:
         d["current"], d["opened"] = "w1", 1
         d["frames"] = 0
         d["dialog"] = dialog
+        d["hangs"] = set()
         d["scripts"] = dict(scripts or {})
         d["window"] = {"width": window[0], "height": window[1]}
         d["session_id"] = session_id
@@ -1030,6 +1035,8 @@ class ScriptedDriver:
         self.log.append(("current_url",))
         if self.dialog is not None:
             raise UnexpectedAlertPresentException("dialog open")
+        if self.current in self.hangs:
+            raise TimeoutException("the page did not answer")
         return self._page()[0]
 
     @property
@@ -1053,6 +1060,8 @@ class ScriptedDriver:
 
     def close(self):
         self.log.append(("close",))
+        if self.dialog is not None:
+            raise UnexpectedAlertPresentException("dialog open")
         self.pages.pop(self.current, None)
 
     def get(self, url):
@@ -1061,6 +1070,7 @@ class ScriptedDriver:
             raise UnexpectedAlertPresentException("dialog open")
         self._page()
         self.__dict__["_url"] = url
+        self.hangs.discard(self.current)  # the page that hung is gone
         self._page()  # ``pages`` too, which a channel's ``getTree`` reads
 
     def execute_script(self, script, *args):
