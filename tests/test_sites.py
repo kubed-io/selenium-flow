@@ -193,3 +193,54 @@ def test_a_refused_file_allows_nothing(configs, tmp_path):
     write(tmp_path, "sites:\n  allow: []\n")
     refused = configs.sites(NAME).refusal("https://example.com/")
     assert str(refused) == ALLOW.format("example.com") + f": {CONFIG_URL}"
+
+
+@pytest.mark.parametrize(
+    "lists, site, reached",
+    [
+        ({}, "example.com", True),
+        ({"allow": ["example.com"]}, "example.com", True),
+        ({"allow": ["example.com"]}, "other.example", False),
+        ({"allow": ["*.example.com"]}, "app.example.com", True),
+        ({"allow": ["*.example.com"]}, "a.b.example.com", True),
+        ({"allow": ["*.example.com"]}, "example.com", False),
+        ({"allow": ["*.example.com"]}, "notexample.com", False),
+        ({"allow": ["app.example.com"]}, "*.example.com", True),
+        ({"allow": ["example.com"]}, "*.example.com", False),
+        ({"allow": ["*.example.com"]}, "*.example.com", True),
+        ({"allow": ["*.a.example.com"]}, "*.example.com", True),
+        ({"allow": ["*.example.com"]}, "*.a.example.com", True),
+        ({"allow": ["*.example.org"]}, "*.example.com", False),
+        ({"allow": ["example.com:8443"]}, "example.com", True),
+        ({"allow": ["example.com"]}, "example.com:8443", True),
+        ({"allow": ["example.com:8443"]}, "example.com:443", False),
+        ({"allow": ["faß.de"]}, "xn--fa-hia.de", True),
+        ({"block": ["example.org"]}, "example.com", True),
+        ({"block": ["example.com"]}, "example.com", False),
+        ({"block": ["example.com"]}, "example.com:8443", False),
+        ({"block": ["example.com"]}, "*.example.com", True),
+        ({"block": ["example.com:443"]}, "example.com", True),
+        ({"block": ["example.com:443"]}, "example.com:443", False),
+        ({"block": ["*.example.com"]}, "app.example.com", False),
+        ({"block": ["*.example.com"]}, "example.com", True),
+        ({"block": ["*.example.com"]}, "*.example.com", False),
+        ({"block": ["*.example.com"]}, "*.a.example.com", False),
+        ({"block": ["*.a.example.com"]}, "*.example.com", True),
+        ({"block": ["app.example.com"]}, "*.example.com", True),
+        ({"block": ["example.com:80", "example.com:443"]}, "example.com", True),
+        ({"allow": ["example.com"], "block": ["example.com"]}, "example.com", False),
+        (
+            {"allow": ["*.example.com"], "block": ["bad.example.com"]},
+            "bad.example.com",
+            False,
+        ),
+        # An allow overlap that a block removes in part still reads as reachable.
+        (
+            {"allow": ["app.example.com"], "block": ["app.example.com"]},
+            "*.example.com",
+            True,
+        ),
+    ],
+)
+def test_which_of_a_flows_sites_can_be_visited(lists, site, reached):
+    assert rule(**lists).reaches(parse_site(site)) is reached

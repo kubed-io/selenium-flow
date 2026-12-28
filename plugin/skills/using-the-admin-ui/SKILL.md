@@ -7,13 +7,15 @@ description: Use when a person asks about selenium-flow's admin page or wants ad
 
 The admin page is selenium-flow's web page for people: a person signs in there
 to watch and tidy what agents do. An agent needs it for its own task only when
-its workspace's config is refused.
+its workspace's config is refused, or when its sites lists keep out a site the
+task needs.
 
 | When | Read |
 |---|---|
 | What the page has, what each tab and button does, a flow moved into or out of the shared library, a route to open | `references/ADMIN_UI.md` |
 | Signing in with the token or OIDC, a sign-in refused | `references/ADMIN_SIGN_IN.md` |
 | A workspace's config (`workspace.yaml`, `flows.global`, `config_url`), an invalid config | `references/WORKSPACE_CONFIG.md` |
+| The sites lists (`sites.allow`, `sites.block`), a URL refused as off the lists, a flow that can't be reached here | `references/WORKSPACE_CONFIG.md`, *The sites lists* |
 | A person watching or taking over a browser in Live | `references/LIVE_VIEW.md` |
 | Being asked to do the admin work yourself | `references/AGENT_AS_ADMIN.md`, before anything else |
 

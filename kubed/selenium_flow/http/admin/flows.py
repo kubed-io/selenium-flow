@@ -18,6 +18,7 @@ from ...flows import tags as flowtags
 from ...flows import template
 from ...flows.shape import Shape
 from ...names import GLOBAL_WORKSPACE, library_of, valid_name
+from ...workspace.sites import SitesRule
 from .. import answer
 from .workspaces import flows_revision, library, revision
 
@@ -84,10 +85,15 @@ def mount(mcp, flow_store, schemas, prefix, guarded, changes, configs=None) -> N
                 configs.revision(workspace) if configs is not None else "",
             )
         )
+
+        def listed() -> dict:
+            rule = SitesRule.EVERYWHERE
+            if configs is not None:
+                rule = configs.sites(workspace)
+            return flowapi.catalogue(flow_store, workspace, rule, True)
+
         try:
-            payload = await run_in_threadpool(
-                flowapi.catalogue, flow_store, workspace, True
-            )
+            payload = await run_in_threadpool(listed)
         except Exception as exc:  # noqa: BLE001 - errors.py says what it means
             return answer.refused(exc, f"flows for {key}", log)
         return JSONResponse(

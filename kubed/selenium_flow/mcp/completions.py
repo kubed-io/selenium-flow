@@ -18,6 +18,7 @@ from kubed.mcp.protocol import PromptReference
 
 from ..faults import Traceback
 from ..flows import api as flowapi
+from ..workspace.sites import SitesRule
 from . import clients
 
 log = logging.getLogger(__name__)
@@ -34,7 +35,10 @@ async def _flow_names(store) -> list[str]:
         return []
     library = clients.caller().library  # on the request, before the thread
     try:
-        listing = await anyio.to_thread.run_sync(flowapi.catalogue, store, library)
+        # Names only, so no mark is read and no config is.
+        listing = await anyio.to_thread.run_sync(
+            flowapi.catalogue, store, library, SitesRule.EVERYWHERE
+        )
     except Exception as exc:  # noqa: BLE001 - no names is still an answer
         log.debug("no flow completions:\n%s", Traceback(exc))
         return []

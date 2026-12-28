@@ -101,6 +101,33 @@ def site_matches(site: Site, host: str, port: int) -> bool:
     return host.endswith("." + site.host) if site.wildcard else host == site.host
 
 
+def sites_overlap(a: Site, b: Site) -> bool:
+    """Whether some host and port matches both."""
+    if a.port is not None and b.port is not None and a.port != b.port:
+        return False
+    if a.wildcard and b.wildcard:
+        return a.host == b.host or _under(a.host, b.host) or _under(b.host, a.host)
+    if a.wildcard:
+        return _under(b.host, a.host)
+    if b.wildcard:
+        return _under(a.host, b.host)
+    return a.host == b.host
+
+
+def site_covers(entry: Site, site: Site) -> bool:
+    """Whether ``entry`` matches every host and port ``site`` matches."""
+    if entry.port is not None and entry.port != site.port:
+        return False
+    if not entry.wildcard:
+        return not site.wildcard and entry.host == site.host
+    # A wildcard site's subdomains are under the entry when its own host is.
+    return _under(site.host, entry.host) or (site.wildcard and site.host == entry.host)
+
+
+def _under(host: str, apex: str) -> bool:
+    return host.endswith("." + apex)
+
+
 def _declared(document, key: str):
     """The list under ``key``, or None when absent (missing or null)."""
     return document.get(key) if isinstance(document, Mapping) else None
