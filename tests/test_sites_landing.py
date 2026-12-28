@@ -7,10 +7,11 @@ window in ``driver.pages`` is a tab, and moving its URL is the page moving.
 import pytest
 from selenium.common.exceptions import (
     InvalidSessionIdException,
+    TimeoutException,
     UnexpectedAlertPresentException,
     WebDriverException,
 )
-from urllib3.exceptions import ProtocolError
+from urllib3.exceptions import MaxRetryError, ProtocolError, ReadTimeoutError
 
 from kubed.selenium_flow import errors, faults
 from kubed.selenium_flow.core.tabs import (
@@ -452,6 +453,120 @@ def test_a_store_that_fails(actions, scripted, monkeypatch, op, after):
         with pytest.raises(_NoStore):
             _check(actions)
     assert _verdicts(_check(actions)) == [("blocked.example", "closed")]
+
+
+def _wedged(driver, handle):
+    """``handle``'s page answers no read, and the tab will not close or move.
+
+    Returns what mends it."""
+    close, get = driver.close, driver.get
+    driver.hangs.add(handle)
+
+    def stuck(act):
+        def asked(*args):
+            if driver.current == handle:
+                raise TimeoutException("the page did not answer")
+            return act(*args)
+
+        return asked
+
+    driver.__dict__["close"], driver.__dict__["get"] = stuck(close), stuck(get)
+
+    def mend():
+        driver.hangs.discard(handle)
+        driver.__dict__["close"], driver.__dict__["get"] = close, get
+
+    return mend
+
+
+def _refused_even_with_a_url(answer):
+    with pytest.raises(faults.SiteMoved) as caught:
+        refuse_moved(answer, True)
+    assert "end this browser with end_browser" in str(caught.value)
+
+
+def test_a_fault_after_a_clearing_before_a_call_still_refuses_it(actions, scripted):
+    driver = _browser(actions, scripted, False)
+    _tab(driver, "w2", BAD)
+    _tab(driver, "w3", BAD)
+    mend = _wedged(driver, "w2")
+    answer = _check(actions)
+    assert _verdicts(answer) == [("blocked.example", "closed"), (None, "stuck")]
+    _refused_even_with_a_url(answer)
+    mend()
+    assert _verdicts(_check(actions)) == [("blocked.example", "closed")]
+    assert list(driver.pages) == ["w1"]
+
+
+def test_a_tab_that_hangs_beside_refused_popups_spares_none(actions, scripted):
+    driver = _browser(actions, scripted, False)
+    _tab(driver, "w2", OK)
+    _tab(driver, "w3", BAD)
+    _tab(driver, "w4", BAD)
+    driver.hangs.add("w2")
+    answer = _check(actions)
+    assert list(driver.pages) == ["w1"]
+    assert [c.now for c in answer[CLEARING].tabs] == ["closed"] * 3
+
+
+@pytest.mark.parametrize("handle", ["w1", "w2"], ids=["own-tab", "popup"])
+@pytest.mark.parametrize("ends", ["answers", "closes"])
+def test_a_tab_that_hangs_refuses_until_it_answers_or_is_gone(
+    actions, scripted, handle, ends
+):
+    driver = _browser(actions, scripted, False)
+    _tab(driver, "w2", OK)
+    if handle == "w1":
+        _check(actions)
+        actions.tab("abc", "switch", id="t1")
+    mend = _wedged(driver, handle)
+    for _ in range(2):
+        answer = _check(actions)
+        assert _verdicts(answer) == [(None, "stuck")]
+        _refused_even_with_a_url(answer)
+    if ends == "answers":
+        mend()
+    else:
+        del driver.pages[handle]
+    assert CLEARING not in _check(actions)
+    assert CLEARING not in _check(actions, after=True)
+
+
+def test_a_popup_left_stuck_is_judged_again_from_another_tab(actions, scripted):
+    driver = _browser(actions, scripted, False)
+    _tab(driver, "w2", BAD)
+    _tab(driver, "w3", OK)
+    mend = _wedged(driver, "w2")
+    assert _verdicts(_check(actions)) == [(None, "stuck")]
+    assert _current(actions) == "t3"
+    mend()
+    assert _verdicts(_check(actions)) == [("blocked.example", "closed")]
+    assert list(driver.pages) == ["w1", "w3"]
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        ReadTimeoutError(None, "/", "read timed out"),
+        MaxRetryError(None, "/", ReadTimeoutError(None, "/", "read timed out")),
+    ],
+    ids=["read", "retried"],
+)
+def test_a_read_that_times_out_is_the_tabs_not_the_grids(actions, scripted, failure):
+    driver = _browser(actions, scripted, False)
+    _tab(driver, "w2", BAD)
+    driver.raising["current_url"] = failure  # on every tab
+    assert _verdicts(_check(actions))[0] == (None, "closed")
+
+
+def test_ending_the_browser_forgets_what_was_left(actions, scripted, monkeypatch):
+    driver = _browser(actions, scripted, False)
+    monkeypatch.setattr(actions.grid, "quit", lambda session_id: None)
+    _tab(driver, "w2", BAD)
+    _wedged(driver, "w2")
+    _check(actions)
+    actions.end_browser("abc")
+    assert not actions.unjudged
 
 
 class _Failing:

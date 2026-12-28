@@ -18,6 +18,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+import requests
 from selenium.common.exceptions import (
     ElementClickInterceptedException,
     NoSuchWindowException,
@@ -29,6 +30,7 @@ from selenium.common.exceptions import (
 from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.common.print_page_options import PrintOptions
+from urllib3.exceptions import MaxRetryError, ReadTimeoutError
 
 from ..bidi.connection import REPLY_TIMEOUT, BidiError, MessageTooBig
 from ..capture import NETWORK_LISTINGS, NETWORK_URI, network_request_at
@@ -122,6 +124,14 @@ BODY_ANSWERS = {
 def _gone(exc: BaseException) -> bool:
     """Whether ``exc`` says there is no browser, or no tab, left to judge."""
     return isinstance(exc, (*GONE, NotFound)) or lost(exc)
+
+
+def _unreachable(exc: BaseException) -> bool:
+    """Whether ``exc`` says the browser or the Grid cannot be reached. An
+    answer that did not come in time does not: one hung tab does that."""
+    cause = exc.reason if isinstance(exc, MaxRetryError) else exc
+    late = (ReadTimeoutError, requests.ReadTimeout)
+    return isinstance(exc, UNAVAILABLE) and not isinstance(cause, late)
 
 
 def _verdict(
@@ -311,6 +321,9 @@ class Actions:
         # The tabs as the judged check before a call left them, so the one after
         # knows which the call opened.
         self.began: dict[str, _tabs.TabState] = {}
+        # The handles a judged check could not judge or clear, each with whether
+        # it was an opened tab, so the next one does not take them for known.
+        self.unjudged: dict[str, dict[str, bool]] = {}
         # `read_file(uri, workspace)` reads a file for `upload_file(file=...)`.
         # Absent, naming a file is refused.
         self.read_file = read_file
@@ -455,7 +468,13 @@ class Actions:
         clearing = None
         try:
             found, handles, tree, page = self._follow(
-                session_id, driver, channel, state, current, (handles, tree)
+                session_id,
+                driver,
+                channel,
+                state,
+                current,
+                (handles, tree),
+                judging=judge is not None,
             )
             if judge is not None:
                 found, handles, tree, page, clearing = self._judged(
@@ -516,12 +535,15 @@ class Actions:
         windows: tuple[list[str], dict | None],
         *,
         strayed: bool = False,
+        judging: bool = False,
     ) -> tuple[_tabs.Reconciled, list[str], dict | None, dict]:
         """Reconcile ``state`` with the ``windows`` listed, put the driver on
         the current tab, keep the state and read a page the session moved to.
 
         ``strayed`` says the driver may be on another window whatever the
-        state says, so it is put back even on a browser with one tab.
+        state says, so it is put back even on a browser with one tab. With
+        ``judging``, a page whose answer is late is null like any unread one:
+        the judging is what deals with a tab that hangs.
         """
         handles, tree = windows
         for attempt in range(MOVE_ATTEMPTS):
@@ -530,7 +552,15 @@ class Actions:
                 if strayed or found.moved or len(handles) > 1:
                     self._onto(driver, found.handle)
                 self.tabs.set(session_id, found.state)
-                page = self._page_of_move(driver) if found.moved else {}
+                try:
+                    page = self._page_of_move(driver) if found.moved else {}
+                except NoSuchWindowException:
+                    raise
+                except Exception as exc:
+                    if not judging or _gone(exc) or _unreachable(exc):
+                        raise
+                    log.info("a tab's page was not read: %s", type(exc).__name__)
+                    page = {"url": None, "title": None}
                 break
             except NoSuchWindowException:
                 # A popup closed itself before we got to it: look again from
@@ -555,6 +585,7 @@ class Actions:
 
         The current tab, and with ``after`` the tab the call began on and each
         one numbered since it began; else each this check found opened. After a
+        Whatever an earlier check left unjudged is judged too. After a
         clearing the windows are listed again and the tab the session moved to
         is judged in turn, `MOVE_ATTEMPTS` rounds at most. What ``followed``
         becomes compares ``start`` with the end, so a popup opened and closed
@@ -571,9 +602,12 @@ class Actions:
             if k.tab in found.opened
             or (began and _tabs.tab_number(k.tab) >= began.next)
         }
+        left = self.unjudged.get(session_id, {})
+        opened |= {handle for handle, was in left.items() if was}
         due = [found.state.current]
         if began:
             due.append(began.current)
+        due += [k.tab for k in found.state.known if k.handle in left]
         due += sorted(
             (k.tab for k in found.state.known if k.handle in opened),
             key=_tabs.tab_number,
@@ -583,6 +617,8 @@ class Actions:
         urls: dict[str, str | None] = {}
         strayed = False  # the driver was switched to read a tab
         failed = False
+        # Still to be judged or cleared.
+        pending = {k.handle for k in found.state.known if k.tab in due}
         try:
             for _ in range(MOVE_ATTEMPTS):
                 live = set(handles)
@@ -608,12 +644,18 @@ class Actions:
                         urls[handle] = listed or read
                         bad, refused = _verdict(judge, listed, read)
                         if not bad:
+                            pending.discard(handle)
                             continue
                     except NoSuchWindowException:
                         acted = True  # gone already: nothing to clear, list again
+                        pending.discard(handle)
                         continue
                     except Exception as exc:
-                        if not after or _gone(exc):
+                        # One tab's fault does not stop the others, unless the
+                        # call can still be refused with what really failed.
+                        if _gone(exc) or (
+                            not after and not cleared and _unreachable(exc)
+                        ):
                             raise
                         # Not judged, so cleared as a refused one is.
                         log.info("a tab was not judged: %s", type(exc).__name__)
@@ -626,14 +668,21 @@ class Actions:
                             now = "blank" if self._blanked(driver) else "stuck"
                     except NoSuchWindowException:
                         acted = True
+                        pending.discard(handle)
                         continue
                     except Exception as exc:
-                        if not after or _gone(exc):
+                        # One tab's fault does not stop the others, unless the
+                        # call can still be refused with what really failed.
+                        if _gone(exc) or (
+                            not after and not cleared and _unreachable(exc)
+                        ):
                             raise
                         log.info("a tab was not cleared: %s", type(exc).__name__)
                         now = "stuck"
                     acted = True
                     cleared.append(_tabs.Cleared(refused, now))
+                    if now != "stuck":
+                        pending.discard(handle)
                     if now == "closed":
                         live.discard(handle)
                     elif now == "blank":
@@ -650,10 +699,12 @@ class Actions:
                     None,
                     self._windows(session_id, driver, channel),
                     strayed=True,
+                    judging=True,
                 )
                 new = {k.handle for k in found.state.known if k.tab in found.opened}
                 opened |= new
                 due = [found.state.current, *found.opened]
+                pending |= {k.handle for k in found.state.known if k.tab in due}
             if strayed:
                 with contextlib.suppress(NoSuchWindowException):
                     self._onto(driver, found.handle)
@@ -671,6 +722,13 @@ class Actions:
                 cleared.append(_tabs.Cleared(None, "stuck"))
             with contextlib.suppress(Exception):
                 self._onto(driver, found.handle)
+        self.unjudged[session_id] = {
+            handle: handle in opened
+            for handle in pending
+            if found.state.by_handle(handle)
+        }
+        if not self.unjudged[session_id]:
+            del self.unjudged[session_id]
         if not after:
             self.began[session_id] = found.state
 
@@ -1358,6 +1416,7 @@ class Actions:
         self._moved(session_id, None)
         self.tabs.forget(session_id)
         self.began.pop(session_id, None)
+        self.unjudged.pop(session_id, None)
         self.tab_bidi_off.pop(session_id, None)
         return {"success": True, "session_id": session_id}
 
