@@ -146,10 +146,18 @@
             ],
             "type": "object"
           },
+          "off_sites": {
+            "description": "Present only for a page off this workspace's sites lists, which is shown without its URL and title: its site, or that it cannot be read.",
+            "type": "string"
+          },
           "opened": {
             "description": "The tabs that opened, each with its URL. Present only when some did.",
             "items": {
               "properties": {
+                "off_sites": {
+                  "description": "Present only for a page off this workspace's sites lists, which is shown without its URL and title: its site, or that it cannot be read.",
+                  "type": "string"
+                },
                 "tab": {
                   "type": "string"
                 },
@@ -271,11 +279,17 @@
           },
           "title": {
             "description": "Page title after the action.",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "url": {
             "description": "Current URL after the action.",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "type": "object"
@@ -418,10 +432,18 @@
             "description": "The dialog's text, read before it was answered.",
             "type": "string"
           },
+          "off_sites": {
+            "description": "Present only for a page off this workspace's sites lists, which is shown without its URL and title: its site, or that it cannot be read.",
+            "type": "string"
+          },
           "opened": {
             "description": "The tabs that opened, each with its URL. Present only when some did.",
             "items": {
               "properties": {
+                "off_sites": {
+                  "description": "Present only for a page off this workspace's sites lists, which is shown without its URL and title: its site, or that it cannot be read.",
+                  "type": "string"
+                },
                 "tab": {
                   "type": "string"
                 },
@@ -535,11 +557,17 @@
           },
           "title": {
             "description": "Page title after the action.",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "url": {
             "description": "Current URL after the action.",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "type": "object"
@@ -740,10 +768,18 @@
             "description": "How many elements the selector matched. Present only when more than one did.",
             "type": "integer"
           },
+          "off_sites": {
+            "description": "Present only for a page off this workspace's sites lists, which is shown without its URL and title: its site, or that it cannot be read.",
+            "type": "string"
+          },
           "opened": {
             "description": "The tabs that opened, each with its URL. Present only when some did.",
             "items": {
               "properties": {
+                "off_sites": {
+                  "description": "Present only for a page off this workspace's sites lists, which is shown without its URL and title: its site, or that it cannot be read.",
+                  "type": "string"
+                },
                 "tab": {
                   "type": "string"
                 },
@@ -857,7 +893,10 @@
           },
           "title": {
             "description": "Page title after the action.",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "to": {
             "description": "Where it was released, in viewport pixels.",
@@ -873,7 +912,10 @@
           },
           "url": {
             "description": "Current URL after the action.",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "type": "object"
@@ -1040,10 +1082,18 @@
             ],
             "type": "object"
           },
+          "off_sites": {
+            "description": "Present only for a page off this workspace's sites lists, which is shown without its URL and title: its site, or that it cannot be read.",
+            "type": "string"
+          },
           "opened": {
             "description": "The tabs that opened, each with its URL. Present only when some did.",
             "items": {
               "properties": {
+                "off_sites": {
+                  "description": "Present only for a page off this workspace's sites lists, which is shown without its URL and title: its site, or that it cannot be read.",
+                  "type": "string"
+                },
                 "tab": {
                   "type": "string"
                 },
@@ -1160,11 +1210,17 @@
           },
           "title": {
             "description": "Page title after the action.",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "url": {
             "description": "Current URL after the action.",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "type": "object"
@@ -1304,10 +1360,18 @@
             ],
             "type": "object"
           },
+          "off_sites": {
+            "description": "Present only for a page off this workspace's sites lists, which is shown without its URL and title: its site, or that it cannot be read.",
+            "type": "string"
+          },
           "opened": {
             "description": "The tabs that opened, each with its URL. Present only when some did.",
             "items": {
               "properties": {
+                "off_sites": {
+                  "description": "Present only for a page off this workspace's sites lists, which is shown without its URL and title: its site, or that it cannot be read.",
+                  "type": "string"
+                },
                 "tab": {
                   "type": "string"
                 },
@@ -1425,11 +1489,17 @@
           },
           "title": {
             "description": "Page title after the action.",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "url": {
             "description": "Current URL after the action.",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "type": "object"
@@ -2244,10 +2314,18 @@
             ],
             "type": "object"
           },
+          "off_sites": {
+            "description": "Present only for a page off this workspace's sites lists, which is shown without its URL and title: its site, or that it cannot be read.",
+            "type": "string"
+          },
           "opened": {
             "description": "The tabs that opened, each with its URL. Present only when some did.",
             "items": {
               "properties": {
+                "off_sites": {
+                  "description": "Present only for a page off this workspace's sites lists, which is shown without its URL and title: its site, or that it cannot be read.",
+                  "type": "string"
+                },
                 "tab": {
                   "type": "string"
                 },
@@ -2361,11 +2439,17 @@
           },
           "title": {
             "description": "Page title after the action.",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "url": {
             "description": "Current URL after the action.",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "type": "object"
@@ -2658,10 +2742,18 @@
             "description": "Present when the pointer was already inside the target and had to step away first, so the move it was asked for was a move.",
             "type": "boolean"
           },
+          "off_sites": {
+            "description": "Present only for a page off this workspace's sites lists, which is shown without its URL and title: its site, or that it cannot be read.",
+            "type": "string"
+          },
           "opened": {
             "description": "The tabs that opened, each with its URL. Present only when some did.",
             "items": {
               "properties": {
+                "off_sites": {
+                  "description": "Present only for a page off this workspace's sites lists, which is shown without its URL and title: its site, or that it cannot be read.",
+                  "type": "string"
+                },
                 "tab": {
                   "type": "string"
                 },
@@ -2793,11 +2885,17 @@
           },
           "title": {
             "description": "Page title after the action.",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "url": {
             "description": "Current URL after the action.",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "warning": {
             "description": "Present when the gesture landed outside the selected element, or deep inside it or on an unpainted part of it when neither it nor anything in between is a control: it may not be what you meant.",
@@ -2918,10 +3016,18 @@
             ],
             "type": "object"
           },
+          "off_sites": {
+            "description": "Present only for a page off this workspace's sites lists, which is shown without its URL and title: its site, or that it cannot be read.",
+            "type": "string"
+          },
           "opened": {
             "description": "The tabs that opened, each with its URL. Present only when some did.",
             "items": {
               "properties": {
+                "off_sites": {
+                  "description": "Present only for a page off this workspace's sites lists, which is shown without its URL and title: its site, or that it cannot be read.",
+                  "type": "string"
+                },
                 "tab": {
                   "type": "string"
                 },
@@ -3035,11 +3141,17 @@
           },
           "title": {
             "description": "Page title after the action.",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "url": {
             "description": "Current URL after the action.",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "type": "object"
@@ -3429,6 +3541,10 @@
             ],
             "type": "object"
           },
+          "off_sites": {
+            "description": "Present only for a page off this workspace's sites lists, which is shown without its URL and title: its site, or that it cannot be read.",
+            "type": "string"
+          },
           "others": {
             "description": "Every other session of this workspace. Present only when there are some.",
             "items": {
@@ -3446,6 +3562,10 @@
                   "type": "boolean"
                 },
                 "name": {
+                  "type": "string"
+                },
+                "off_sites": {
+                  "description": "Present only for a page off this workspace's sites lists, which is shown without its URL and title: its site, or that it cannot be read.",
                   "type": "string"
                 },
                 "uri": {
@@ -3540,7 +3660,10 @@
           },
           "title": {
             "description": "Page title after the action.",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "url": {
             "description": "Current URL after the action.",
@@ -3769,10 +3892,18 @@
             ],
             "type": "object"
           },
+          "off_sites": {
+            "description": "Present only for a page off this workspace's sites lists, which is shown without its URL and title: its site, or that it cannot be read.",
+            "type": "string"
+          },
           "opened": {
             "description": "The tabs that opened, each with its URL. Present only when some did.",
             "items": {
               "properties": {
+                "off_sites": {
+                  "description": "Present only for a page off this workspace's sites lists, which is shown without its URL and title: its site, or that it cannot be read.",
+                  "type": "string"
+                },
                 "tab": {
                   "type": "string"
                 },
@@ -3886,7 +4017,10 @@
           },
           "title": {
             "description": "Page title after the action.",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "total": {
             "description": "How many matched before limit cut the list. More than count means scope it with selector, filter by text, or raise limit.",
@@ -3894,7 +4028,10 @@
           },
           "url": {
             "description": "Current URL after the action.",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "type": "object"
@@ -4048,10 +4185,18 @@
             "description": "How many elements the selector matched. Present only when more than one did.",
             "type": "integer"
           },
+          "off_sites": {
+            "description": "Present only for a page off this workspace's sites lists, which is shown without its URL and title: its site, or that it cannot be read.",
+            "type": "string"
+          },
           "opened": {
             "description": "The tabs that opened, each with its URL. Present only when some did.",
             "items": {
               "properties": {
+                "off_sites": {
+                  "description": "Present only for a page off this workspace's sites lists, which is shown without its URL and title: its site, or that it cannot be read.",
+                  "type": "string"
+                },
                 "tab": {
                   "type": "string"
                 },
@@ -4165,11 +4310,17 @@
           },
           "title": {
             "description": "Page title after the action.",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "url": {
             "description": "Current URL after the action.",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "type": "object"
@@ -4331,10 +4482,18 @@
             ],
             "type": "object"
           },
+          "off_sites": {
+            "description": "Present only for a page off this workspace's sites lists, which is shown without its URL and title: its site, or that it cannot be read.",
+            "type": "string"
+          },
           "opened": {
             "description": "The tabs that opened, each with its URL. Present only when some did.",
             "items": {
               "properties": {
+                "off_sites": {
+                  "description": "Present only for a page off this workspace's sites lists, which is shown without its URL and title: its site, or that it cannot be read.",
+                  "type": "string"
+                },
                 "tab": {
                   "type": "string"
                 },
@@ -4448,11 +4607,17 @@
           },
           "title": {
             "description": "Page title after the action.",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "url": {
             "description": "Current URL after the action.",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "type": "object"
@@ -4647,10 +4812,18 @@
             ],
             "type": "object"
           },
+          "off_sites": {
+            "description": "Present only for a page off this workspace's sites lists, which is shown without its URL and title: its site, or that it cannot be read.",
+            "type": "string"
+          },
           "opened": {
             "description": "The tabs that opened, each with its URL. Present only when some did.",
             "items": {
               "properties": {
+                "off_sites": {
+                  "description": "Present only for a page off this workspace's sites lists, which is shown without its URL and title: its site, or that it cannot be read.",
+                  "type": "string"
+                },
                 "tab": {
                   "type": "string"
                 },
@@ -4764,11 +4937,17 @@
           },
           "title": {
             "description": "Page title after the action.",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "url": {
             "description": "Current URL after the action.",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "width": {
             "description": "Window width now in effect.",
@@ -4893,10 +5072,18 @@
             ],
             "type": "object"
           },
+          "off_sites": {
+            "description": "Present only for a page off this workspace's sites lists, which is shown without its URL and title: its site, or that it cannot be read.",
+            "type": "string"
+          },
           "opened": {
             "description": "The tabs that opened, each with its URL. Present only when some did.",
             "items": {
               "properties": {
+                "off_sites": {
+                  "description": "Present only for a page off this workspace's sites lists, which is shown without its URL and title: its site, or that it cannot be read.",
+                  "type": "string"
+                },
                 "tab": {
                   "type": "string"
                 },
@@ -5045,7 +5232,10 @@
           },
           "title": {
             "description": "Page title after the action.",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "uri": {
             "description": "Where what is saved is listed: workspace://site-data, or session://{name}/site-data for a session not your own.",
@@ -5053,7 +5243,10 @@
           },
           "url": {
             "description": "Current URL after the action.",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "type": "object"
@@ -5250,10 +5443,18 @@
             ],
             "type": "object"
           },
+          "off_sites": {
+            "description": "Present only for a page off this workspace's sites lists, which is shown without its URL and title: its site, or that it cannot be read.",
+            "type": "string"
+          },
           "opened": {
             "description": "The tabs that opened, each with its URL. Present only when some did.",
             "items": {
               "properties": {
+                "off_sites": {
+                  "description": "Present only for a page off this workspace's sites lists, which is shown without its URL and title: its site, or that it cannot be read.",
+                  "type": "string"
+                },
                 "tab": {
                   "type": "string"
                 },
@@ -5367,11 +5568,17 @@
           },
           "title": {
             "description": "Page title after the action.",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "url": {
             "description": "Current URL after the action.",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "width": {
             "description": "Image width in pixels.",
@@ -5873,10 +6080,18 @@
             ],
             "type": "object"
           },
+          "off_sites": {
+            "description": "Present only for a page off this workspace's sites lists, which is shown without its URL and title: its site, or that it cannot be read.",
+            "type": "string"
+          },
           "opened": {
             "description": "The tabs that opened, each with its URL. Present only when some did.",
             "items": {
               "properties": {
+                "off_sites": {
+                  "description": "Present only for a page off this workspace's sites lists, which is shown without its URL and title: its site, or that it cannot be read.",
+                  "type": "string"
+                },
                 "tab": {
                   "type": "string"
                 },
@@ -5995,6 +6210,10 @@
                 "current": {
                   "type": "boolean"
                 },
+                "off_sites": {
+                  "description": "Present only for a page off this workspace's sites lists, which is shown without its URL and title: its site, or that it cannot be read.",
+                  "type": "string"
+                },
                 "tab": {
                   "type": "string"
                 },
@@ -6017,11 +6236,17 @@
           },
           "title": {
             "description": "Page title after the action.",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "url": {
             "description": "Current URL after the action.",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "type": "object"
@@ -6220,10 +6445,18 @@
             ],
             "type": "object"
           },
+          "off_sites": {
+            "description": "Present only for a page off this workspace's sites lists, which is shown without its URL and title: its site, or that it cannot be read.",
+            "type": "string"
+          },
           "opened": {
             "description": "The tabs that opened, each with its URL. Present only when some did.",
             "items": {
               "properties": {
+                "off_sites": {
+                  "description": "Present only for a page off this workspace's sites lists, which is shown without its URL and title: its site, or that it cannot be read.",
+                  "type": "string"
+                },
                 "tab": {
                   "type": "string"
                 },
@@ -6337,11 +6570,17 @@
           },
           "title": {
             "description": "Page title after the action.",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "url": {
             "description": "Current URL after the action.",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "type": "object"
@@ -6568,6 +6807,10 @@
                 "name": {
                   "type": "string"
                 },
+                "off_sites": {
+                  "description": "Present only for a page off this workspace's sites lists, which is shown without its URL and title: its site, or that it cannot be read.",
+                  "type": "string"
+                },
                 "uri": {
                   "type": "string"
                 },
@@ -6624,6 +6867,10 @@
               "properties": {
                 "current": {
                   "type": "boolean"
+                },
+                "off_sites": {
+                  "description": "Present only for a page off this workspace's sites lists, which is shown without its URL and title: its site, or that it cannot be read.",
+                  "type": "string"
                 },
                 "tab": {
                   "type": "string"
@@ -6849,10 +7096,18 @@
             "description": "How many elements the selector matched. Present only when more than one did.",
             "type": "integer"
           },
+          "off_sites": {
+            "description": "Present only for a page off this workspace's sites lists, which is shown without its URL and title: its site, or that it cannot be read.",
+            "type": "string"
+          },
           "opened": {
             "description": "The tabs that opened, each with its URL. Present only when some did.",
             "items": {
               "properties": {
+                "off_sites": {
+                  "description": "Present only for a page off this workspace's sites lists, which is shown without its URL and title: its site, or that it cannot be read.",
+                  "type": "string"
+                },
                 "tab": {
                   "type": "string"
                 },
@@ -6970,11 +7225,17 @@
           },
           "title": {
             "description": "Page title after the action.",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "url": {
             "description": "Current URL after the action.",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "value": {
             "description": "The field's value read back off the element, so a caller can confirm the text landed. Null for a write whose value came from a secret — that read is not performed at all, so the credential is never returned.",
@@ -7403,7 +7664,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again), or a page is off the workspace's sites lists (go to another; an admin changes the lists)."
           },
           "413": {
             "content": {
@@ -7536,7 +7797,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again), or a page is off the workspace's sites lists (go to another; an admin changes the lists)."
           },
           "413": {
             "content": {
@@ -7772,7 +8033,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again), or a page is off the workspace's sites lists (go to another; an admin changes the lists)."
           },
           "413": {
             "content": {
@@ -7905,7 +8166,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again), or a page is off the workspace's sites lists (go to another; an admin changes the lists)."
           },
           "413": {
             "content": {
@@ -8038,7 +8299,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again), or a page is off the workspace's sites lists (go to another; an admin changes the lists)."
           },
           "413": {
             "content": {
@@ -8187,7 +8448,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again), or a page is off the workspace's sites lists (go to another; an admin changes the lists)."
           },
           "413": {
             "content": {
@@ -8320,7 +8581,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again), or a page is off the workspace's sites lists (go to another; an admin changes the lists)."
           },
           "413": {
             "content": {
@@ -8453,7 +8714,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again), or a page is off the workspace's sites lists (go to another; an admin changes the lists)."
           },
           "413": {
             "content": {
@@ -8586,7 +8847,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again), or a page is off the workspace's sites lists (go to another; an admin changes the lists)."
           },
           "413": {
             "content": {
@@ -8719,7 +8980,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again), or a page is off the workspace's sites lists (go to another; an admin changes the lists)."
           },
           "413": {
             "content": {
@@ -8852,7 +9113,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again), or a page is off the workspace's sites lists (go to another; an admin changes the lists)."
           },
           "413": {
             "content": {
@@ -8985,7 +9246,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again), or a page is off the workspace's sites lists (go to another; an admin changes the lists)."
           },
           "413": {
             "content": {
@@ -9118,7 +9379,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again), or a page is off the workspace's sites lists (go to another; an admin changes the lists)."
           },
           "413": {
             "content": {
@@ -9251,7 +9512,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again), or a page is off the workspace's sites lists (go to another; an admin changes the lists)."
           },
           "413": {
             "content": {
@@ -9384,7 +9645,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again), or a page is off the workspace's sites lists (go to another; an admin changes the lists)."
           },
           "413": {
             "content": {
@@ -9517,7 +9778,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again), or a page is off the workspace's sites lists (go to another; an admin changes the lists)."
           },
           "413": {
             "content": {
@@ -9692,7 +9953,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again), or a page is off the workspace's sites lists (go to another; an admin changes the lists)."
           },
           "413": {
             "content": {
@@ -9825,7 +10086,7 @@
                 }
               }
             },
-            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again)."
+            "description": "A person holds this workspace's browser in the live view (read control from GET /browser, with ?wait=, then decide again), or the tab the call was to act on closed before it could act (call again), or a page is off the workspace's sites lists (go to another; an admin changes the lists)."
           },
           "413": {
             "content": {
