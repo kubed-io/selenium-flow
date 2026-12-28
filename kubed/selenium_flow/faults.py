@@ -45,12 +45,14 @@ REOPENED = {
 }
 
 
-def reopen_note(cause: str, restored: int) -> str:
-    """What a replaced browser says: its cause, and how many sites' saved data
-    was put back."""
+def reopen_note(cause: str, restored: int, cleared: str | None = None) -> str:
+    """What a replaced browser says: its cause, how many sites' saved data was
+    put back, and the page it dropped (WS-103's ``cleared``) as a sentence."""
     text = REOPENED[cause]
     if restored:
         text += f" Saved site data was put back for {restored} site(s)."
+    if cleared:
+        text += f" {cleared[:1].upper()}{cleared[1:]}."
     return text
 
 
@@ -110,6 +112,33 @@ class TabClosed(Conflict):
         self.tab = tab
         self.url = url
         super().__init__(TAB_CLOSED.format(tab=tab, url=url))
+
+
+# WS-102's two refusals, by the list that keeps the site out.
+SITE_REFUSED = {
+    "allow": (
+        "{site} is not one of the sites this workspace may visit (sites.allow). "
+        "An admin adds it in workspace.yaml"
+    ),
+    "block": (
+        "{site} is blocked in this workspace (sites.block). An admin removes the "
+        "entry that matches it in workspace.yaml"
+    ),
+}
+
+
+class SiteRefused(Conflict):
+    """A URL a caller named is off the workspace's sites lists: a 409 (WS-102).
+
+    It names the site, never the URL. ``kept_by`` is the list that keeps the
+    site out, ``allow`` or ``block``."""
+
+    def __init__(self, site: str, kept_by: str, config_url: str | None = None):
+        self.site = site
+        self.kept_by = kept_by
+        self.config_url = config_url
+        text = SITE_REFUSED[kept_by].format(site=site)
+        super().__init__(f"{text}: {config_url}" if config_url else text)
 
 
 def window_gone(exc: BaseException) -> bool:

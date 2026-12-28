@@ -476,6 +476,7 @@ SUMMARY_KEYS = (
     "opened",
     "closed",
     "reopened",
+    "cleared",
     "site_data",
     "main",
     "main_moved",

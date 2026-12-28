@@ -101,12 +101,15 @@ class Recipe:
     a seam that never calls it only goes without that wait. ``wait`` is
     ``PRESENCE``, ``CLICKABLE``, ``SHOWN`` or None. ``retry_stale`` finds the
     element and runs the body once more when the page replaced the element
-    between the two.
+    between the two. ``navigable(url)`` refuses a ``url`` the caller may not
+    open: the scheme check, and the host's own (`Actions._navigable`).
     """
 
-    __slots__ = ("reconnect", "retry_stale", "wait")
+    __slots__ = ("navigable", "reconnect", "retry_stale", "wait")
 
-    def __init__(self, reconnect, wait=None, retry_stale=False):
+    def __init__(
+        self, reconnect, wait=None, retry_stale=False, navigable=allowed_navigation
+    ):
         if wait not in (None, PRESENCE, CLICKABLE, SHOWN):
             raise ValueError(f"unknown wait {wait!r}")
         if retry_stale and wait is None:
@@ -116,6 +119,7 @@ class Recipe:
         self.reconnect = reconnect
         self.wait = wait
         self.retry_stale = retry_stale
+        self.navigable = navigable
 
     def run(
         self,
@@ -146,7 +150,7 @@ class Recipe:
         target = browser.locator(selector) if self.wait or selector else None
         timeout = as_int(wait_timeout, WAIT_TIMEOUT)
         if url:
-            allowed_navigation(url)
+            self.navigable(url)
 
         with locks.driving(session_id), node_answering(), _dialog_blocks():
             before: list[dict | None] = []

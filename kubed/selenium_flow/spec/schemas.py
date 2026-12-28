@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from ..core.capabilities import (
     CAPABILITIES,
+    CLEARED_HINT,
     FLOWS_HINT,
     MAIN_HINT,
     MAIN_MOVED_HINT,
@@ -614,6 +615,8 @@ FLOW_SCHEMAS = {
             "site_data": SITE_DATA_HINT,
             # Present only when the run's browser was replaced before it: said once.
             "reopened": REOPENED_HINT,
+            # Beside it when that reopen dropped the page (WS-103): said once.
+            "cleared": CLEARED_HINT,
             # Present only once after another session took the head from the
             # run's (WS-86).
             "main": MAIN_HINT,

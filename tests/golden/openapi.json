@@ -61,6 +61,10 @@
             "description": "Always true: a false assertion is an error, not a result.",
             "type": "boolean"
           },
+          "cleared": {
+            "description": "Present only when the page this session would have opened at is off this workspace's sites lists, or cannot be read while one is set: the browser opened on about:blank instead. Said once.",
+            "type": "string"
+          },
           "closed": {
             "description": "The ids of the tabs that closed. Present only when some did.",
             "items": {
@@ -323,6 +327,10 @@
         "properties": {
           "action": {
             "description": "What was done with the dialog.",
+            "type": "string"
+          },
+          "cleared": {
+            "description": "Present only when the page this session would have opened at is off this workspace's sites lists, or cannot be read while one is set: the browser opened on about:blank instead. Said once.",
             "type": "string"
           },
           "closed": {
@@ -621,6 +629,10 @@
         "properties": {
           "clamped": {
             "description": "Present when the destination was outside the window, so the drag stopped at its edge.",
+            "type": "string"
+          },
+          "cleared": {
+            "description": "Present only when the page this session would have opened at is off this workspace's sites lists, or cannot be read while one is set: the browser opened on about:blank instead. Said once.",
             "type": "string"
           },
           "closed": {
@@ -943,6 +955,10 @@
       },
       "ExecuteScriptResponse": {
         "properties": {
+          "cleared": {
+            "description": "Present only when the page this session would have opened at is off this workspace's sites lists, or cannot be read while one is set: the browser opened on about:blank instead. Said once.",
+            "type": "string"
+          },
           "closed": {
             "description": "The ids of the tabs that closed. Present only when some did.",
             "items": {
@@ -1199,6 +1215,10 @@
       },
       "ExtractResponse": {
         "properties": {
+          "cleared": {
+            "description": "Present only when the page this session would have opened at is off this workspace's sites lists, or cannot be read while one is set: the browser opened on about:blank instead. Said once.",
+            "type": "string"
+          },
           "closed": {
             "description": "The ids of the tabs that closed. Present only when some did.",
             "items": {
@@ -1626,6 +1646,10 @@
       },
       "FlowRun": {
         "properties": {
+          "cleared": {
+            "description": "Present only when the page this session would have opened at is off this workspace's sites lists, or cannot be read while one is set: the browser opened on about:blank instead. Said once.",
+            "type": "string"
+          },
           "flow": {
             "type": "string"
           },
@@ -2131,6 +2155,10 @@
             "description": "The switch that was performed.",
             "type": "string"
           },
+          "cleared": {
+            "description": "Present only when the page this session would have opened at is off this workspace's sites lists, or cannot be read while one is set: the browser opened on about:blank instead. Said once.",
+            "type": "string"
+          },
           "closed": {
             "description": "The ids of the tabs that closed. Present only when some did.",
             "items": {
@@ -2521,6 +2549,10 @@
             "description": "The gesture that was performed.",
             "type": "string"
           },
+          "cleared": {
+            "description": "Present only when the page this session would have opened at is off this workspace's sites lists, or cannot be read while one is set: the browser opened on about:blank instead. Said once.",
+            "type": "string"
+          },
           "closed": {
             "description": "The ids of the tabs that closed. Present only when some did.",
             "items": {
@@ -2797,6 +2829,10 @@
       },
       "NavigateResponse": {
         "properties": {
+          "cleared": {
+            "description": "Present only when the page this session would have opened at is off this workspace's sites lists, or cannot be read while one is set: the browser opened on about:blank instead. Said once.",
+            "type": "string"
+          },
           "closed": {
             "description": "The ids of the tabs that closed. Present only when some did.",
             "items": {
@@ -3300,6 +3336,10 @@
             "description": "Whether this browser's console and network are being captured.",
             "type": "boolean"
           },
+          "cleared": {
+            "description": "Present only when the page this session would have opened at is off this workspace's sites lists, or cannot be read while one is set: the browser opened on about:blank instead. Said once.",
+            "type": "string"
+          },
           "flows_here": {
             "description": "Present only when saved flows say they apply to the page it opened on: at most 10, your workspace's own first. Run one with run_flow when its description is the task you were given and you have its required parameters; read its uri first when you are not sure. Being listed here makes a flow fit the page, not your task.",
             "items": {
@@ -3585,6 +3625,10 @@
       },
       "OutlineResponse": {
         "properties": {
+          "cleared": {
+            "description": "Present only when the page this session would have opened at is off this workspace's sites lists, or cannot be read while one is set: the browser opened on about:blank instead. Said once.",
+            "type": "string"
+          },
           "closed": {
             "description": "The ids of the tabs that closed. Present only when some did.",
             "items": {
@@ -3903,6 +3947,10 @@
       },
       "PressKeyResponse": {
         "properties": {
+          "cleared": {
+            "description": "Present only when the page this session would have opened at is off this workspace's sites lists, or cannot be read while one is set: the browser opened on about:blank instead. Said once.",
+            "type": "string"
+          },
           "closed": {
             "description": "The ids of the tabs that closed. Present only when some did.",
             "items": {
@@ -4183,6 +4231,10 @@
           "bytes": {
             "description": "Size of the file in bytes.",
             "type": "integer"
+          },
+          "cleared": {
+            "description": "Present only when the page this session would have opened at is off this workspace's sites lists, or cannot be read while one is set: the browser opened on about:blank instead. Said once.",
+            "type": "string"
           },
           "closed": {
             "description": "The ids of the tabs that closed. Present only when some did.",
@@ -4502,6 +4554,10 @@
       },
       "ResizeResponse": {
         "properties": {
+          "cleared": {
+            "description": "Present only when the page this session would have opened at is off this workspace's sites lists, or cannot be read while one is set: the browser opened on about:blank instead. Said once.",
+            "type": "string"
+          },
           "closed": {
             "description": "The ids of the tabs that closed. Present only when some did.",
             "items": {
@@ -4748,6 +4804,10 @@
       },
       "SaveSiteDataResponse": {
         "properties": {
+          "cleared": {
+            "description": "Present only when the page this session would have opened at is off this workspace's sites lists, or cannot be read while one is set: the browser opened on about:blank instead. Said once.",
+            "type": "string"
+          },
           "closed": {
             "description": "The ids of the tabs that closed. Present only when some did.",
             "items": {
@@ -5084,6 +5144,10 @@
           "bytes": {
             "description": "Decoded size. A value near zero means a blank capture.",
             "type": "integer"
+          },
+          "cleared": {
+            "description": "Present only when the page this session would have opened at is off this workspace's sites lists, or cannot be read while one is set: the browser opened on about:blank instead. Said once.",
+            "type": "string"
           },
           "closed": {
             "description": "The ids of the tabs that closed. Present only when some did.",
@@ -5720,6 +5784,10 @@
       },
       "TabResponse": {
         "properties": {
+          "cleared": {
+            "description": "Present only when the page this session would have opened at is off this workspace's sites lists, or cannot be read while one is set: the browser opened on about:blank instead. Said once.",
+            "type": "string"
+          },
           "closed": {
             "description": "The ids of the tabs that closed. Present for close.",
             "items": {
@@ -6058,6 +6126,10 @@
           "bytes": {
             "description": "Size of the file that was sent.",
             "type": "integer"
+          },
+          "cleared": {
+            "description": "Present only when the page this session would have opened at is off this workspace's sites lists, or cannot be read while one is set: the browser opened on about:blank instead. Said once.",
+            "type": "string"
           },
           "closed": {
             "description": "The ids of the tabs that closed. Present only when some did.",
@@ -6680,6 +6752,10 @@
       },
       "WriteResponse": {
         "properties": {
+          "cleared": {
+            "description": "Present only when the page this session would have opened at is off this workspace's sites lists, or cannot be read while one is set: the browser opened on about:blank instead. Said once.",
+            "type": "string"
+          },
           "closed": {
             "description": "The ids of the tabs that closed. Present only when some did.",
             "items": {
