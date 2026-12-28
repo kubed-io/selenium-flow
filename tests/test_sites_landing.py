@@ -1696,6 +1696,20 @@ async def test_the_record_after_a_run_that_was_cleared(server):
     assert gets(server)[-1] == NEXT
 
 
+async def test_a_step_that_fails_on_an_allowed_page_reports_it(server):
+    def breaks():
+        raise WebDriverException("the click failed")
+
+    server.driver.element.on_click = breaks
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        await client.call_tool("navigate", {"url": NEXT})
+        report = await ran(client, server, CLICK_STEP)
+    (line,) = report["steps"]
+    assert (line["ok"], line["url"]) == (False, NEXT)
+    assert (report["url"], report["title"]) == (NEXT, "Example")
+
+
 @pytest.mark.parametrize("step", [CLICK_STEP, EXTRACT_STEP], ids=["click", "extract"])
 async def test_a_step_refused_while_held_reports_nothing_of_the_page(
     server, held, everything_logged, step
