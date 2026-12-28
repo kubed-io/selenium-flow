@@ -672,6 +672,7 @@ class SeleniumMCP:
         )
         self.mcp.add_middleware(apps.HideApps(app_tools, apps_enabled))
         self.mcp.instructions(instructions.for_delivery)
+        self.mcp.describe_resource_tools(list_resources=instructions.LIST_RESOURCES)
         # The first added is outermost, so a failed call's notice follows the
         # sentence `Explained` has already written.
         self.mcp.add_middleware(control.Notices(self.controls, self.workspaces))

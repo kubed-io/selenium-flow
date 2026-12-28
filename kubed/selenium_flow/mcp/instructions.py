@@ -90,6 +90,14 @@ hint or an error names one. Read one with read_resource(uri); list_resources \
 shows where to start.
 """
 
+# What list_resources says it is for (PROT-43). read_resource keeps kubed-mcp's
+# words, which carry the instructions to a client that shows its model none.
+LIST_RESOURCES = (
+    "List every resource this server can read, as resources/list does for this "
+    f"request. How to drive the browser is in {ENTRY}: read it with read_resource "
+    "before your first call."
+)
+
 
 def instructions(reads_resources: bool = True, via: str = "mcp") -> str:
     """What a client reads at connect, for what it can read and how it gets the

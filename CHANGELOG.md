@@ -35,13 +35,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A JWT whose `sub` is `default` now signs in as `oidc:default`, and one whose `sub` is `anonymous` is refused, on `/mcp` and the admin page; a half-set `oidc` names what is missing (#325).
 - **BREAKING:** the server's config takes `file://<path>` and `env://<NAME>` references for its secrets. A secret's key `{file: P}` becomes `file://P` and `{env: N}` becomes `env://N`, while `{value: …}` keeps working; `live.password_file` (`LIVE_PASSWORD_FILE`) becomes `live.password: file://P` (`LIVE_PASSWORD`); `secrets.temp.key` takes `file://` or `env://`, and `selenium-flow check` now reads it. `AUTH_TOKEN=file://P` works too (#333).
 - A workspace's `workspace.yaml` can no longer map a file or variable that the server's own config references, such as `AUTH_TOKEN=file://…`, `live.password` or `redis.password` (#333).
-- The server needs kubed-mcp 0.18 (#333).
+- The server needs kubed-mcp 0.19 (#333, #338).
+- claude.ai and Gemini on the web get `list_resources` and `read_resource`, which tell Gemini where the skill for driving the browser is (#338).
 - **BREAKING:** a workspace's workspace.yaml maps a key as env://NAME or file://PATH; {file: …} and {env: …} are refused, saying what to write, until an admin rewrites them, and the server's own credentials are refused at every read, REDIS_PASSWORD, GRID_URL, OTEL_* and the server's config file among them (#335).
 
 ### Fixed
 
 - `/ready` stays 200 while every browser slot on the Grid is in use, so a readiness probe no longer takes a busy server out of its Service (#312).
 - `initialize` reports this server's version, as `/health` does, where it reported FastMCP's (#318).
+- Attaching your flows or files folder in claude.ai no longer fails (#338).
 
 ## [0.4.2] - 2026-12-19
 
