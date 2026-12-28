@@ -645,6 +645,10 @@ class SeleniumMCP:
         self.actions.sites = lambda url: self.workspaces.judge(
             acting() or key_of(clients.caller().name, DEFAULT), url
         )
+        # And every page a result reads (WS-104).
+        self.actions.readable = lambda url: self.workspaces.unread(
+            acting() or key_of(clients.caller().name, DEFAULT), url
+        )
         self.apps = (
             apps.register(self.mcp, self.actions, auth_token, base)
             if apps_enabled

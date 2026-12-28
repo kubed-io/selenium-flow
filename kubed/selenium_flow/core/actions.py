@@ -121,7 +121,7 @@ BODY_ANSWERS = {
 }
 
 
-def _gone(exc: BaseException) -> bool:
+def browser_gone(exc: BaseException) -> bool:
     """Whether ``exc`` says there is no browser, or no tab, left to judge."""
     return isinstance(exc, (*GONE, NotFound)) or lost(exc)
 
@@ -356,6 +356,9 @@ class Actions:
         # since which workspace is calling is not this layer's to see. None:
         # every site may be opened.
         self.sites = None
+        # ``readable(url)`` raises for a page a result must not be read from,
+        # asked as each result reads where it is. Wired like `sites`.
+        self.readable = None
 
     def _navigable(self, url) -> None:
         """Refuse a ``url`` a caller named: its scheme (ACT-17), then its site
@@ -442,7 +445,7 @@ class Actions:
             try:
                 return self._checked(session_id, driver, channel, judge, after)
             except Exception as exc:
-                if judge is None or not after or _gone(exc):
+                if judge is None or not after or browser_gone(exc):
                     raise
                 log.info("the tabs could not be judged: %s", type(exc).__name__)
                 unjudged = _tabs.Cleared(None, "stuck")
@@ -489,7 +492,7 @@ class Actions:
         except Exception:
             # The tabs as they were, so the next check finds the same ones
             # opened and judges what this one did not.
-            if judge is not None and not after and state is not None:
+            if judge is not None and state is not None:
                 with contextlib.suppress(Exception):
                     self.tabs.set(session_id, state)
             raise
@@ -557,7 +560,7 @@ class Actions:
                 except NoSuchWindowException:
                     raise
                 except Exception as exc:
-                    if not judging or _gone(exc) or _unreachable(exc):
+                    if not judging or browser_gone(exc) or _unreachable(exc):
                         raise
                     log.info("a tab's page was not read: %s", type(exc).__name__)
                     page = {"url": None, "title": None}
@@ -653,7 +656,7 @@ class Actions:
                     except Exception as exc:
                         # One tab's fault does not stop the others, unless the
                         # call can still be refused with what really failed.
-                        if _gone(exc) or (
+                        if browser_gone(exc) or (
                             not after and not cleared and _unreachable(exc)
                         ):
                             raise
@@ -673,7 +676,7 @@ class Actions:
                     except Exception as exc:
                         # One tab's fault does not stop the others, unless the
                         # call can still be refused with what really failed.
-                        if _gone(exc) or (
+                        if browser_gone(exc) or (
                             not after and not cleared and _unreachable(exc)
                         ):
                             raise
@@ -714,7 +717,7 @@ class Actions:
         except Exception as exc:
             # What was cleared is still said: a check that raised would read as
             # one that passed.
-            if not cleared and (not after or _gone(exc)):
+            if not cleared and (not after or browser_gone(exc)):
                 raise
             log.info("judging the tabs stopped: %s", type(exc).__name__)
             failed = True
@@ -791,11 +794,11 @@ class Actions:
                     else:
                         alert.dismiss()
                 except WebDriverException as exc:
-                    if _gone(exc):
+                    if browser_gone(exc):
                         raise
                     log.debug("could not answer a dialog: %s", type(exc).__name__)
             except WebDriverException as exc:
-                if _gone(exc):
+                if browser_gone(exc):
                     raise
                 # By type: a driver's text quotes the page's URL.
                 log.info("a refused tab was not cleared: %s", type(exc).__name__)
@@ -1872,7 +1875,13 @@ class Actions:
                 if temp_dir:
                     shutil.rmtree(temp_dir, ignore_errors=True)
 
-        return Recipe(at_with_local_files, PRESENCE, navigable=self._navigable).run(
+        recipe = Recipe(
+            at_with_local_files,
+            PRESENCE,
+            navigable=self._navigable,
+            readable=self.readable,
+        )
+        return recipe.run(
             session_id, attach, url=url, selector=selector, wait_timeout=wait_timeout
         )
 
@@ -1969,7 +1978,8 @@ class Actions:
                     driver.switch_to.default_content()
             return {"typed": len(text)}
 
-        return self._recipe().run(session_id, typing)
+        # No `readable`: it answers a count, and a person's paste is not judged.
+        return Recipe(self._at, navigable=self._navigable).run(session_id, typing)
 
     def press_key(
         self,
@@ -2193,6 +2203,8 @@ class Actions:
                 data = base64.b64decode(at.driver.print_page(options))
             else:
                 data = at.driver.page_source.encode("utf-8")
+            # Judged before the file is kept, not after the body.
+            at.state()
             try:
                 kept = self._kept(
                     _generated_name(filename or "page", f".{kind}"), data, FILES_DIR
@@ -2308,7 +2320,13 @@ class Actions:
 
         Built per call, so a test that patches `_at` is heard.
         """
-        return Recipe(self._at, wait, retry_stale, navigable=self._navigable)
+        return Recipe(
+            self._at,
+            wait,
+            retry_stale,
+            navigable=self._navigable,
+            readable=self.readable,
+        )
 
     def _reattached(self, wait=None) -> Recipe:
         """The road for an action that takes no ``url``: a bare reattach, which
@@ -2320,7 +2338,7 @@ class Actions:
                 look(driver)
             return driver
 
-        return Recipe(reattach, wait, navigable=self._navigable)
+        return Recipe(reattach, wait, navigable=self._navigable, readable=self.readable)
 
     def _at(self, session_id: str, url=None, look=None):
         """Reconnect, and put the browser on ``url`` if it is not already there.

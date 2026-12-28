@@ -58,7 +58,14 @@ from ..capture import views as capture_views
 from ..capture.store import Buffer
 from ..core import cancel, guidance, session_caps
 from ..core import tabs as tabs_module
-from ..core.actions import CUTS, INSECURE_SKIP, OPEN_PRIVATE, Actions, cut_names
+from ..core.actions import (
+    CUTS,
+    INSECURE_SKIP,
+    OPEN_PRIVATE,
+    Actions,
+    browser_gone,
+    cut_names,
+)
 from ..core.browser import in_frame
 from ..core.coerce import as_bool
 from ..core.defaults import DEFAULT_BROWSER, normalize_browser
@@ -893,6 +900,29 @@ class Workspaces:
         if refused is not None:
             raise refused
 
+    def unread(self, key: str, url: str | None) -> None:
+        """Refuse what a call of the session ``key`` read from ``url`` when the
+        lists do not allow that page. None is a page that was not read."""
+        if url is None:
+            return
+        try:
+            refused = self.sites_rule(key).refusal(url)
+        except ValueError:
+            raise faults.SiteUnread(None) from None
+        if refused is not None:
+            raise faults.SiteUnread(refused)
+
+    def _verdict(self, name: str, session_id: str) -> Callable | None:
+        """What the tab check judges the tabs by, or None when nothing is
+        judged: no list is set, or a person holds the browser or asked for it
+        and is not bounded (WS-105)."""
+        rule = self.sites_rule(name)
+        if not rule.bounds:
+            return None
+        if self.control is not None and self.control.refusal(session_id, "navigate"):
+            return None
+        return rule.refusal
+
     @staticmethod
     def _remembered(rule: SitesRule, page: str | None) -> tuple[str | None, str | None]:
         """The remembered ``page`` to open at, and None; or, when the lists no
@@ -1561,6 +1591,7 @@ class Workspaces:
         tool: str,
         surface: str,
         own: str | None = None,
+        names_url: bool = False,
     ) -> Said:
         """Run ``call(session_id)`` as one said call: the result, scrubbed, the
         page hint (or None), and whether the result's URL was withheld.
@@ -1587,11 +1618,18 @@ class Workspaces:
         scrubbed with the secrets in scope on the origins before and after the
         call, or an error with those before and every leashed secret. A scrub
         that fails raises `faults.ScrubFailed` instead of the answer.
+
+        With sites lists, a check that clears a tab refuses the call: before
+        it, unless ``names_url`` says it goes somewhere else (WS-105), and
+        after it, in place of its result or failure (WS-104). The default
+        refuses, so a host that forgets it is only stricter.
         """
-        with locks.driving(session_id):
+        # The whole bracket, so both checks are judged by the call's rule.
+        with locks.driving(session_id), self._acting(name):
             failure = None
             try:
                 moved = self.followed(name, session_id)
+                tabs_module.refuse_moved(moved, names_url)
             except Exception as exc:  # noqa: BLE001 - re-raised below, scrubbed
                 failure = exc
             if failure is not None:
@@ -1605,8 +1643,7 @@ class Workspaces:
                 begun = self.calls.begin(
                     name, session_id, browser=kind, tool=tool, own=own
                 )
-                with self._acting(name):
-                    result = call(session_id)
+                result = call(session_id)
             except Exception as exc:  # noqa: BLE001 - re-raised below, scrubbed
                 if begun is not None:
                     self.calls.end(
@@ -1622,8 +1659,9 @@ class Workspaces:
                     )
                 try:
                     after = self.followed(name, session_id, failure, after=True)
-                except faults.TabClosed as closed:
-                    failure = closed
+                    tabs_module.refuse_landed(after, tool, failure)
+                except (faults.TabClosed, faults.SiteLanded) as said:
+                    failure = said
             if failure is not None:
                 # A move the checks kept is said, or no call would say it.
                 faults.note_moved(failure, moved, after, ran=begun is not None)
@@ -1654,11 +1692,20 @@ class Workspaces:
         by type and finds nothing, so the call's own result or failure stands.
         It is not made at all once the browser is ending (`locks.driving`):
         its Grid DELETE may be in flight.
+
+        With sites lists the tabs are judged too (`_verdict`), and an answer
+        that cleared one holds `tabs.CLEARING`, which the host refuses the call
+        by. A judged check after a call that cannot be made at all says a tab
+        is stuck, since the call cannot be passed with a tab unjudged.
         """
         if after and cancel.cancelled():
             return {}
+        judge = self._verdict(name, session_id)
         try:
-            change = self.actions.check_tabs(session_id)
+            if judge is None:
+                change = self.actions.check_tabs(session_id)
+            else:
+                change = self.actions.check_tabs(session_id, judge, after=after)
         except Exception as exc:
             if not after:
                 raise
@@ -1668,7 +1715,29 @@ class Workspaces:
                 sessions.logged(name),
                 type(exc).__name__,
             )
-            return {}
+            # A browser that is gone has no tab left, and a refusal of ours
+            # already refuses the call and quotes no page.
+            refusals = (faults.SiteRefused, faults.SiteUnread)
+            if judge is None or browser_gone(exc) or isinstance(failure, refusals):
+                return {}
+            stuck = tabs_module.Cleared(None, "stuck")
+            return {tabs_module.CLEARING: tabs_module.Clearing((stuck,), None)}
+        clearing = change.get(tabs_module.CLEARING)
+        if clearing is not None:
+            self.origins.framed(name, session_id, False)
+            self.origins.arrived(name, session_id, clearing.url)
+            for tab in clearing.tabs:
+                if tab.refused is not None:
+                    log.debug(
+                        "a tab of %s was on %s",
+                        sessions.logged(name),
+                        tab.refused.site,
+                    )
+            # The refusal's `page` is what the record may keep, asked here
+            # because a failure's scrub would hide a value from a later ask.
+            url = clearing.url and (self._landing(name, clearing.url) or None)
+            # Before a closed tab is said: the refusal comes first (WS-104).
+            return {**change, tabs_module.CLEARING: clearing._replace(url=url)}
         if "tab" in change:
             self.origins.framed(name, session_id, False)
             self.origins.arrived(name, session_id, change.get("url"))
@@ -1783,6 +1852,7 @@ class Workspaces:
         tool: str = "",
         surface: str = "mcp",
         closed: Callable[[str], None] | None = None,
+        names_url: bool = False,
     ) -> dict:
         """Resolve the caller's session's browser, act on it, remember where it
         ended up.
@@ -1794,6 +1864,9 @@ class Workspaces:
         `session_of`'s answer (WS-82), and everything below is keyed by that
         session's key. A named session with no record, or a session with no
         browser, is `faults.NoSession`, and nothing is opened (WS-78).
+
+        ``names_url`` says the call goes to a page it names (`tabs.names_url`),
+        so a page that moved since the last call does not refuse it (`_said`).
 
         ``reshapes`` is for the one action that changes a setting the record
         stores rather than just the page it is on. See :meth:`reshape`.
@@ -1828,7 +1901,14 @@ class Workspaces:
             raise
         try:
             result, page, hidden = self._said(
-                name, resolved, kind, call, tool=tool, surface=surface, own=own
+                name,
+                resolved,
+                kind,
+                call,
+                tool=tool,
+                surface=surface,
+                own=own,
+                names_url=names_url,
             )
             # A URL the scrub changed carried a value: never recorded.
             withheld = {"url": None} if hidden else {}
@@ -2093,19 +2173,22 @@ class Workspaces:
         the one to see. A record holding another browser is only stamped.
         """
 
-        def took(r: Session | None) -> tuple[Session | None, dict | None]:
+        def took(r: Session | None) -> tuple[Session | None, tuple]:
             if r is None:
-                return None, None
+                return None, (None, False)
             if r.session_id != browser:
-                return replace(r, called_at=time.time()), None
+                return replace(r, called_at=time.time()), (None, False)
             notice = r.notice
             held = replace(r, called_at=time.time())
-            return (held.delivered() if notice else held), notice
+            return (held.delivered() if notice else held), (notice, True)
 
         try:
-            notice = self.store.change(name, took)[1]
+            notice, holds = self.store.change(name, took)[1] or (None, False)
+            # The tab a call left allowed is where the session is (WS-25).
+            landed = isinstance(exc, (faults.SiteLanded, faults.SiteMoved))
+            pages = (exc.page,) if landed and holds and exc.page else ()
             # A failed call is use too, and no touch slides the workspace for it.
-            self._visit(name)
+            self._visit(name, *pages)
             if notice:
                 restored = len((notice.get("report") or {}).get("restored") or [])
                 exc.add_note(
@@ -2463,6 +2546,7 @@ class Workspaces:
             tool="navigate",
             surface=surface,
             own=own,
+            names_url=True,
         )
         # A URL the scrub changed carried a value: never recorded (`act`).
         withheld = {"url": None} if hidden else {}

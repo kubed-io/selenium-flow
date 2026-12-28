@@ -955,7 +955,7 @@ def test_press_key_with_no_selector_presses_at_the_focused_element(actions, scri
     assert ("element", "send_keys") not in [entry[:2] for entry in driver.log]
 
 
-def test_print_reads_the_page_once_it_is_kept(actions, monkeypatch):
+def test_print_reads_the_page_before_it_is_kept(actions, monkeypatch):
     driver = CountingDriver()
     monkeypatch.setattr(actions.grid, "reconnect", driver.reconnect)
     monkeypatch.setattr(
@@ -967,8 +967,10 @@ def test_print_reads_the_page_once_it_is_kept(actions, monkeypatch):
     kept = []
     actions.keep = lambda name, data, folder: kept.append(driver.names()) or {}
     actions.print_("abc", format="html", url=OTHER)
-    assert kept == [[*ARRIVE, "current_url", "get", "page_source"]]
-    assert _road(driver.log) == kept[0] + ["current_url", "title"]
+    assert kept == [
+        [*ARRIVE, "current_url", "get", "page_source", "current_url", "title"]
+    ]
+    assert _road(driver.log) == kept[0]
 
 
 # ---- Task 19: a pointer move asks the page once per question -----------------

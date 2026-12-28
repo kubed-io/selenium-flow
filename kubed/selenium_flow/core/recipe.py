@@ -103,12 +103,19 @@ class Recipe:
     element and runs the body once more when the page replaced the element
     between the two. ``navigable(url)`` refuses a ``url`` the caller may not
     open: the scheme check, and the host's own (`Actions._navigable`).
+    ``readable(url)`` is called each time the page state is read, and raises
+    when nothing read from that page may be returned.
     """
 
-    __slots__ = ("navigable", "reconnect", "retry_stale", "wait")
+    __slots__ = ("navigable", "readable", "reconnect", "retry_stale", "wait")
 
     def __init__(
-        self, reconnect, wait=None, retry_stale=False, navigable=allowed_navigation
+        self,
+        reconnect,
+        wait=None,
+        retry_stale=False,
+        navigable=allowed_navigation,
+        readable=None,
     ):
         if wait not in (None, PRESENCE, CLICKABLE, SHOWN):
             raise ValueError(f"unknown wait {wait!r}")
@@ -120,6 +127,7 @@ class Recipe:
         self.wait = wait
         self.retry_stale = retry_stale
         self.navigable = navigable
+        self.readable = readable
 
     def run(
         self,
@@ -162,8 +170,11 @@ class Recipe:
             read: list[dict] = []
 
             def state() -> dict:
-                read.append(browser.landed(driver, seen))
-                return read[-1]
+                landed = browser.landed(driver, seen)
+                if self.readable is not None:
+                    self.readable(landed.get("url"))
+                read.append(landed)
+                return landed
 
             chosen: list[browser.Found | None] = []
 
@@ -189,7 +200,7 @@ class Recipe:
             return {
                 **fields,
                 **(found.fields() if found else {}),
-                **(read[-1] if read else browser.landed(driver, seen)),
+                **(read[-1] if read else state()),
             }
 
     @staticmethod

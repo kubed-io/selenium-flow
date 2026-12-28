@@ -31,12 +31,17 @@ class SitesRule:
 
     EVERYWHERE: ClassVar[SitesRule]
 
+    @property
+    def bounds(self) -> bool:
+        """Whether either list is set."""
+        return self.allow is not None or self.block is not None
+
     def refusal(self, url: str) -> SiteRefused | None:
         """The refusal of ``url``, or None when it may be opened.
 
         Raises WS-102's ValueError, with a list set, for an http(s) URL whose
         host or port cannot be read."""
-        if self.allow is None and self.block is None:
+        if not self.bounds:
             return None
         try:
             site = site_of(url)

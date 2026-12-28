@@ -2,18 +2,28 @@
 
 The real `Actions` over a `ScriptedDriver`, with and without a BiDi channel: a
 window in ``driver.pages`` is a tab, and moving its URL is the page moving.
+The second half drives a real server, with a `workspace.yaml` on disk, so a
+surface that skips a check is caught.
 """
 
+import logging
+
 import pytest
+from fastmcp import Client
+from fastmcp.exceptions import ToolError
 from selenium.common.exceptions import (
     InvalidSessionIdException,
     TimeoutException,
     UnexpectedAlertPresentException,
     WebDriverException,
 )
+from selenium.webdriver.common.keys import Keys
+from starlette.testclient import TestClient
 from urllib3.exceptions import MaxRetryError, ProtocolError, ReadTimeoutError
 
-from kubed.selenium_flow import errors, faults
+from kubed.selenium_flow import errors, faults, secrets
+from kubed.selenium_flow.core import browser
+from kubed.selenium_flow.core.actions import EXTRACT_JS, FOCUSED
 from kubed.selenium_flow.core.tabs import (
     CLEARING,
     Cleared,
@@ -23,10 +33,15 @@ from kubed.selenium_flow.core.tabs import (
     refuse_moved,
 )
 from kubed.selenium_flow.flows.places import parse_site
+from kubed.selenium_flow.live.control import ANSWERS
+from kubed.selenium_flow.names import CONFIG_FILE
+from kubed.selenium_flow.server import SeleniumMCP
+from kubed.selenium_flow.workspace import locks, sessions
 from kubed.selenium_flow.workspace.sites import SitesRule
 
 from . import site_data_fakes
-from .fakes import FakeChannel
+from .conftest import calling_as, log_lines
+from .fakes import BindingCatalogue, FakeChannel, ScriptedDriver, handed
 
 JUDGE = SitesRule(None, (parse_site("blocked.example"),)).refusal
 
@@ -66,6 +81,17 @@ def _verdicts(answer):
 
 def _current(actions):
     return actions.tabs.get("abc").current
+
+
+def test_a_popup_a_faulted_check_left_is_judged_at_the_next(actions, scripted):
+    driver = _browser(actions, scripted, False)
+    _tab(driver, "w2", BAD)
+    _tab(driver, "w3", OK)
+    driver.raising["current_url"] = MaxRetryError(None, "/url", "refused")
+    assert _verdicts(_check(actions, after=True)) == [(None, "stuck")]
+    driver.raising.clear()
+    assert ("blocked.example", "closed") in _verdicts(_check(actions))
+    assert "w2" not in driver.pages
 
 
 @pytest.mark.parametrize("after", [False, True], ids=["before", "after"])
@@ -770,3 +796,524 @@ def test_a_landing_replaces_the_calls_failure_and_logs_its_type(caplog):
         refuse_landed(_change("blank"), "click", ValueError("secret text"))
     assert caught.value.__context__ is None
     assert "ValueError" in caplog.text and "secret text" not in caplog.text
+
+
+# ---- every single call, over a real server --------------------------------
+
+WS = "landing"
+KEY = sessions.key_of(WS, sessions.DEFAULT)
+ALLOWED = "https://example.com/"
+NEXT = "https://example.com/next"
+GO = "https://example.com/go"
+REFUSED_PAGE = "https://other.example/secret?token=t"
+ALLOW_ONLY = "sites:\n  allow: [example.com]\n"
+ADDS = "An admin adds it in workspace.yaml"
+REMOVES = "An admin removes the entry that matches it in workspace.yaml"
+UNREAD = (
+    "the page this call read, other.example, is not one this workspace may visit "
+    f"(sites.allow), so nothing read from it is returned. {ADDS}"
+)
+
+
+def landed(tool, now="is now on about:blank", kept_by="allow", site="other.example"):
+    fix = ADDS if kept_by == "allow" else REMOVES
+    return (
+        f"the {tool} call left a tab on {site}, which this workspace may not "
+        f"visit (sites.{kept_by}), and that tab {now}. {fix}"
+    )
+
+
+def moved(now="is now on about:blank", kept_by="allow", site="other.example"):
+    fix = ADDS if kept_by == "allow" else REMOVES
+    return (
+        "the page this session is on, "
+        f"{site}, is not one this workspace may visit (sites.{kept_by}); it moved "
+        f"there since the last call, and the tab {now}. {fix}"
+    )
+
+
+def build(root, monkeypatch, config):
+    """A server over one scripted browser, on an allowed page, whose workspace
+    has ``config`` as its `workspace.yaml`, or none."""
+    folder = root / "workspaces" / WS
+    folder.mkdir(parents=True)
+    if config is not None:
+        (folder / CONFIG_FILE).write_text(config)
+    server = SeleniumMCP(
+        {"grid": {"url": "http://grid.invalid:4444"}, "data": {"dir": str(root)}}
+    )
+    driver = ScriptedDriver(url=ALLOWED)
+    # What a bound write's leash check asks of the page.
+    driver.scripts[browser.ORIGIN_HERE] = "https://example.com"
+    for name, does in (
+        ("open", lambda *a, **k: driver),
+        ("reconnect", lambda _id: driver),
+        ("quit", lambda _id: None),
+    ):
+        monkeypatch.setattr(server.actions.grid, name, does)
+    calling_as(monkeypatch, WS)
+    server.driver, server.folder = driver, folder
+    return server
+
+
+@pytest.fixture
+def server(tmp_path, monkeypatch):
+    """A server whose workspace allows only example.com."""
+    return build(tmp_path, monkeypatch, ALLOW_ONLY)
+
+
+@pytest.fixture
+def caplog_all(caplog):
+    caplog.set_level(logging.DEBUG)
+    return caplog
+
+
+def lands(server, handle="w1", url=REFUSED_PAGE):
+    server.driver.pages[handle] = (url, "Private")
+
+
+def on_click(server, *handles):
+    def go():
+        for handle in handles or ("w1",):
+            lands(server, handle)
+
+    server.driver.element.on_click = go
+
+
+def on_script(server, needle, do):
+    server.driver.on_script = lambda script: needle in script and do()
+
+
+def page_of(server):
+    return server.driver.pages["w1"][0]
+
+
+def says_nothing(text):
+    for word in ("secret", "token", "Private"):
+        assert word not in text
+
+
+async def opened(client, **arguments):
+    await client.call_tool("open_session", arguments)
+
+
+async def refused(client, tool, arguments):
+    with pytest.raises(ToolError) as said:
+        await client.call_tool(tool, arguments)
+    return str(said.value).removeprefix(f"Error calling tool '{tool}': ")
+
+
+def http_of(server):
+    return TestClient(server.mcp.server.http_app(), headers={"Sf-Workspace": WS})
+
+
+CLICK = {"action": "click", "selector": {"css": "#go"}}
+ROUTES = {"interact": "interact/click", "execute_script": "script"}
+
+
+def _click_moves(server):
+    on_click(server)
+
+
+def _click_opens(server):
+    on_click(server, "w2")
+
+
+def _script_moves(server):
+    on_script(server, "location", lambda: lands(server))
+
+
+def _script_opens(server):
+    on_script(server, "open(", lambda: [lands(server, h) for h in ("w2", "w3")])
+
+
+@pytest.mark.parametrize(
+    "tool, arguments, moves, now",
+    [
+        ("interact", CLICK, _click_moves, "is now on about:blank"),
+        ("interact", CLICK, _click_opens, "is now closed"),
+        (
+            "execute_script",
+            {"script": "location = 1"},
+            _script_moves,
+            "is now on about:blank",
+        ),
+        ("execute_script", {"script": "open(1)"}, _script_opens, "is now closed"),
+    ],
+    ids=["click", "click-popup", "script", "script-popups"],
+)
+@pytest.mark.parametrize("surface", ["mcp", "http"])
+async def test_each_way_a_call_moves_the_tab_is_a_409_that_says_so(
+    server, surface, tool, arguments, moves, now
+):
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        moves(server)
+        if surface == "mcp":
+            said = await refused(client, tool, arguments)
+    if surface == "http":
+        answered = http_of(server).post(f"/browser/{ROUTES[tool]}", json=arguments)
+        assert answered.status_code == 409, answered.text
+        said = answered.json()["error"]
+    assert said == landed(tool, now)
+    says_nothing(said)
+    assert [u for u, _ in server.driver.pages.values()] == (
+        [ALLOWED] if now == "is now closed" else ["about:blank"]
+    )
+
+
+@pytest.mark.parametrize(
+    "tool, arguments, now",
+    [
+        ("navigate", {"url": GO}, "is now on about:blank"),
+        ("extract", {"selector": {"css": "h1"}, "url": GO}, "is now on about:blank"),
+        ("tab", {"action": "open", "url": GO}, "is now closed"),
+    ],
+)
+async def test_a_url_that_redirects_off_the_lists_is_a_409(
+    server, tool, arguments, now
+):
+    server.driver.redirects[GO] = REFUSED_PAGE
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        said = await refused(client, tool, arguments)
+    # The `tab` call's also says the session went back to the tab it was on.
+    assert said.split(" The session moved to ")[0] == landed(tool, now)
+
+
+async def test_a_call_that_failed_there_says_the_landing_and_not_its_own_failure(
+    server, caplog_all, mcp_log
+):
+    def breaks():
+        lands(server)
+        raise WebDriverException("the page says Private words")
+
+    server.driver.element.on_click = breaks
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        with log_lines("kubed", logging.DEBUG) as lines:
+            said = await refused(client, "interact", CLICK)
+    assert said == landed("interact")
+    logged = [r.getMessage() for r in caplog_all.records]
+    logged += [text for _, text, _ in (*lines, *mcp_log)]
+    assert not any("Private words" in text for text in logged)
+    assert any(
+        level == logging.DEBUG and "WebDriverException" in text
+        for level, text, _ in lines
+    )
+
+
+def _read(server, since):
+    return [e for e in server.driver.log[since:] if e[0] == "find_element"]
+
+
+async def test_a_page_that_moved_while_idle_is_cleared_before_the_next_call(server):
+    selector = {"selector": {"css": "h1"}}
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        lands(server)
+        since = len(server.driver.log)
+        assert await refused(client, "extract", selector) == moved()
+        assert not _read(server, since) and page_of(server) == "about:blank"
+
+        lands(server)
+        await client.call_tool("navigate", {"url": NEXT})
+        assert page_of(server) == NEXT
+
+        lands(server)
+        await client.call_tool("extract", {**selector, "url": NEXT})
+        assert page_of(server) == NEXT
+
+        lands(server)
+        switch = {"action": "switch", "url": "example"}
+        assert await refused(client, "tab", switch) == moved()
+
+
+async def test_a_change_to_the_lists_reaches_an_open_tab_at_the_next_call(server):
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        (server.folder / CONFIG_FILE).write_text("sites:\n  block: [example.com]\n")
+        said = await refused(client, "extract", {"selector": {"css": "h1"}})
+    assert said == moved(kept_by="block", site="example.com")
+
+
+async def test_a_call_keeps_the_rule_it_started_with(server):
+    def allows_it_and_moves():
+        (server.folder / CONFIG_FILE).write_text(
+            "sites:\n  allow: [example.com, other.example]\n"
+        )
+        lands(server)
+
+    server.driver.element.on_click = allows_it_and_moves
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        assert await refused(client, "interact", CLICK) == landed("interact")
+        lands(server)
+        await client.call_tool("extract", {"selector": {"css": "h1"}})
+
+
+async def test_going_back_from_a_cleared_tab_is_cleared_again(server):
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        on_click(server)
+        await refused(client, "interact", CLICK)
+        on_script(server, "history.back()", lambda: lands(server))
+        back = {"script": "history.back()"}
+        assert await refused(client, "execute_script", back) == landed("execute_script")
+    assert page_of(server) == "about:blank"
+
+
+async def test_a_sub_session_is_judged_the_same(server, caplog_all, mcp_log):
+    on_click(server)
+    async with Client(server.mcp.server) as client:
+        await opened(client, session="tester-7f3a")
+        said = await refused(client, "interact", {**CLICK, "session": "tester-7f3a"})
+    assert said == landed("interact")
+    logged = [r.getMessage() for r in caplog_all.records]
+    logged += [text for _, text, _ in mcp_log]
+    assert not any("7f3a" in text for text in logged)
+
+
+def _files(server):
+    return [
+        p.name
+        for p in server.folder.rglob("*")
+        if p.is_file() and p.suffix in (".png", ".pdf", ".html")
+    ]
+
+
+@pytest.mark.parametrize(
+    "tool, arguments",
+    [("screenshot", {}), ("print", {}), ("print", {"format": "html"})],
+    ids=["screenshot", "pdf", "html"],
+)
+async def test_nothing_read_there_is_kept(server, tool, arguments):
+    server.driver.redirects[GO] = REFUSED_PAGE
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        await client.call_tool(tool, arguments)
+        assert _files(server), "an allowed page is kept"
+        for name in server.folder.rglob("*"):
+            if name.is_file() and name.name != CONFIG_FILE:
+                name.unlink()
+        await refused(client, tool, {**arguments, "url": GO})
+    assert not _files(server)
+
+
+@pytest.fixture
+def _not_ending():
+    yield
+    locks.hold("abc").ending.clear()
+
+
+@pytest.mark.parametrize("case", ["ending", "check-fails"])
+async def test_nothing_read_there_is_returned_when_the_tab_check_is_skipped_or_fails(
+    server, monkeypatch, case, _not_ending
+):
+    server.driver.redirects[GO] = REFUSED_PAGE
+    if case == "ending":
+        on_script(server, EXTRACT_JS, lambda: locks.hold("abc").ending.set())
+    else:
+        check = server.actions.check_tabs
+
+        def fails_after(*args, after=False):
+            if after:
+                raise RuntimeError("no answer")
+            return check(*args)
+
+        monkeypatch.setattr(server.actions, "check_tabs", fails_after)
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        said = await refused(client, "extract", {"selector": {"css": "h1"}, "url": GO})
+    assert said == UNREAD
+    assert "the text" not in said
+
+
+async def test_a_call_that_passed_is_refused_when_the_check_after_cannot_finish(
+    server, monkeypatch
+):
+    check = server.actions.check_tabs
+
+    def fails_after(*args, after=False):
+        if after:
+            raise RuntimeError("no answer")
+        return check(*args)
+
+    monkeypatch.setattr(server.actions, "check_tabs", fails_after)
+    on_click(server, "w2")
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        said = await refused(client, "interact", CLICK)
+    assert said == (
+        "the interact call left a tab on a page whose host or port cannot be read, "
+        "which this workspace may not visit, and that tab could not be cleared: "
+        "end this browser with end_browser"
+    )
+
+
+def _write(server, catalogue, **extra):
+    kwargs = {
+        "selector": {"css": "#p"},
+        "secret": {"name": "demo", "key": "password"},
+        **extra,
+    }
+    return secrets.perform_write(
+        catalogue, server.actions, server.workspaces, KEY, kwargs
+    )
+
+
+@pytest.fixture
+def catalogue():
+    return BindingCatalogue(
+        {"https://example.com": {("demo", "password"): "alpha-11"}},
+        on="https://example.com",
+    )
+
+
+async def test_a_bound_write_on_a_refused_page_types_nothing(server, catalogue):
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+    lands(server)
+    since = len(server.driver.log)
+    with pytest.raises(faults.SiteMoved) as said:
+        _write(server, catalogue)
+    assert str(said.value) == moved()
+    assert not _read(server, since)
+    assert not any(e[:2] == ("element", "send_keys") for e in server.driver.log)
+
+
+async def test_a_bound_write_whose_submit_lands_off_the_lists_is_a_409(
+    server, catalogue, monkeypatch
+):
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+
+    def keys(*sent):
+        if sent == (Keys.RETURN,):
+            lands(server, url="https://other.example/?q=alpha-11")
+
+    monkeypatch.setattr(server.driver.element, "send_keys", keys)
+    with pytest.raises(faults.SiteLanded) as said:
+        _write(server, catalogue, submit=True)
+    assert faults.message(said.value) == landed("write")
+
+
+async def test_the_record_stays_on_the_last_allowed_page(server):
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        await client.call_tool("navigate", {"url": NEXT})
+        on_click(server)
+        await refused(client, "interact", CLICK)
+        assert server.workspaces.context(KEY)["url"] == NEXT
+        await client.call_tool("end_browser", {})
+        await opened(client)
+    assert gets(server)[-1] == NEXT
+
+
+def gets(server):
+    return [args[0] for name, *args in server.driver.log if name == "get"]
+
+
+async def test_the_record_follows_the_tab_the_call_left_allowed(server):
+    def moves_and_opens():
+        lands(server, "w1", NEXT)
+        lands(server, "w2")
+
+    server.driver.element.on_click = moves_and_opens
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        assert await refused(client, "interact", CLICK) == landed(
+            "interact", "is now closed"
+        )
+    assert server.workspaces.context(KEY)["url"] == NEXT
+
+
+async def test_a_url_that_carries_a_value_is_not_recorded(
+    server, catalogue, monkeypatch
+):
+    # The server's scrubber knows the value, as with secrets configured.
+    server.workspaces.scrubber._catalogue = catalogue
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        await client.call_tool("navigate", {"url": NEXT})
+
+    def keys(*sent):
+        if sent == (Keys.RETURN,):
+            lands(server, "w1", "https://example.com/done?q=alpha-11")
+            lands(server, "w2")
+
+    monkeypatch.setattr(server.driver.element, "send_keys", keys)
+    with pytest.raises(faults.SiteLanded):
+        _write(server, catalogue, submit=True)
+    assert server.workspaces.context(KEY)["url"] == NEXT
+
+
+class Held:
+    """A control that answers as `Controls.refusal` does while a person holds
+    the browser."""
+
+    def __init__(self):
+        self.held = True
+
+    def refusal(self, session_id, tool):
+        if not self.held or tool == "paste" or tool in ANSWERS:
+            return None
+        return faults.Controlled("a person holds this browser", key=KEY)
+
+    def holder(self, key):
+        return {"holder": "person" if self.held else "agent"}
+
+
+@pytest.fixture
+def held(server):
+    control = Held()
+    server.workspaces.control = server.workspaces.calls.control = control
+    server.actions.control = control
+    control.held = False
+    return control
+
+
+async def test_while_a_person_holds_the_browser_nothing_is_cleared(server, held):
+    server.driver.scripts[FOCUSED] = server.driver.element
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        held.held = True
+        lands(server)
+        said = await refused(client, "extract", {"selector": {"css": "h1"}})
+        assert said == UNREAD
+    assert server.workspaces.paste(KEY, "hello") == {"typed": 5}
+    assert "about:blank" not in gets(server)
+    assert page_of(server) == REFUSED_PAGE
+
+
+async def test_the_first_call_after_a_hand_back_is_judged(server, held):
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        held.held = True
+        lands(server)
+        held.held = False
+        assert await refused(client, "interact", CLICK) == moved()
+    assert page_of(server) == "about:blank"
+
+
+async def test_a_hand_back_that_comes_first_says_so_and_reads_no_outline(server, held):
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+    lands(server)
+    since = len(server.driver.log)
+    told = server.workspaces.handed_back(KEY, handed())
+    assert told["page_error"] == moved()
+    assert "outline" not in told and not _read(server, since)
+    assert not any(e[0] == "find_elements" for e in server.driver.log[since:])
+
+
+async def test_with_no_list_nothing_more_is_asked(tmp_path, monkeypatch):
+    asked = []
+    for name, config in (("none", None), ("no-sites", "sites: {}\n")):
+        server = build(tmp_path / name, monkeypatch, config)
+        async with Client(server.mcp.server) as client:
+            await opened(client)
+            del server.driver.log[:]
+            await client.call_tool("interact", CLICK)
+        asked.append(server.driver.log[:])
+    assert asked[0] == asked[1]
