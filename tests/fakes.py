@@ -962,7 +962,9 @@ class ScriptedDriver:
     reading ``current_url`` or ``title``, ``get`` and ``close`` raise
     ``UnexpectedAlertPresentException`` as a real driver does. ``hangs`` holds
     the handles whose page never answers: ``current_url`` raises
-    ``TimeoutException`` there. ``scripts`` maps a substring of a script to
+    ``TimeoutException`` there. ``raising`` maps ``window_handles``,
+    ``current_url`` or ``get`` to what it raises, for a browser or a Grid that
+    stopped answering. ``scripts`` maps a substring of a script to
     what ``execute_script`` returns for it, first match winning, else None.
     ``element`` is what every locator finds, and ``focused`` what
     ``switch_to.active_element`` answers: the same element unless a test sets
@@ -1002,6 +1004,7 @@ class ScriptedDriver:
         d["frames"] = 0
         d["dialog"] = dialog
         d["hangs"] = set()
+        d["raising"] = {}
         d["scripts"] = dict(scripts or {})
         d["window"] = {"width": window[0], "height": window[1]}
         d["session_id"] = session_id
@@ -1013,6 +1016,10 @@ class ScriptedDriver:
     def __setattr__(self, name, value):
         self.log.append(("set", name))
         self.__dict__[name] = value
+
+    def _breaks(self, asked):
+        if asked in self.raising:
+            raise self.raising[asked]
 
     def _page(self):
         """The current window's ``(url, title)``.
@@ -1033,6 +1040,7 @@ class ScriptedDriver:
     @property
     def current_url(self):
         self.log.append(("current_url",))
+        self._breaks("current_url")
         if self.dialog is not None:
             raise UnexpectedAlertPresentException("dialog open")
         if self.current in self.hangs:
@@ -1049,6 +1057,7 @@ class ScriptedDriver:
     @property
     def window_handles(self):
         self.log.append(("window_handles",))
+        self._breaks("window_handles")
         return list(self.pages)
 
     @property
@@ -1066,6 +1075,7 @@ class ScriptedDriver:
 
     def get(self, url):
         self.log.append(("get", url))
+        self._breaks("get")
         if self.dialog is not None:
             raise UnexpectedAlertPresentException("dialog open")
         self._page()

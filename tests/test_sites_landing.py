@@ -6,9 +6,11 @@ window in ``driver.pages`` is a tab, and moving its URL is the page moving.
 
 import pytest
 from selenium.common.exceptions import (
+    InvalidSessionIdException,
     UnexpectedAlertPresentException,
     WebDriverException,
 )
+from urllib3.exceptions import ProtocolError
 
 from kubed.selenium_flow import errors, faults
 from kubed.selenium_flow.core.tabs import (
@@ -214,8 +216,6 @@ def test_a_refused_page_under_a_dialog_is_cleared(actions, scripted, bidi):
 
 def test_a_tab_that_cannot_be_cleared_is_stuck(actions, scripted, bidi):
     driver = _browser(actions, scripted, bidi)
-    if not bidi:  # a dialog there before the check would hide the URL
-        driver.__dict__["dialog"] = None
     _tab(driver, "w1", BAD)
 
     def get(url):
@@ -368,6 +368,90 @@ def test_a_check_that_cannot_reach_a_tab_refuses(actions, scripted, failure):
     answer = _check(actions, after=True)
     assert _verdicts(answer) == [(None, "stuck")]
     _says_nothing_of_the_page(answer)
+
+
+# What a fault was, and the status it has with no lists set.
+FAULTS = {
+    "gone": (InvalidSessionIdException("no such session"), 404),
+    "crashed": (WebDriverException("tab crashed"), 404),
+    "unreachable": (ProtocolError("connection refused"), 503),
+}
+# Where the check meets it: the listing, a tab's read, a tab's clearing.
+ASKED = ["window_handles", "current_url", "get"]
+
+
+def _off_the_lists_somewhere(driver, asked):
+    """A refused popup, or for ``get`` a refused tab, which is blanked."""
+    _tab(driver, "w1" if asked == "get" else "w2", BAD)
+
+
+def _all_allowed(driver):
+    return all("blocked" not in url for url, _ in driver.pages.values())
+
+
+@pytest.mark.parametrize("asked", ASKED)
+@pytest.mark.parametrize("fault", list(FAULTS))
+def test_a_fault_before_a_call_is_raised_as_it_is(actions, scripted, fault, asked):
+    failure, status = FAULTS[fault]
+    driver = _browser(actions, scripted, False)
+    _off_the_lists_somewhere(driver, asked)
+    driver.raising[asked] = failure
+    with pytest.raises(Exception) as caught:
+        _check(actions)
+    assert errors.status_for(caught.value) == status
+    if fault != "crashed":  # said as `NodeLost`, as with no lists
+        assert caught.value is failure
+    # What the failed check had not judged is still judged by the next.
+    driver.raising.clear()
+    assert _verdicts(_check(actions))[0][0] == "blocked.example"
+    assert _all_allowed(driver)
+
+
+@pytest.mark.parametrize("asked", ASKED)
+@pytest.mark.parametrize("fault", ["gone", "crashed"])
+def test_a_browser_gone_after_a_call_is_said_as_gone(actions, scripted, fault, asked):
+    failure, status = FAULTS[fault]
+    driver = _browser(actions, scripted, False)
+    _off_the_lists_somewhere(driver, asked)
+    driver.raising[asked] = failure
+    with pytest.raises(Exception) as caught:
+        _check(actions, after=True)
+    assert errors.status_for(caught.value) == status
+
+
+@pytest.mark.parametrize("asked", ASKED)
+def test_a_grid_that_cannot_be_reached_after_a_call_refuses_it(
+    actions, scripted, asked
+):
+    driver = _browser(actions, scripted, False)
+    _off_the_lists_somewhere(driver, asked)
+    driver.raising[asked] = FAULTS["unreachable"][0]
+    with pytest.raises(faults.SiteLanded):
+        refuse_landed(_check(actions, after=True), "click", None)
+
+
+class _NoStore(Exception):
+    pass
+
+
+@pytest.mark.parametrize("op", ["get", "set"])
+@pytest.mark.parametrize("after", [False, True], ids=["before", "after"])
+def test_a_store_that_fails(actions, scripted, monkeypatch, op, after):
+    driver = _browser(actions, scripted, False)
+    _tab(driver, "w2", BAD)
+
+    def fails(*args):
+        raise _NoStore("the store is down")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(actions.tabs, op, fails)
+        if after:
+            answer = _check(actions, after=True)
+            assert _verdicts(answer) == [(None, "stuck")]
+            return
+        with pytest.raises(_NoStore):
+            _check(actions)
+    assert _verdicts(_check(actions)) == [("blocked.example", "closed")]
 
 
 class _Failing:

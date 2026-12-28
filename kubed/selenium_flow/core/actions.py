@@ -119,6 +119,11 @@ BODY_ANSWERS = {
 }
 
 
+def _gone(exc: BaseException) -> bool:
+    """Whether ``exc`` says there is no browser, or no tab, left to judge."""
+    return isinstance(exc, (*GONE, NotFound)) or lost(exc)
+
+
 def _verdict(
     judge: Callable[[str], SiteRefused | None], *urls: str | None
 ) -> tuple[bool, SiteRefused | None]:
@@ -408,8 +413,12 @@ class Actions:
         With ``judge``, which refuses a URL off the workspace's sites lists,
         the tabs are judged too and a refused one is cleared (`_judged`), said
         under `tabs.CLEARING`. ``after`` marks the check after a call. Nothing
-        it answers carries the URL of a refused page, and a judged check that
-        fails says a tab is stuck, so the call is refused.
+        it answers carries the URL of a refused page.
+
+        A judged check that fails before a call raises what failed, and the
+        call never begins. After one, a failure would pass the call, so it says
+        a tab is stuck instead; a browser that is gone, with no tabs left to be
+        off the lists, is raised there too.
         """
         if not after:
             # Kept again by a judged check alone: an older one would make a tab
@@ -420,7 +429,7 @@ class Actions:
             try:
                 return self._checked(session_id, driver, channel, judge, after)
             except Exception as exc:
-                if judge is None or isinstance(exc, NotFound) or lost(exc):
+                if judge is None or not after or _gone(exc):
                     raise
                 log.info("the tabs could not be judged: %s", type(exc).__name__)
                 unjudged = _tabs.Cleared(None, "stuck")
@@ -443,20 +452,28 @@ class Actions:
                 current = driver.current_window_handle
             except NoSuchWindowException:
                 current = None
-        found, handles, tree, page = self._follow(
-            session_id, driver, channel, state, current, (handles, tree)
-        )
         clearing = None
-        if judge is not None:
-            found, handles, tree, page, clearing = self._judged(
-                session_id,
-                driver,
-                channel,
-                judge,
-                state,
-                (found, handles, tree, page),
-                after,
+        try:
+            found, handles, tree, page = self._follow(
+                session_id, driver, channel, state, current, (handles, tree)
             )
+            if judge is not None:
+                found, handles, tree, page, clearing = self._judged(
+                    session_id,
+                    driver,
+                    channel,
+                    judge,
+                    state,
+                    (found, handles, tree, page),
+                    after,
+                )
+        except Exception:
+            # The tabs as they were, so the next check finds the same ones
+            # opened and judges what this one did not.
+            if judge is not None and not after and state is not None:
+                with contextlib.suppress(Exception):
+                    self.tabs.set(session_id, state)
+            raise
         if found.moved or len(handles) > 1 or clearing:
             # A person may have activated another tab since the last call.
             self._front(session_id, found.handle, tree, channel)
@@ -596,7 +613,7 @@ class Actions:
                         acted = True  # gone already: nothing to clear, list again
                         continue
                     except Exception as exc:
-                        if lost(exc):
+                        if not after or _gone(exc):
                             raise
                         # Not judged, so cleared as a refused one is.
                         log.info("a tab was not judged: %s", type(exc).__name__)
@@ -611,7 +628,7 @@ class Actions:
                         acted = True
                         continue
                     except Exception as exc:
-                        if lost(exc):
+                        if not after or _gone(exc):
                             raise
                         log.info("a tab was not cleared: %s", type(exc).__name__)
                         now = "stuck"
@@ -646,7 +663,7 @@ class Actions:
         except Exception as exc:
             # What was cleared is still said: a check that raised would read as
             # one that passed.
-            if not cleared and (lost(exc) or isinstance(exc, NotFound)):
+            if not cleared and (not after or _gone(exc)):
                 raise
             log.info("judging the tabs stopped: %s", type(exc).__name__)
             failed = True
@@ -716,11 +733,11 @@ class Actions:
                     else:
                         alert.dismiss()
                 except WebDriverException as exc:
-                    if lost(exc):
+                    if _gone(exc):
                         raise
                     log.debug("could not answer a dialog: %s", type(exc).__name__)
             except WebDriverException as exc:
-                if lost(exc):
+                if _gone(exc):
                     raise
                 # By type: a driver's text quotes the page's URL.
                 log.info("a refused tab was not cleared: %s", type(exc).__name__)
