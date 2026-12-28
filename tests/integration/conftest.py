@@ -33,9 +33,12 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
+from functools import partial
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -86,12 +89,62 @@ def _signal_group(process: subprocess.Popen, sig: int) -> None:
         os.killpg(process.pid, sig)
 
 
+class _Pages(BaseHTTPRequestHandler):
+    """The sites off the admin's: ``blocked``, or the allowed one that leads
+    there."""
+
+    def __init__(self, *args, blocked: str, leads: bool):
+        self.blocked, self.leads = blocked, leads
+        super().__init__(*args)
+
+    def do_GET(self):
+        if self.leads and self.path == "/redirect":
+            self.send_response(302)
+            self.send_header("Location", self.blocked)
+            self.end_headers()
+            return
+        body = "<p>elsewhere</p>"
+        if self.leads and self.path == "/refresh":
+            body += f'<meta http-equiv="refresh" content="0; url={self.blocked}">'
+        elif not self.leads and self.path == "/dialog":
+            body += "<script>alert('elsewhere')</script>"
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.end_headers()
+        self.wfile.write(body.encode())
+
+
 @pytest.fixture(scope="session")
-def server(tmp_path_factory):
+def elsewhere():
+    """Two more sites on the admin's host: its port plus one, which the
+    workspace blocks, and plus two, which it allows. Yields the blocked one as
+    ``sites.block`` names it."""
+    origin = urlsplit(ADMIN_ORIGIN)
+    port = origin.port or 80
+    blocked = f"{origin.hostname}:{port + 1}"
+    servers = []
+    try:
+        for offset, leads in ((1, False), (2, True)):
+            handler = partial(_Pages, blocked=f"http://{blocked}/", leads=leads)
+            site = ThreadingHTTPServer(("0.0.0.0", port + offset), handler)
+            threading.Thread(target=site.serve_forever, daemon=True).start()
+            servers.append(site)
+        yield blocked
+    finally:
+        for site in servers:
+            site.shutdown()
+            site.server_close()
+
+
+@pytest.fixture(scope="session")
+def server(tmp_path_factory, elsewhere):
     """``selenium-flow`` on ADMIN_ORIGIN's port, with the flows in the shared
     library and the token as a secret leashed to the admin origin."""
     root = tmp_path_factory.mktemp("server")
     shutil.copytree(FLOWS, root / "data" / WORKSPACES_DIR / "global" / "flows")
+    workspace = root / "data" / WORKSPACES_DIR / WORKSPACE
+    workspace.mkdir(parents=True)
+    (workspace / "workspace.yaml").write_text(f'sites:\n  block: ["{elsewhere}"]\n')
     secret = root / "secrets" / "admin"
     secret.mkdir(parents=True)
     (secret / "token").write_text(TOKEN)
