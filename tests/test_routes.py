@@ -806,6 +806,10 @@ STATUS_TABLE = (
         (_raised(faults.Conflict), 409),
         (faults.TabClosed("t1", "https://a.test/"), 409),
         (faults.SiteRefused("other.example", "allow"), 409),  # WS-102
+        (faults.SiteLanded("click", None, "blank", None), 409),  # WS-104
+        (faults.SiteMoved(None, "blank", None), 409),  # WS-105
+        (faults.SiteUnread(None), 409),
+        (faults.PageUnopened(), 409),  # WS-104
     ]
     + [(faults.NodeRefused("it said no", blamed=True), 400)]
     + [(faults.NodeRefused("it said no", blamed=False), 503)]

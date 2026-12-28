@@ -11,16 +11,24 @@ Keyed by the Grid's session id, like the pointer, and kept in Redis when Redis
 is configured. Unlike the pointer, a failed read or write raises: a tab id the
 store forgot would be handed out again.
 
+What a check cleared off the sites lists, and what that refuses, is here too
+(WS-104, WS-105).
+
 No Selenium here: the callers list the handles and switch to the one named.
 """
 
 from __future__ import annotations
 
 import json
+import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any, NamedTuple
+from typing import Any, Literal, NamedTuple
+
+from .. import faults
+
+log = logging.getLogger(__name__)
 
 # Long enough to outlive any browser.
 DEFAULT_TTL_SECONDS = 86400
@@ -50,7 +58,7 @@ class TabState:
         return next((k for k in self.known if k.handle == handle), None)
 
     def newest(self) -> Known:
-        return max(self.known, key=lambda k: _number(k.tab))
+        return max(self.known, key=lambda k: tab_number(k.tab))
 
     def to_json(self) -> str:
         return json.dumps(
@@ -86,7 +94,8 @@ class Reconciled(NamedTuple):
     handle: str  # the current tab's handle
 
 
-def _number(tab: str) -> int:
+def tab_number(tab: str) -> int:
+    """A tab id's place in the order tabs were seen."""
     return int(tab[1:])
 
 
@@ -109,7 +118,9 @@ def reconcile(
         return Reconciled(out, [], [], at is None, chosen.handle)
 
     live = set(handles)
-    closed = sorted((k.tab for k in state.known if k.handle not in live), key=_number)
+    closed = sorted(
+        (k.tab for k in state.known if k.handle not in live), key=tab_number
+    )
     kept = [k for k in state.known if k.handle in live]
     seen = {k.handle for k in kept}
     number = state.next
@@ -135,6 +146,73 @@ def reconcile(
     )
 
 
+# The key a check's answer holds a `Clearing` under. `merged` copies named keys
+# only, so it never reaches a result.
+CLEARING = "_clearing"
+
+
+class Cleared(NamedTuple):
+    """One tab a check took off a page the workspace may not visit."""
+
+    refused: faults.SiteRefused | None  # None: the host could not be read
+    now: Literal["blank", "closed", "stuck"]
+
+
+class Clearing(NamedTuple):
+    """What one check cleared: ``tabs`` with the one a sentence names first,
+    and ``url``, the page the session is on after."""
+
+    tabs: tuple[Cleared, ...]
+    url: str | None
+
+
+def names_url(tool: str, arguments: Mapping) -> bool:
+    """Whether the call names a page to go to. ``tab``'s ``url`` is one only
+    for ``open``: for ``switch`` it is text to find a tab by."""
+    url = arguments.get("url")
+    if url is None or not str(url).strip():
+        return False
+    if tool != "tab":
+        return True
+    return str(arguments.get("action", "list")).strip().lower() == "open"
+
+
+def _named(clearing: Clearing) -> tuple[faults.SiteRefused | None, str]:
+    """What a sentence says of ``clearing``: the first tab's site, and that it
+    is stuck when any tab is, since the browser then has to be ended."""
+    first = clearing.tabs[0]
+    stuck = any(c.now == "stuck" for c in clearing.tabs)
+    return first.refused, "stuck" if stuck else first.now
+
+
+def refuse_moved(change: dict, names_url: bool) -> None:
+    """Refuse a call, before it acts, when the check before it cleared a tab
+    (WS-105). One that names a URL goes on, unless a tab would not clear."""
+    clearing = change.get(CLEARING)
+    if clearing is None:
+        return
+    if names_url and all(c.now != "stuck" for c in clearing.tabs):
+        return
+    exc = faults.SiteMoved(*_named(clearing), clearing.url)
+    faults.note_moved(exc, change, {}, ran=False)
+    raise exc
+
+
+def refuse_landed(change: dict, tool: str, failure: BaseException | None) -> None:
+    """Fail a call whose check after it cleared a tab (WS-104), in place of
+    its result or its own ``failure``."""
+    clearing = change.get(CLEARING)
+    if clearing is None:
+        return
+    if failure is not None:
+        # By type: its text can quote the refused page.
+        log.debug(
+            "a call that landed off the sites lists failed too: %s",
+            type(failure).__name__,
+        )
+    raise faults.SiteLanded(tool, *_named(clearing), clearing.url) from None
+
+
 def merged(result, before: dict, after: dict):
     """``result`` with what the checks before and after the call found.
 
@@ -149,7 +227,7 @@ def merged(result, before: dict, after: dict):
         if both:
             result[key] = both
     if "tab" in after:
-        for key in ("tab", "url", "title"):
+        for key in ("tab", "url", "title", "off_sites"):
             if key in after:
                 result[key] = after[key]
         result["in_frame"] = False

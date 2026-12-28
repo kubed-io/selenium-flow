@@ -51,6 +51,7 @@ def test_a_workspace_with_no_file_reads_as_defaults(client):
             "sites.block": {"value": None, "source": "default"},
         },
         "error": None,
+        "refused": [],
         "kept": False,
         "ttl": 86400,
     }
@@ -68,6 +69,7 @@ def test_put_writes_the_text_as_given_and_answers_what_it_now_is(client, tmp_pat
             "sites.block": {"value": None, "source": "default"},
         },
         "error": None,
+        "refused": [],
         "kept": True,
         "ttl": 86400,
     }

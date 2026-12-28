@@ -785,6 +785,25 @@ def test_the_held_refusal_the_skill_quotes_is_the_servers():
     assert has_heading(page, f'"{faults.HELD}"')
 
 
+def test_the_sites_refusals_the_skill_quotes_are_the_servers():
+    from kubed.selenium_flow import faults
+
+    page = (REFERENCES / "TROUBLESHOOTING.md").read_text()
+    assert has_heading(page, '"… this workspace may visit"')
+    text = collapsed(page)
+    refused = faults.SiteRefused("blocked.example", "allow")
+    blocked = faults.SiteRefused("blocked.example", "block")
+    quoted = {
+        "is not one of the sites this workspace may visit": refused,
+        "is blocked in this workspace": blocked,
+        "call left a tab on": faults.SiteLanded("click", refused, "blank", None),
+        "it moved there since the last call": faults.SiteMoved(refused, "blank", None),
+    }
+    for part, fault in quoted.items():
+        assert f"`{part}`" in text, part
+        assert part in str(fault), part
+
+
 def test_control_says_a_join_is_not_refused():
     page = collapsed(CONTROL_PAGE.read_text())
     assert "An `open_session` that joins your live browser is not refused" in page

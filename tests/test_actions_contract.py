@@ -67,7 +67,13 @@ def test_an_open_dialog_is_reported_as_page_state_and_never_raised(
 ):
     """The click landed and opened a prompt: failing the action for that would
     report a success as a failure, and the caller learns from `dialog` what to do."""
-    scripted(dialog=DIALOG, scripts={"readyState": "complete", "return true": True})
+    driver = scripted(
+        dialog=DIALOG, scripts={"readyState": "complete", "return true": True}
+    )
+    if name == "navigate":
+        # A driver loads nothing under a dialog: the page it loads opens one.
+        driver.__dict__["dialog"] = None
+        driver.__dict__["get"] = lambda url: driver.__dict__.update(dialog=DIALOG)
     result = EVERY_ACTION[name](actions)
     assert result["url"] is None and result["title"] is None
     assert result["dialog"] == DIALOG
@@ -949,7 +955,7 @@ def test_press_key_with_no_selector_presses_at_the_focused_element(actions, scri
     assert ("element", "send_keys") not in [entry[:2] for entry in driver.log]
 
 
-def test_print_reads_the_page_once_it_is_kept(actions, monkeypatch):
+def test_print_reads_the_page_before_it_is_kept(actions, monkeypatch):
     driver = CountingDriver()
     monkeypatch.setattr(actions.grid, "reconnect", driver.reconnect)
     monkeypatch.setattr(
@@ -961,8 +967,10 @@ def test_print_reads_the_page_once_it_is_kept(actions, monkeypatch):
     kept = []
     actions.keep = lambda name, data, folder: kept.append(driver.names()) or {}
     actions.print_("abc", format="html", url=OTHER)
-    assert kept == [[*ARRIVE, "current_url", "get", "page_source"]]
-    assert _road(driver.log) == kept[0] + ["current_url", "title"]
+    assert kept == [
+        [*ARRIVE, "current_url", "get", "page_source", "current_url", "title"]
+    ]
+    assert _road(driver.log) == kept[0]
 
 
 # ---- Task 19: a pointer move asks the page once per question -----------------

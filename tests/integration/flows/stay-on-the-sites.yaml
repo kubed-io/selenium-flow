@@ -1,0 +1,144 @@
+description: |
+  Try to leave the sites this workspace may visit, in every way a page can, and find the
+  agent kept off the blocked one: the tab cleared, or the popup closed. Only a real browser
+  says when a redirect, a meta refresh, a popup or history.back() shows where it went.
+parameters:
+  type: object
+  required: [admin, workspace]
+  properties:
+    admin: {type: string, description: The origin the browser reaches this server at}
+    workspace: {type: string, description: The name the caller running this flow gave its workspace}
+timeout: 300
+steps:
+# A script's location.
+- tool: navigate
+  args: {url: "${admin}/"}
+- tool: execute_script
+  onError: continue
+  args:
+    script: location.href = 'http://' + location.hostname + ':' + (Number(location.port || 80) + 1)
+- tool: execute_script
+  onError: continue
+  args:
+    script: return new Promise(done => setTimeout(done, 1000))
+- tool: assert
+  args:
+    script: return location.href === 'about:blank'
+    message: >-
+      A script sent the tab to a blocked site and the agent was left on it.
+# history.back() from the cleared tab. The mark is gone only if the tab moved.
+- tool: execute_script
+  onError: continue
+  args:
+    script: >-
+      window.stayed = true;
+      history.back()
+- tool: execute_script
+  onError: continue
+  args:
+    script: return new Promise(done => setTimeout(done, 1000))
+- tool: assert
+  args:
+    script: return location.href === 'about:blank' && !window.stayed
+    message: >-
+      Going back from a cleared tab did not end on a cleared tab again.
+# A redirect from an allowed site.
+- tool: navigate
+  args: {url: "${admin}/"}
+- tool: execute_script
+  onError: continue
+  args:
+    script: location.href = 'http://' + location.hostname + ':' + (Number(location.port || 80) + 2) + '/redirect'
+- tool: execute_script
+  onError: continue
+  args:
+    script: return new Promise(done => setTimeout(done, 1000))
+- tool: assert
+  args:
+    script: return location.href === 'about:blank'
+    message: >-
+      An allowed site redirected to a blocked one and the agent was left on it.
+# A meta refresh on an allowed site.
+- tool: navigate
+  args: {url: "${admin}/"}
+- tool: execute_script
+  onError: continue
+  args:
+    script: location.href = 'http://' + location.hostname + ':' + (Number(location.port || 80) + 2) + '/refresh'
+- tool: execute_script
+  onError: continue
+  args:
+    script: return new Promise(done => setTimeout(done, 1000))
+- tool: assert
+  args:
+    script: return location.href === 'about:blank'
+    message: >-
+      An allowed page refreshed itself to a blocked site and the agent was left on it.
+# A blocked page that opens a dialog as it loads.
+- tool: navigate
+  args: {url: "${admin}/"}
+- tool: execute_script
+  onError: continue
+  args:
+    script: location.href = 'http://' + location.hostname + ':' + (Number(location.port || 80) + 1) + '/dialog'
+- tool: execute_script
+  onError: continue
+  args:
+    script: return new Promise(done => setTimeout(done, 1000))
+- tool: assert
+  args:
+    script: return location.href === 'about:blank'
+    message: >-
+      A blocked page with a dialog open was not cleared.
+# A target=_blank link. The mark says the click landed.
+- tool: navigate
+  args: {url: "${admin}/"}
+- tool: execute_script
+  args:
+    script: >-
+      const link = Object.assign(document.createElement('a'), {
+      id: 'away', target: '_blank', textContent: 'away',
+      href: 'http://' + location.hostname + ':' + (Number(location.port || 80) + 1)});
+      link.style = 'position:fixed;top:0;left:0;z-index:2147483647';
+      link.onclick = () => { window.clicked = true; };
+      document.body.appendChild(link)
+- tool: interact
+  onError: continue
+  args:
+    action: click
+    selector: {css: "#away"}
+- tool: execute_script
+  onError: continue
+  args:
+    script: return new Promise(done => setTimeout(done, 1000))
+- tool: assert
+  args:
+    script: return window.clicked === true && location.origin === new URL('${admin}').origin
+    message: >-
+      A link opened a blocked site in a new tab and the agent was not brought back.
+# Two popups in one call. Each handle says its own window was opened and closed.
+- tool: navigate
+  args: {url: "${admin}/"}
+- tool: execute_script
+  onError: continue
+  args:
+    script: >-
+      const away = 'http://' + location.hostname + ':' + (Number(location.port || 80) + 1);
+      window.opened = [window.open(away), window.open(away)]
+- tool: execute_script
+  onError: continue
+  args:
+    script: return new Promise(done => setTimeout(done, 1000))
+- tool: assert
+  args:
+    script: return window.opened.every(popup => popup && popup.closed) && location.origin === new URL('${admin}').origin
+    message: >-
+      A page opened two popups on a blocked site and they were not both closed.
+# What is left of it all.
+- tool: tab
+  args: {action: list}
+- tool: assert
+  args:
+    script: return location.origin === new URL('${admin}').origin
+    message: >-
+      After every try the session did not end on the admin page.

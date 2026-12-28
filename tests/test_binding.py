@@ -6,6 +6,8 @@ the words each has always said, and `binding` holds those words: the same bad
 arguments are refused by all three, each with its own sentence from there.
 """
 
+from contextlib import nullcontext
+
 import pytest
 
 from kubed.selenium_flow import binding, errors, secrets
@@ -67,6 +69,9 @@ def direct(args, schemas):
 
         def followed(self, *a, **k):
             return {}
+
+        def acting_in(self, key):
+            return nullcontext()
 
     with pytest.raises(secrets.Refused) as caught:
         secrets.perform_write(Nobody(), Nobody(), FakeWorkspaces(), "s", args)

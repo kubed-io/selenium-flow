@@ -9,6 +9,7 @@ plain tree it looks like from outside.
 
 import json
 import time
+from contextlib import nullcontext
 from types import SimpleNamespace
 from urllib.parse import quote_plus
 
@@ -1636,6 +1637,7 @@ def write_host():
         settle=lambda *a, **k: None,
         failed=lambda *a, **k: None,
         followed=lambda *a, **k: {},
+        acting_in=lambda name: nullcontext(),
         _arrived=lambda *a: None,
         calls=Calls(),
         origins=Origins(),

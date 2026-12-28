@@ -73,6 +73,8 @@ DEFAULT_SUB_TTL_SECONDS = 3600
 UPDATE_RETRIES = 10
 # How many origins a workspace's history keeps; the oldest goes first.
 HISTORY_CAP = 100
+# How many refused sites a workspace's record keeps (WS-106).
+REFUSED_CAP = 10
 
 # What `update` applies: the record as it is now in, the record to store out,
 # or None to store nothing. Each is the type its key holds (`record_type`).
@@ -329,6 +331,9 @@ class Workspace:
     # When a call last reached this workspace (WS-95): epoch seconds, 0.0 before
     # any. Stamped by `visited`, which every call on a session writes.
     used_at: float = 0.0
+    # The sites the sites lists refused lately, newest first (WS-106): one
+    # {"site", "list", "count", "at"} per site (`refused_with`).
+    refused: list = field(default_factory=list)
 
     @property
     def head(self) -> str | None:
@@ -417,6 +422,8 @@ class Workspace:
             data["main_moved"] = self.main_moved
         if self.used_at:
             data["used_at"] = self.used_at
+        if self.refused:
+            data["refused"] = self.refused
         return json.dumps(data)
 
     def used(self, head: Session | None = None) -> float:
@@ -449,6 +456,7 @@ class Workspace:
                 history=history,
                 main_moved=_moves(data.get("main_moved"), names),
                 used_at=_seconds(data.get("used_at")),
+                refused=_refusals(data.get("refused")),
             )
         # The shape before WS-81: the default's fields inline, beside an owner
         # and the sub-sessions' names.
@@ -548,6 +556,20 @@ class Workspace:
                 tops.add(_tag(v))
                 kept.append(v)
         return replace(self, history=kept)
+
+
+def refused_with(kept: list, new: list) -> list:
+    """``kept``, refused sites newest first, with each of ``new``, oldest
+    first, moved to the front: its count added to the site's, its list and time
+    the site's now, cut to `REFUSED_CAP` (WS-106). Pure: it runs inside a
+    compare-and-set."""
+    out = list(kept)
+    for entry in new:
+        same = [e for e in out if e["site"] == entry["site"]]
+        count = entry["count"] + sum(e["count"] for e in same)
+        rest = [e for e in out if e["site"] != entry["site"]]
+        out = [{**entry, "count": count}, *rest]
+    return out[:REFUSED_CAP]
 
 
 # What the store holds under a key: a workspace's record under its name, a
@@ -652,6 +674,29 @@ def _moves(raw, names: list[str]) -> dict:
         except OverflowError:  # an int too large for a float
             continue
     return moves
+
+
+def _refusals(raw) -> list:
+    """A stored ``refused``: its well-formed entries, at most `REFUSED_CAP`
+    (WS-106)."""
+    if not isinstance(raw, list):
+        return []
+    return [
+        {
+            "site": e["site"],
+            "list": e["list"],
+            "count": e["count"],
+            "at": _seconds(e["at"]),
+        }
+        for e in raw
+        if isinstance(e, dict)
+        and isinstance(e.get("site"), str)
+        and e["site"]
+        and e.get("list") in ("allow", "block")
+        and type(e.get("count")) is int
+        and e["count"] > 0
+        and type(e.get("at")) in (int, float)
+    ][:REFUSED_CAP]
 
 
 def _size(raw) -> str | None:

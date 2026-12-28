@@ -231,7 +231,7 @@ async def build_spec(
                 "200": _answer(summary, _ref(response_name)),
                 "400": _error(RESOURCE_400.get(action, RESOURCE_400[""])),
                 "401": _error(UNAUTHORIZED),
-                "409": _error(CONTROLLED),
+                "409": _error(RESOURCE_409.get(action, CONTROLLED)),
                 "413": _error(TOO_LARGE),
                 "503": _error(RESOURCE_503.get(action, RESOURCE_503[""])),
             },
@@ -538,11 +538,19 @@ CONTROLLED = (
     "A person holds this workspace's browser in the live view. Read control "
     "from GET /browser, with ?wait=, then decide again."
 )
-# An action's 409: a person in control, or its tab gone (`faults.TabClosed`).
+# The open and the end share `CONTROLLED`; the lists refuse only the open.
+RESOURCE_409 = {
+    "open_session": CONTROLLED
+    + " Or the url, or the page it led to, is off the workspace's sites lists: "
+    "open another.",
+}
+# An action's 409: a person in control, its tab gone (`faults.TabClosed`), or a
+# page off the sites lists (`faults.SiteLanded` and its kin).
 ACTION_CONFLICT = (
     "A person holds this workspace's browser in the live view (read control "
     "from GET /browser, with ?wait=, then decide again), or the tab the call "
-    "was to act on closed before it could act (call again)."
+    "was to act on closed before it could act (call again), or a page is off "
+    "the workspace's sites lists (go to another; an admin changes the lists)."
 )
 NOT_FOUND = {
     "network_body": (

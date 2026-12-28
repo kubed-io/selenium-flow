@@ -473,6 +473,7 @@ SUMMARY_KEYS = (
     "outline",
     "page_error",
     "tab",
+    "off_sites",
     "opened",
     "closed",
     "reopened",

@@ -27,6 +27,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from pydantic import ConfigDict, TypeAdapter
 from selenium.common.exceptions import (
     NoSuchWindowException,
+    TimeoutException,
     UnexpectedAlertPresentException,
 )
 
@@ -228,7 +229,7 @@ class FakeActions:
     def open_session(self, session_id, **kwargs):  # pragma: no cover - refused
         return self._record("open_session", session_id, **kwargs)
 
-    def check_tabs(self, session_id):
+    def check_tabs(self, session_id, judge=None, *, after=False):
         return {}
 
 
@@ -293,7 +294,7 @@ class RecordingActions:
         self.calls.append(("navigate", session_id, kwargs))
         return {"url": kwargs.get("url"), "title": "Navigated"}
 
-    def check_tabs(self, session_id):
+    def check_tabs(self, session_id, judge=None, *, after=False):
         return {}
 
 
@@ -327,7 +328,7 @@ class TabbedActions(RecordingActions):
     def _on(self, session_id):
         return dict(self.pages.get(session_id, self.at))
 
-    def check_tabs(self, session_id):
+    def check_tabs(self, session_id, judge=None, *, after=False):
         self.calls.append("check_tabs")
         found = self.checks.pop(0) if self.checks else {}
         if isinstance(found, BaseException):
@@ -958,11 +959,17 @@ class ScriptedDriver:
     on the log's order, or on whether an entry is there at all.
 
     ``dialog`` is the text of an open native dialog, or None: while it is open,
-    reading ``current_url`` or ``title`` raises ``UnexpectedAlertPresentException``
-    as a real driver does. ``scripts`` maps a substring of a script to what
-    ``execute_script`` returns for it, first match winning, else None. ``element``
-    is what every locator finds, and ``focused`` what ``switch_to.active_element``
-    answers: the same element unless a test sets another.
+    reading ``current_url`` or ``title``, ``get`` and ``close`` raise
+    ``UnexpectedAlertPresentException`` as a real driver does. ``hangs`` holds
+    the handles whose page never answers: ``current_url`` raises
+    ``TimeoutException`` there. ``raising`` maps ``window_handles``,
+    ``current_url`` or ``get`` to what it raises, for a browser or a Grid that
+    stopped answering. ``scripts`` maps a substring of a script to
+    what ``execute_script`` returns for it, first match winning, else None.
+    ``element`` is what every locator finds, and ``focused`` what
+    ``switch_to.active_element`` answers: the same element unless a test sets
+    another. ``redirects`` maps a URL to the one ``get`` lands on, and
+    ``on_script`` is called with each script, for one that moves the page.
 
     ``pages`` maps each open window handle to its ``(url, title)`` and
     ``current`` is the handle the driver is on: a test opens a popup by adding
@@ -997,6 +1004,11 @@ class ScriptedDriver:
         d["current"], d["opened"] = "w1", 1
         d["frames"] = 0
         d["dialog"] = dialog
+        d["hangs"] = set()
+        d["raising"] = {}
+        d["redirects"] = {}
+        d["on_script"] = None
+        d["page_source"] = "<html>the page</html>"
         d["scripts"] = dict(scripts or {})
         d["window"] = {"width": window[0], "height": window[1]}
         d["session_id"] = session_id
@@ -1008,6 +1020,10 @@ class ScriptedDriver:
     def __setattr__(self, name, value):
         self.log.append(("set", name))
         self.__dict__[name] = value
+
+    def _breaks(self, asked):
+        if asked in self.raising:
+            raise self.raising[asked]
 
     def _page(self):
         """The current window's ``(url, title)``.
@@ -1028,8 +1044,11 @@ class ScriptedDriver:
     @property
     def current_url(self):
         self.log.append(("current_url",))
+        self._breaks("current_url")
         if self.dialog is not None:
             raise UnexpectedAlertPresentException("dialog open")
+        if self.current in self.hangs:
+            raise TimeoutException("the page did not answer")
         return self._page()[0]
 
     @property
@@ -1042,6 +1061,7 @@ class ScriptedDriver:
     @property
     def window_handles(self):
         self.log.append(("window_handles",))
+        self._breaks("window_handles")
         return list(self.pages)
 
     @property
@@ -1053,21 +1073,36 @@ class ScriptedDriver:
 
     def close(self):
         self.log.append(("close",))
+        if self.dialog is not None:
+            raise UnexpectedAlertPresentException("dialog open")
         self.pages.pop(self.current, None)
 
     def get(self, url):
         self.log.append(("get", url))
+        self._breaks("get")
+        if self.dialog is not None:
+            raise UnexpectedAlertPresentException("dialog open")
         self._page()
-        self.__dict__["_url"] = url
+        self.__dict__["_url"] = self.redirects.get(url, url)
+        if url == "about:blank":
+            self.__dict__["_title"] = ""  # as a browser's blank page has none
+        self.hangs.discard(self.current)  # the page that hung is gone
+        self._page()  # ``pages`` too, which a channel's ``getTree`` reads
 
     def execute_script(self, script, *args):
         self.log.append(("execute_script", script))
+        if self.on_script is not None:
+            self.on_script(script)
         for needle, value in self.scripts.items():
             if needle in script:
                 return value
         if script == browser_module.IN_FRAME:
             return self.frames > 0
         return None
+
+    def print_page(self, options):
+        self.log.append(("print_page",))
+        return "JVBERi0="
 
     def execute(self, *args, **kwargs):
         self.log.append(("execute", *args))
@@ -1229,7 +1264,7 @@ class WorkspaceActions:
             raise ConnectionError("grid unreachable")
         self.grid.alive.discard(sid)
 
-    def check_tabs(self, session_id):
+    def check_tabs(self, session_id, judge=None, *, after=False):
         return {}
 
 

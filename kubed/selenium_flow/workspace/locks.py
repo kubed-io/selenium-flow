@@ -45,6 +45,7 @@ from contextlib import contextmanager
 from weakref import WeakValueDictionary
 
 from ..core import cancel
+from ..faults import SiteUnread
 
 
 class Turns:
@@ -178,7 +179,8 @@ def driving(browser: str):
         cancel.check()
         try:
             yield turn
-        except cancel.Cancelled:
+        except (cancel.Cancelled, SiteUnread):
+            # A refusal of what was read is ours, and quotes no Grid.
             raise
         except Exception:
             # Ended under a call that was not polling (an element wait, say):

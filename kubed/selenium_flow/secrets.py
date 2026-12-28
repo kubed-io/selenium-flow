@@ -1852,7 +1852,9 @@ def perform_write(
     The tabs are followed at both ends, as `Workspaces._said` follows them:
     the check before comes before the page is read, so the leash is asked of
     the tab the keystrokes reach, and the check after is merged into the
-    result.
+    result. With sites lists, a check that clears a tab refuses the write:
+    before the page is read, so nothing is typed (WS-105), and after it
+    (WS-104).
 
     ``own`` is the caller's own session (`Workspaces.own`): the hint names the
     session ``name`` when that is another, as `Workspaces.act`'s does.
@@ -1865,9 +1867,11 @@ def perform_write(
     hidden = Forms()
     failure = None
     try:
-        with locks.driving(resolved):
+        with locks.driving(resolved), workspaces.acting_in(name):
             try:
                 moved = workspaces.followed(name, resolved)
+                # A write names no URL: it refuses one already.
+                tabs.refuse_moved(moved, names_url=False)
             except Exception as exc:  # noqa: BLE001 - re-raised below, scrubbed
                 failure = exc
             if failure is not None:
@@ -1909,8 +1913,9 @@ def perform_write(
                     tabs_after = workspaces.followed(
                         name, resolved, failure, after=True
                     )
-                except faults.TabClosed as closed:
-                    failure = closed
+                    tabs.refuse_landed(tabs_after, "write", failure)
+                except (faults.TabClosed, faults.SiteLanded) as said:
+                    failure = said
             if failure is not None:
                 # A move the checks kept is said, or no call would say it.
                 faults.note_moved(failure, moved, tabs_after, ran=begun is not None)

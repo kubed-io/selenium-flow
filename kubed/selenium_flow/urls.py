@@ -297,7 +297,8 @@ def site_of(url: str) -> UrlSite | None:
     """``url``'s site, or None when it has no host to judge (WS-101).
 
     An http(s) URL's own, or a ``blob:`` URL's inner one. A ValueError when an
-    http(s) URL's host or port does not read; its text never quotes the URL.
+    http(s) URL's host or port does not read, or its host has an empty label;
+    its text never quotes the URL.
     """
     scheme, rest = _scheme_of(_WITHIN.sub("", str(url)).strip(_AROUND))
     if scheme == "blob":
@@ -309,7 +310,10 @@ def site_of(url: str) -> UrlSite | None:
     authority = _ENDS.split(rest.lstrip("/\\"), maxsplit=1)[0]
     host_text, port_text = _split_port(authority.rpartition("@")[2])
     host = read_host(host_text) if host_text else None
-    if host is None or (port_text and not _PORT.fullmatch(port_text)):
+    # An empty label is refused here and not by `read_host`: a flow's entry
+    # reads through that and refuses its own (FLOW-24).
+    empty = host is not None and ":" not in host and "" in host.split(".")
+    if host is None or empty or (port_text and not _PORT.fullmatch(port_text)):
         raise ValueError("this URL's host or port cannot be read")
     port = int(port_text) if port_text else DEFAULT_PORTS[scheme]
     if port > 65535:
@@ -343,8 +347,9 @@ def read_host(text: str) -> str | None:
 
     Lowercase ASCII: an IDN host mapped by UTS 46, non-transitional, and written
     in its ``xn--`` form; one trailing ``.`` dropped; an IPv4 address in any
-    form the browser reads, dotted; an IPv6 address canonical and unbracketed.
-    An empty label stays: it is an entry's to refuse (FLOW-24).
+    form the browser reads, dotted; an IPv6 address canonical and unbracketed,
+    or the IPv4 address it maps.
+    An empty label stays: it is for `site_of` and an entry (FLOW-24) to refuse.
     """
     if text.startswith("["):
         return _read_ipv6(text[1:-1]) if text.endswith("]") else None
@@ -423,13 +428,19 @@ def _read_ipv4(domain: str) -> str | None:
 
 def _read_ipv6(text: str) -> str | None:
     """The standard's serializer: the first longest run of two or more zero
-    pieces compressed, and never an embedded IPv4 (`compressed` keeps one)."""
+    pieces compressed, and never an embedded IPv4 (`compressed` keeps one).
+
+    An IPv4-mapped address is the exception: it reaches the IPv4 address, so it
+    reads as that, or a block on the address would miss it."""
     if not text or not _HEX.issuperset(text):
         return None
     try:
-        packed = ipaddress.IPv6Address(text).packed
+        address = ipaddress.IPv6Address(text)
     except ValueError:
         return None
+    if address.ipv4_mapped is not None:
+        return str(address.ipv4_mapped)
+    packed = address.packed
     pieces = [int.from_bytes(packed[i : i + 2], "big") for i in range(0, 16, 2)]
     start, length = -1, 1
     run = 0

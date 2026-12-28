@@ -7,12 +7,15 @@ The lists bound the pages a tab shows, not what a page loads (WS-100).
 
 from __future__ import annotations
 
+import threading
+import time
 from dataclasses import dataclass
 from typing import ClassVar
 
 from ..faults import SiteRefused
 from ..flows.places import Site, site_covers, site_matches, sites_overlap
 from ..urls import UrlSite, site_of
+from .store import refused_with
 
 # WS-102's 400: the fix is the caller's, so it ends with no config_url.
 UNREADABLE = (
@@ -31,12 +34,17 @@ class SitesRule:
 
     EVERYWHERE: ClassVar[SitesRule]
 
+    @property
+    def bounds(self) -> bool:
+        """Whether either list is set."""
+        return self.allow is not None or self.block is not None
+
     def refusal(self, url: str) -> SiteRefused | None:
         """The refusal of ``url``, or None when it may be opened.
 
         Raises WS-102's ValueError, with a list set, for an http(s) URL whose
         host or port cannot be read."""
-        if self.allow is None and self.block is None:
+        if not self.bounds:
             return None
         try:
             site = site_of(url)
@@ -64,15 +72,44 @@ class SitesRule:
 SitesRule.EVERYWHERE = SitesRule(None, None)
 
 
+class Refusals:
+    """The refused sites waiting for their workspace's next record write, in
+    this process only, since a refusal adds no write of its own (WS-106). Safe
+    across threads. What is handed out is oldest first, as `refused_with` takes
+    it."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._waiting: dict[str, list] = {}
+
+    def note(self, workspace: str, refused: SiteRefused) -> None:
+        entry = {
+            "site": refused.site,
+            "list": refused.kept_by,
+            "count": 1,
+            "at": time.time(),
+        }
+        with self._lock:
+            held = self._waiting.get(workspace, [])
+            self._waiting[workspace] = refused_with(held, [entry])
+
+    def take(self, workspace: str) -> list:
+        with self._lock:
+            return self._waiting.pop(workspace, [])[::-1]
+
+    def back(self, workspace: str, entries: list) -> None:
+        """Put ``entries``, taken and not written, behind any noted since."""
+        if not entries:
+            return
+        with self._lock:
+            since = self._waiting.get(workspace, [])[::-1]
+            older = refused_with([], entries)
+            self._waiting[workspace] = refused_with(older, since)
+
+    def waiting(self, workspace: str) -> list:
+        with self._lock:
+            return self._waiting.get(workspace, [])[::-1]
+
+
 def _listed(entries: tuple[Site, ...], site: UrlSite) -> bool:
-    return any(_matches(entry, site) for entry in entries)
-
-
-def _matches(entry: Site, site: UrlSite) -> bool:
-    """FLOW-20's match, but a wildcard never matches a host with an empty label,
-    which is no subdomain (a fullwidth dot can make one). It never matches an
-    address either: a wildcard whose host ends in a number is an address, and
-    WS-99 refuses it before any rule holds it."""
-    if entry.wildcard and "" in site.host.split("."):
-        return False
-    return site_matches(entry, site.host, site.port)
+    return any(site_matches(entry, site.host, site.port) for entry in entries)

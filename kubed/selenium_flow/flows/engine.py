@@ -105,7 +105,9 @@ class Hooks:
     returned or raised, before ``after_step``. It answers what the check found
     (`Actions.check_tabs`), merged into the step's result. A before-check that
     raises fails the step without acting; an after-check that raises
-    `faults.TabClosed` replaces the step's failure.
+    `faults.TabClosed` replaces the step's failure. A check that cleared a tab
+    off the sites lists refuses the step: before it, unless the step names a
+    URL (WS-105), and after it, in place of its result or failure (WS-104).
 
     ``in_scope(result)`` after each step, still inside its turn: the forms of
     the secrets allowed where the step ran. ``result`` is the step's raw
@@ -323,6 +325,20 @@ def page_state(actions, session_id: str) -> dict:
         return {}
 
 
+def reportable_state(actions, session_id: str) -> dict:
+    """`page_state` for a report: nothing of a page the sites lists refuse,
+    which a failed step can be on when no tab was cleared."""
+    page = page_state(actions, session_id)
+    readable = getattr(actions, "readable", None)
+    if readable is None:
+        return page
+    try:
+        readable(page.get("url"))
+    except Exception:  # noqa: BLE001 - fails closed, whatever it was
+        return {}
+    return page
+
+
 def _preflight(document: dict, name: str) -> dict | None:
     """A report refusing ``document`` before step one, or None to go ahead."""
     shape = Shape(document)
@@ -517,6 +533,11 @@ def _drive(run: Run, call: _Call, step: dict, outcome: StepOutcome, method) -> b
     # the page a secret is checked against is its page.
     try:
         moved = call.hooks.tabs(False, None)
+        # The arguments as written: an empty ``${param}`` only lets the step
+        # act on about:blank.
+        tabs_module.refuse_moved(
+            moved, tabs_module.names_url(tool, step.get(ARGS) or {})
+        )
     except Exception as exc:  # noqa: BLE001 - fails the step as its action would
         return _unfollowed(run, call, step, outcome, exc)
     try:
@@ -563,8 +584,9 @@ def _drive(run: Run, call: _Call, step: dict, outcome: StepOutcome, method) -> b
         after: dict = {}
         try:
             after = call.hooks.tabs(True, failure)
-        except faults.TabClosed as closed:
-            failure = closed
+            tabs_module.refuse_landed(after, tool, failure)
+        except (faults.TabClosed, faults.SiteLanded) as said:
+            failure = said
         if failure is not None:
             # A move the checks kept is said, or no call would say it.
             faults.note_moved(failure, moved, after)
@@ -619,7 +641,8 @@ def _failed(
         else faults.message(exc)
     )
     outcome.error = scrub(said, forms)
-    run.landed(outcome, page_state(call.actions, call.session_id), guarded, forms)
+    page = reportable_state(call.actions, call.session_id)
+    run.landed(outcome, page, guarded, forms)
     # The report may name the session the step ran in; the log may not.
     log.info(
         "flow %s step %s (%s) failed: %s",

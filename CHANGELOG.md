@@ -28,10 +28,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - An admin can list the sites a workspace may visit, `sites.allow` and `sites.block` in `workspace.yaml`, and the server refuses a URL off them; they bound the pages a tab shows, not what a page loads (#341).
+- A page that lands off a workspace's sites lists by a click, a redirect, a script or a popup is cleared, and the call that led there fails saying so (#344).
 - A flow whose sites the workspace's sites lists all keep out is listed as `unreachable`, and the `using-the-admin-ui` skill says how an admin changes the lists (#345).
 
 ### Changed
 
+- A result's `url` and `title` can be null, for a tab off the sites lists, and `off_sites` then says which site it is on (#344).
 - A flow's `sites` read an IDN host as browsers do, so `faß.de` matches `xn--fa-hia.de` and no longer `fass.de` (#341).
 - A JWT whose `sub` is `default` now signs in as `oidc:default`, and one whose `sub` is `anonymous` is refused, on `/mcp` and the admin page; a half-set `oidc` names what is missing (#325).
 - **BREAKING:** the server's config takes `file://<path>` and `env://<NAME>` references for its secrets. A secret's key `{file: P}` becomes `file://P` and `{env: N}` becomes `env://N`, while `{value: …}` keeps working; `live.password_file` (`LIVE_PASSWORD_FILE`) becomes `live.password: file://P` (`LIVE_PASSWORD`); `secrets.temp.key` takes `file://` or `env://`, and `selenium-flow check` now reads it. `AUTH_TOKEN=file://P` works too (#333).
@@ -42,6 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A site on `sites.block` is refused as an IPv4-mapped IPv6 address and with an empty label in its host too (#344).
 - `/ready` stays 200 while every browser slot on the Grid is in use, so a readiness probe no longer takes a busy server out of its Service (#312).
 - `initialize` reports this server's version, as `/health` does, where it reported FastMCP's (#318).
 - Attaching your flows or files folder in claude.ai no longer fails (#338).

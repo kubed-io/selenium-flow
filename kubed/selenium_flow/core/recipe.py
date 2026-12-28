@@ -22,7 +22,7 @@ from selenium.common.exceptions import (
 from .. import faults
 from ..urls import allowed_navigation
 from ..workspace import locks
-from . import browser
+from . import browser, cancel
 from .coerce import as_int
 
 # Under the name it has always logged as: operators filter by logger name.
@@ -103,12 +103,19 @@ class Recipe:
     element and runs the body once more when the page replaced the element
     between the two. ``navigable(url)`` refuses a ``url`` the caller may not
     open: the scheme check, and the host's own (`Actions._navigable`).
+    ``readable(url)`` is called each time the page state is read, and raises
+    when nothing read from that page may be returned.
     """
 
-    __slots__ = ("navigable", "reconnect", "retry_stale", "wait")
+    __slots__ = ("navigable", "readable", "reconnect", "retry_stale", "wait")
 
     def __init__(
-        self, reconnect, wait=None, retry_stale=False, navigable=allowed_navigation
+        self,
+        reconnect,
+        wait=None,
+        retry_stale=False,
+        navigable=allowed_navigation,
+        readable=None,
     ):
         if wait not in (None, PRESENCE, CLICKABLE, SHOWN):
             raise ValueError(f"unknown wait {wait!r}")
@@ -120,6 +127,7 @@ class Recipe:
         self.wait = wait
         self.retry_stale = retry_stale
         self.navigable = navigable
+        self.readable = readable
 
     def run(
         self,
@@ -152,18 +160,30 @@ class Recipe:
         if url:
             self.navigable(url)
 
-        with locks.driving(session_id), node_answering(), _dialog_blocks():
-            before: list[dict | None] = []
-            driver = self.reconnect(
-                session_id, url, look=lambda d: before.append(browser.document(d))
-            )
+        reached: list = []  # the driver, once reattached
+        before: list[dict | None] = []
+
+        def look(found_driver):
+            reached.append(found_driver)
+            before.append(browser.document(found_driver))
+
+        with (
+            locks.driving(session_id),
+            node_answering(),
+            _dialog_blocks(),
+            self._no_refused_text(reached),
+        ):
+            driver = self.reconnect(session_id, url, look=look)
             seen = before[0] if before else None
 
             read: list[dict] = []
 
             def state() -> dict:
-                read.append(browser.landed(driver, seen))
-                return read[-1]
+                landed = browser.landed(driver, seen)
+                if self.readable is not None:
+                    self.readable(landed.get("url"))
+                read.append(landed)
+                return landed
 
             chosen: list[browser.Found | None] = []
 
@@ -189,8 +209,46 @@ class Recipe:
             return {
                 **fields,
                 **(found.fields() if found else {}),
-                **(read[-1] if read else browser.landed(driver, seen)),
+                **(read[-1] if read else state()),
             }
+
+    @contextmanager
+    def _no_refused_text(self, reached: list):
+        """A failure on a page the lists refuse is `faults.SiteUnread`: a
+        driver's error, and a wait's, quote the page's URL. ``reached`` holds
+        the driver once there is one."""
+        failure = None
+        try:
+            yield
+        except cancel.Cancelled:
+            raise
+        except Exception as exc:  # noqa: BLE001 - re-raised or replaced below
+            failure = exc
+        if failure is None:
+            return
+        # Outside the `except`, so a replacement carries nothing of it.
+        refusal = self._refused_page(reached)
+        if refusal is None:
+            raise failure
+        # By type: its text can quote the page.
+        log.debug(
+            "a call failed on a page off the sites lists: %s", type(failure).__name__
+        )
+        raise refusal from None
+
+    def _refused_page(self, reached: list) -> faults.SiteUnread | None:
+        """The refusal of the page the browser is on, or None."""
+        if self.readable is None or not reached:
+            return None
+        try:
+            url = reached[0].current_url
+        except Exception:  # noqa: BLE001 - a page that cannot be read is not judged
+            return None
+        try:
+            self.readable(url)
+        except faults.SiteUnread as unread:
+            return unread
+        return None
 
     @staticmethod
     def _once_more_if_stale(attempt):

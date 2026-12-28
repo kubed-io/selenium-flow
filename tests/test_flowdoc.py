@@ -5,11 +5,18 @@ fails at step nine has already half-filled a form. Every case below is one an
 author can fix while they are still looking at the thing they wrote.
 """
 
+from pathlib import Path
+
 import pytest
+import yaml
 
 from kubed.selenium_flow.flows.document import InvalidFlow, validate
 
 pytestmark = pytest.mark.unit
+
+INTEGRATION_FLOWS = sorted(
+    (Path(__file__).parent / "integration" / "flows").glob("*.yaml")
+)
 
 
 def flow(**overrides):
@@ -33,6 +40,12 @@ def flow(**overrides):
 
 async def test_an_ordinary_flow_validates(step_schema_map):
     assert validate(flow(), step_schema_map)
+
+
+@pytest.mark.parametrize("path", INTEGRATION_FLOWS, ids=lambda path: path.stem)
+async def test_every_integration_flow_is_a_valid_document(step_schema_map, path):
+    """Those flows run only where there is a Grid: a malformed one fails here."""
+    assert validate(yaml.safe_load(path.read_text()), step_schema_map)
 
 
 async def test_the_real_tool_schemas_are_what_it_checks(step_schema_map):

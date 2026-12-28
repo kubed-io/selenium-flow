@@ -71,6 +71,20 @@ until an admin fixes its `workspace.yaml`. Do not retry. Tell the person the
 reason and the link the refusal gives, and offer the corrected YAML, as
 the `using-the-admin-ui` skill, row "an invalid config", shows.
 
+## "… this workspace may visit"
+
+The workspace's sites lists keep its browsers on some sites and off others.
+
+| The error says | What happened | Do |
+|---|---|---|
+| `is not one of the sites this workspace may visit`, or `is blocked in this workspace` | You named a URL off the workspace's sites lists. The browser did not move. | Do not retry. Use a site in `workspace://current/config`, or ask the person. |
+| `call left a tab on` | The action ran, and the page it led to is off the lists. The tab is blank or closed. | Do not repeat the action: it may have submitted something. `navigate` to go on. |
+| `it moved there since the last call` | The page moved by itself, or a person left it there. Nothing was done. | `navigate` to go on. |
+
+Only an admin changes the lists, and the `using-the-admin-ui` skill, row "a URL
+refused as off the lists", says how to ask for that. Do not look for a way around
+them.
+
 ## A result says `reopened`
 
 The Grid replaced the browser. It is back on the same page with the same settings
