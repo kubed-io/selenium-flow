@@ -56,6 +56,8 @@ def test_a_workspace_with_no_file_has_no_config(configs):
     assert configs.rows(loaded) == {
         "flows.global": {"value": None, "source": "default"},
         "secrets.entries": {"value": None, "source": "default"},
+        "sites.allow": {"value": None, "source": "default"},
+        "sites.block": {"value": None, "source": "default"},
     }
 
 
@@ -67,12 +69,22 @@ def test_no_data_dir_is_no_config():
 
 
 def test_a_file_sets_its_rows_and_says_so(configs, tmp_path):
-    write(tmp_path, "flows:\n  global:\n  - shop,login\n  - admin\n")
+    write(
+        tmp_path,
+        "flows:\n  global:\n  - shop,login\n  - admin\n"
+        "sites:\n  allow: [example.com., '*.example.org', 'localhost:8080']\n"
+        "  block: [bad.example.org]\n",
+    )
     loaded = configs.load(NAME)
     assert loaded.error is None
     assert configs.rows(loaded) == {
         "flows.global": {"value": ["shop,login", "admin"], "source": "workspace"},
         "secrets.entries": {"value": None, "source": "default"},
+        "sites.allow": {
+            "value": ["example.com.", "*.example.org", "localhost:8080"],
+            "source": "workspace",
+        },
+        "sites.block": {"value": ["bad.example.org"], "source": "workspace"},
     }
 
 
@@ -122,6 +134,69 @@ def test_a_file_of_the_wrong_shape_is_refused(configs, tmp_path, text):
     write(tmp_path, text)
     loaded = configs.load(NAME)
     assert loaded.config is None and loaded.error
+
+
+@pytest.mark.parametrize(
+    ("text", "says"),
+    [  # WS-99's sentences, word for word
+        (
+            "sites:\n  block: ['*.192.0.2.1']\n",
+            "sites.block: '*.192.0.2.1' puts *. before an address; write the address",
+        ),
+        (
+            "sites:\n  block: ['*.[::1]']\n",
+            "sites.block: '*.[::1]' puts *. before an address; write the address",
+        ),
+        (
+            "sites:\n  allow: ['*.127.1']\n",
+            "sites.allow: '*.127.1' puts *. before an address; write the address",
+        ),
+        (
+            "sites:\n  allow: []\n",
+            "sites.allow is empty: leave it out to allow every site",
+        ),
+        ("sites:\n  block: []\n", "sites.block is empty: leave it out to block none"),
+        (
+            "sites:\n  allow: [https://example.com]\n",
+            "sites.allow: 'https://example.com' has a scheme; write example.com: "
+            "a site matches http and https alike",
+        ),
+        (
+            "sites:\n  allow: [example.com/x]\n",
+            "sites.allow: 'example.com/x' has a path; write example.com: "
+            "a list holds sites only",
+        ),
+        ("sites:\n  allow: [a..b]\n", "sites.allow: 'a..b' is not a host name"),
+        (
+            "sites:\n  allow: example.com\n",
+            "sites.allow must be a list of sites, such as [example.com, *.example.com]",
+        ),
+        (
+            "sites:\n  allow: ['*']\n",
+            "sites.allow: '*' matches every site; leave sites.allow out to allow "
+            "every site",
+        ),
+        (
+            "sites:\n  block: ['*']\n",
+            "sites.block: '*' matches every site; list the sites to allow in "
+            "sites.allow",
+        ),
+        (
+            "sites:\n  colour: x\n",
+            f"`sites.colour` is not a setting {CONFIG_FILE} holds: it holds "
+            "flows.global, secrets.entries, sites.allow, sites.block",
+        ),
+        (
+            "sites:\n  allow: [a..b, 'https://x.example']\n",
+            "sites.allow: 'a..b' is not a host name; sites.allow: 'https://x.example' "
+            "has a scheme; write x.example: a site matches http and https alike",
+        ),
+    ],
+)
+def test_a_sites_list_is_refused_saying_why(text, says):
+    with pytest.raises(ValueError) as refused:
+        config_module.parse(text)
+    assert str(refused.value) == says
 
 
 def test_yaml_that_does_not_parse_is_refused_with_where_not_what(configs, tmp_path):

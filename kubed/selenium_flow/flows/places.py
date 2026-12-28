@@ -5,8 +5,8 @@ A hint for finding a flow, never a restriction on running one.
 A site is a host with an optional port, and without one matches any port:
 right for finding a flow and wrong for a password's leash, so this shares no
 code with `secrets.origin`. The scheme is ignored, and a site is never a URL.
-Hosts are IDNA-encoded and a port is explicit or the scheme's default, as the
-browser reports them.
+A host is read as the browser reads one (`urls.read_host`, FLOW-20), and a port
+is explicit or the scheme's default.
 
 A path is exact, with `*` for one segment and `**` for any depth, matched with
 case and without the query. A path entry may name a hash route after `#`,
@@ -46,7 +46,7 @@ PATHS_SHAPE = "paths must be a list of paths, such as [/login, /admin/login]"
 
 @dataclass(frozen=True)
 class Site:
-    host: str  # lowercased, IDNA, no brackets; without "*." when wildcard
+    host: str  # as `urls.read_host` reads it; without "*." when wildcard
     port: int | None  # None: any port
     wildcard: bool  # "*.host": any depth of subdomain, never the apex
 
@@ -79,7 +79,7 @@ class Places:
         if sites is None and paths is None:
             return None
         return cls(
-            None if sites is None else tuple(_site(s) for s in sites),
+            None if sites is None else tuple(parse_site(s) for s in sites),
             None if paths is None else tuple(_entry(p) for p in paths),
         )
 
@@ -89,13 +89,13 @@ class Places:
             return False
         host, port, path, route = key
         if self.sites is not None and not any(
-            _site_matches(s, host, port) for s in self.sites
+            site_matches(s, host, port) for s in self.sites
         ):
             return False
         return self.paths is None or any(p.matches(path, route) for p in self.paths)
 
 
-def _site_matches(site: Site, host: str, port: int) -> bool:
+def site_matches(site: Site, host: str, port: int) -> bool:
     if site.port is not None and site.port != port:
         return False
     return host.endswith("." + site.host) if site.wildcard else host == site.host
@@ -111,14 +111,14 @@ def problems(document) -> list[str]:
     found: list[str] = []
     sites, paths = _declared(document, SITES), _declared(document, PATHS)
     if sites is not None:
-        found += _list_problems(
+        found += list_problems(
             sites,
             SITES_SHAPE,
             "sites is empty: leave it out to match any site",
-            _site_problem,
+            site_problem,
         )
     if paths is not None:
-        found += _list_problems(
+        found += list_problems(
             paths,
             PATHS_SHAPE,
             "paths is empty: leave it out to match any path",
@@ -127,7 +127,9 @@ def problems(document) -> list[str]:
     return found
 
 
-def _list_problems(entries, shape: str, empty: str, check) -> list[str]:
+def list_problems(entries, shape: str, empty: str, check) -> list[str]:
+    """Why a list of ``entries`` is refused: its shape, its being empty, or
+    each entry ``check`` refuses, in the order written."""
     if not isinstance(entries, list) or not all(isinstance(e, str) for e in entries):
         return [shape]
     if not entries:
@@ -148,65 +150,78 @@ def _shown(entry: str) -> str:
     return re.split(r"[/?#]", text, maxsplit=1)[0]
 
 
-def _site_problem(entry: str) -> str | None:
+def site_problem(entry: str, key: str = SITES) -> str | None:
+    """Why ``entry`` is no site, or None. ``key`` names where it was written:
+    ``sites`` for a flow (FLOW-24), ``sites.allow`` or ``sites.block`` for a
+    workspace's lists (WS-99), which also refuse ``*.`` before an address."""
     text, s = entry.strip(), repr(entry)
     if "://" in text:
         return (
-            f"sites: {s} has a scheme; write {_shown(entry)}: "
+            f"{key}: {s} has a scheme; write {_shown(entry)}: "
             "a site matches http and https alike"
         )
     if "@" in text:
-        return f"sites: {s} has a user name; write {_shown(entry)}"
+        return f"{key}: {s} has a user name; write {_shown(entry)}"
     if re.search(r"[/?#]", text):
-        return (
-            f"sites: {s} has a path; write {_shown(entry)}, and put the path in paths"
+        why = (
+            ", and put the path in paths"
+            if key == SITES
+            else ": a list holds sites only"
         )
+        return f"{key}: {s} has a path; write {_shown(entry)}{why}"
     if text == "*":
-        return "sites: '*' matches every site; leave sites out to match any site"
+        return f"{key}: '*' matches every site; {_EVERY_SITE[key]}"
     if "*" in text.removeprefix("*."):
         return (
-            f"sites: {s} has a * that is not at the front; "
+            f"{key}: {s} has a * that is not at the front; "
             "write *. in front only, as in *.example.com"
         )
     parsed = _site_parts(text.removeprefix("*."))
     if parsed is None:
-        return f"sites: {s} is not a host name"
+        return f"{key}: {s} is not a host name"
+    if key != SITES and text.startswith("*.") and _is_address(parsed[0]):
+        return f"{key}: {s} puts *. before an address; write the address"
     if parsed[1] is not None and not 1 <= parsed[1] <= 65535:
-        return f"sites: {s} has port {parsed[1]}; a port is a number from 1 to 65535"
+        return f"{key}: {s} has port {parsed[1]}; a port is a number from 1 to 65535"
     return None
+
+
+# What a `'*'` entry should have been, by where it was written.
+_EVERY_SITE = {
+    SITES: "leave sites out to match any site",
+    "sites.allow": "leave sites.allow out to allow every site",
+    "sites.block": "list the sites to allow in sites.allow",
+}
+
+
+def _is_address(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return True
 
 
 def _site_parts(text: str) -> tuple[str, int | None] | None:
     """(host, port) of a bare ``host[:port]``, or None when it is not a host name.
 
-    A port outside 1-65535 is returned as written; the caller says so."""
+    The host is read as the browser reads one (`urls.read_host`, WS-101), so a
+    site and the URL it matches read alike. An empty label is refused here: the
+    browser reads `a..b`, but no site is called that. A port outside 1-65535 is
+    returned as written; the caller says so."""
     if text.startswith("["):
-        host, closed, rest = text[1:].partition("]")
-        if not closed:
+        inside, closed, rest = text[1:].partition("]")
+        if not closed or (rest and not rest.startswith(":")):
             return None
-        try:
-            ipaddress.IPv6Address(host)
-        except ValueError:
-            return None
-        if rest and not rest.startswith(":"):
-            return None
-        port_text = rest[1:] if rest else None
-        host = host.lower()
+        host_text, port_text = f"[{inside}]", rest[1:] if rest else None
     else:
-        host, _, port_text = text.partition(":")
+        host_text, colon, port_text = text.partition(":")
         if ":" in port_text:
             return None
-        port_text = port_text if ":" in text else None
-        host = host.lower()
-        if not host:
-            return None
-        try:
-            if not host.isascii():
-                host = host.encode("idna").decode("ascii")
-            else:
-                host.encode("idna")
-        except UnicodeError:
-            return None
+        port_text = port_text if colon else None
+    host = urls.read_host(host_text) if host_text else None
+    if host is None or "" in host.split("."):
+        return None
     port = None
     if port_text is not None:
         if not port_text.isascii() or not port_text.isdigit():
@@ -215,7 +230,8 @@ def _site_parts(text: str) -> tuple[str, int | None] | None:
     return host, port
 
 
-def _site(entry: str) -> Site:
+def parse_site(entry: str) -> Site:
+    """The site ``entry`` names; `site_problem` has found nothing wrong with it."""
     text = entry.strip()
     wildcard = text.startswith("*.")
     host, port = _site_parts(text.removeprefix("*."))  # type: ignore[misc]

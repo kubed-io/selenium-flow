@@ -40,10 +40,12 @@ from ..config import (
     no_file_or_env,
 )
 from ..faults import Conflict
+from ..flows import places
 from ..flows.library import load_typed, yaml_complaint
 from ..flows.store import WorkspaceLayout, open_regular
 from ..flows.tags import Filter
 from ..names import CONFIG_FILE, GLOBAL_WORKSPACE, InvalidName, valid_name
+from .sites import SitesRule
 
 log = logging.getLogger(__name__)
 
@@ -52,6 +54,7 @@ __all__ = [
     "Configs",
     "Denied",
     "Loaded",
+    "SitesConfig",
     "WorkspaceConfig",
     "WorkspaceKey",
     "server_credentials",
@@ -189,13 +192,45 @@ class WorkspaceSecrets(_Strict):
         return {valid_name(name, "secret name"): e for name, e in entries.items()}
 
 
+# A list's own sentences (WS-99); an entry's are the flow parser's, by key.
+_SITES_SHAPE = "{key} must be a list of sites, such as [example.com, *.example.com]"
+_SITES_EMPTY = {
+    "allow": "sites.allow is empty: leave it out to allow every site",
+    "block": "sites.block is empty: leave it out to block none",
+}
+
+
+class SitesConfig(_Strict):
+    """The sites a workspace may visit (WS-99), each list as written."""
+
+    allow: list[str] | None = None
+    block: list[str] | None = None
+
+    @field_validator("allow", "block", mode="before")
+    @classmethod
+    def _sites(cls, entries, info):
+        if entries is None:
+            return None
+        key = f"sites.{info.field_name}"
+        said = places.list_problems(
+            entries,
+            _SITES_SHAPE.format(key=key),
+            _SITES_EMPTY[info.field_name],
+            lambda entry: places.site_problem(entry, key),
+        )
+        if said:
+            raise ValueError("; ".join(said))
+        return entries
+
+
 class WorkspaceConfig(_Strict):
     flows: FlowsConfig | None = None
     secrets: WorkspaceSecrets | None = None
+    sites: SitesConfig | None = None
 
 
 # Every setting the file may hold, by path. Each defaults to unset (None).
-SETTINGS = ("flows.global", "secrets.entries")
+SETTINGS = ("flows.global", "secrets.entries", "sites.allow", "sites.block")
 
 
 class Loaded(NamedTuple):
@@ -230,6 +265,9 @@ def _problems(exc: ValidationError) -> str:
                 f"`{where}` is not a setting {CONFIG_FILE} holds: "
                 f"it holds {', '.join(SETTINGS)}"
             )
+        elif error["type"] == "value_error" and loc[:1] == ("sites",):
+            # A list's reasons already start with where they are (WS-99).
+            said.append(error["msg"].removeprefix("Value error, "))
         else:
             said.append(f"`{where}`: {error['msg'].removeprefix('Value error, ')}")
     return "; ".join(said)
@@ -570,6 +608,24 @@ class Configs:
             return Filter(())
         rows = _value(loaded.config, "flows.global")
         return None if rows is None else Filter.parse(rows)
+
+    def sites(self, name: str) -> SitesRule:
+        """The sites this workspace may visit, as the file is now (WS-100).
+        A refused file allows none; its calls are refused before they ask."""
+        loaded = self.load(name)
+        url = self.url(name)
+        if loaded.error is not None:
+            return SitesRule((), None, url)
+        lists = loaded.config.sites if loaded.config is not None else None
+        if lists is None or (lists.allow is None and lists.block is None):
+            return SitesRule.EVERYWHERE
+
+        def parsed(entries):
+            if entries is None:
+                return None
+            return tuple(places.parse_site(entry) for entry in entries)
+
+        return SitesRule(parsed(lists.allow), parsed(lists.block), url)
 
     def refusal(self, name: str) -> Conflict | None:
         """Why every call naming this workspace is refused, or None."""

@@ -165,7 +165,7 @@ class Session:
     @property
     def notice(self) -> dict | None:
         """The notice held for the browser this record holds: ``{"cause",
-        "report"}``, or None.
+        "report"}``, with ``cleared`` when the reopen dropped its page, or None.
 
         A held notice with no valid cause, one written before causes were
         kept, reads as ``reaped``.
@@ -175,9 +175,12 @@ class Session:
             return None
         cause = held.get("cause")
         report = held.get("report")
+        cleared = held.get("cleared")
         return {
             "cause": cause if cause in ("reaped", "lost") else "reaped",
             "report": report if isinstance(report, dict) and report else None,
+            # The page the reopen dropped (WS-103), only when it dropped one.
+            **({"cleared": cleared} if isinstance(cleared, str) and cleared else {}),
         }
 
     @property

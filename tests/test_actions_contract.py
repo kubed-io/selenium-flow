@@ -29,6 +29,9 @@ from kubed.selenium_flow.core import browser
 from kubed.selenium_flow.core.actions import EXTRACT_JS, FIELD_LENGTH
 from kubed.selenium_flow.core.browser import NAVIGATION_SETTLE
 from kubed.selenium_flow.errors import status_for
+from kubed.selenium_flow.faults import SiteRefused
+from kubed.selenium_flow.flows.places import parse_site
+from kubed.selenium_flow.workspace.sites import SitesRule
 
 from .fakes import CountingDriver, ScriptedDriver, ScriptedElement
 
@@ -497,6 +500,31 @@ def test_every_url_argument_refuses_the_same_schemes(actions, untouched, name, u
         URL_TAKERS[name](actions, url)
     assert str(refused.value).startswith("only http(s) URLs can be opened here")
     assert status_for(refused.value) == 400
+
+
+# ---- WS-102: every URL a caller names is judged before the browser -----------
+
+BLOCKS = SitesRule(None, (parse_site("blocked.example"),))
+SITE_TAKERS = {
+    "navigate": lambda a, url: a.navigate("abc", url),
+    "tab open": lambda a, url: a.tab("abc", "open", url=url),
+    **URL_TAKERS,
+}
+
+
+@pytest.mark.parametrize("name", sorted(SITE_TAKERS))
+def test_every_url_a_caller_names_is_judged_before_the_browser(
+    actions, untouched, name
+):
+    def judged(url):
+        refused = BLOCKS.refusal(url)
+        if refused is not None:
+            raise refused
+
+    actions.sites = judged
+    with pytest.raises(SiteRefused) as refused:
+        SITE_TAKERS[name](actions, "https://blocked.example/")
+    assert status_for(refused.value) == 409
 
 
 def test_extract_returns_html_text_and_page_state_and_nothing_else(actions, scripted):

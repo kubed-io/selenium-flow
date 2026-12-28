@@ -805,6 +805,7 @@ STATUS_TABLE = (
     + [
         (_raised(faults.Conflict), 409),
         (faults.TabClosed("t1", "https://a.test/"), 409),
+        (faults.SiteRefused("other.example", "allow"), 409),  # WS-102
     ]
     + [(faults.NodeRefused("it said no", blamed=True), 400)]
     + [(faults.NodeRefused("it said no", blamed=False), 503)]

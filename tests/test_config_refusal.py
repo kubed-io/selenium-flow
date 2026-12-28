@@ -63,11 +63,15 @@ async def test_the_context_carries_every_setting_with_its_source(tmp_path, monke
     assert (await current(server))["config"] == {
         "flows.global": {"value": None, "source": "default"},
         "secrets.entries": {"value": None, "source": "default"},
+        "sites.allow": {"value": None, "source": "default"},
+        "sites.block": {"value": None, "source": "default"},
     }
     put_file(tmp_path, "flows:\n  global: [shop]\n")
     assert (await current(server))["config"] == {
         "flows.global": {"value": ["shop"], "source": "workspace"},
         "secrets.entries": {"value": None, "source": "default"},
+        "sites.allow": {"value": None, "source": "default"},
+        "sites.block": {"value": None, "source": "default"},
     }
 
 
@@ -92,6 +96,8 @@ async def test_the_config_is_a_part_of_the_context(tmp_path, monkeypatch):
         "config": {
             "flows.global": {"value": None, "source": "default"},
             "secrets.entries": {"value": None, "source": "default"},
+            "sites.allow": {"value": None, "source": "default"},
+            "sites.block": {"value": None, "source": "default"},
         },
     }
     link = await current(server, "workspace://current/config_url")

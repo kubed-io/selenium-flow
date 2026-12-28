@@ -640,6 +640,11 @@ class SeleniumMCP:
         self.actions.visited = lambda: self.workspaces.visited(
             acting() or key_of(clients.caller().name, DEFAULT)
         )
+        # Every URL a caller names, judged by the sites lists of the workspace
+        # the call acts in, as its config was when the call began (WS-102).
+        self.actions.sites = lambda url: self.workspaces.judge(
+            acting() or key_of(clients.caller().name, DEFAULT), url
+        )
         self.apps = (
             apps.register(self.mcp, self.actions, auth_token, base)
             if apps_enabled
