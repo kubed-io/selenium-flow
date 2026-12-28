@@ -14,6 +14,7 @@ from fastmcp import Client
 from fastmcp.exceptions import ToolError
 from selenium.common.exceptions import (
     InvalidSessionIdException,
+    NoSuchElementException,
     TimeoutException,
     UnexpectedAlertPresentException,
     WebDriverException,
@@ -34,7 +35,7 @@ from kubed.selenium_flow.core.tabs import (
     refuse_moved,
 )
 from kubed.selenium_flow.flows.places import parse_site
-from kubed.selenium_flow.live.control import ANSWERS
+from kubed.selenium_flow.live.control import ANSWERS, Episode, back_notice
 from kubed.selenium_flow.names import CONFIG_FILE
 from kubed.selenium_flow.server import SeleniumMCP
 from kubed.selenium_flow.workspace import locks, sessions
@@ -1499,3 +1500,70 @@ async def test_an_open_that_joins_with_a_url_goes_on_after_a_move(server):
         lands(server)
         await opened(client, url=NEXT)
     assert page_of(server) == NEXT
+
+
+# ---- a call that fails on a refused page says its site only ----------------
+
+SELECTOR = {"selector": {"css": "h1"}, "wait_timeout": 0}
+
+
+def breaks_on_find(server, monkeypatch, raising, moves=False):
+    def find(*args, **kwargs):
+        if moves:
+            lands(server)
+        raise raising
+
+    for name in ("find_element", "find_elements"):
+        monkeypatch.setitem(server.driver.__dict__, name, find)
+
+
+@pytest.mark.parametrize("surface", ["mcp", "http"])
+@pytest.mark.parametrize("tool", ["extract", "outline", "screenshot"])
+@pytest.mark.parametrize("holds", [True, False], ids=["held", "not-held"])
+async def test_a_wait_that_fails_on_a_refused_page_says_its_site_only(
+    server, held, everything_logged, monkeypatch, holds, tool, surface
+):
+    breaks_on_find(server, monkeypatch, NoSuchElementException(), moves=not holds)
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        if holds:
+            held.held = True
+            lands(server)
+        if surface == "mcp":
+            said = await refused(client, tool, SELECTOR)
+    if surface == "http":
+        answered = http_of(server).post(f"/browser/{tool}", json=SELECTOR)
+        assert answered.status_code == 409, answered.text
+        said = answered.json()["error"]
+    assert said == (UNREAD if holds else landed(tool))
+    quiet(everything_logged())
+
+
+async def test_a_driver_error_that_quotes_a_refused_page_is_replaced(
+    server, held, everything_logged, monkeypatch
+):
+    breaks_on_find(
+        server, monkeypatch, WebDriverException(f"Reached error page: {REFUSED_PAGE}")
+    )
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        held.held = True
+        lands(server)
+        assert await refused(client, "extract", SELECTOR) == UNREAD
+    quiet(everything_logged())
+
+
+async def test_a_wait_that_fails_on_an_allowed_page_still_says_where(
+    server, monkeypatch
+):
+    breaks_on_find(server, monkeypatch, NoSuchElementException())
+    async with Client(server.mcp.server) as client:
+        await opened(client)
+        said = await refused(client, "extract", SELECTOR)
+    assert repr(ALLOWED) in said
+
+
+def test_a_hand_back_notice_keeps_the_off_sites_mark():
+    episode = Episode(KEY, "abc", ["alex"], 0.0, "released")
+    notice = back_notice(episode, {"tab": "t2", "off_sites": OFF})
+    assert (notice["tab"], notice["off_sites"]) == ("t2", OFF)
