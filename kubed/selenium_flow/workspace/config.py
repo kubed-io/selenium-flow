@@ -40,6 +40,7 @@ from ..config import (
     no_file_or_env,
 )
 from ..faults import Conflict
+from ..flows import places
 from ..flows.library import load_typed, yaml_complaint
 from ..flows.store import WorkspaceLayout, open_regular
 from ..flows.tags import Filter
@@ -52,6 +53,7 @@ __all__ = [
     "Configs",
     "Denied",
     "Loaded",
+    "SitesConfig",
     "WorkspaceConfig",
     "WorkspaceKey",
     "server_credentials",
@@ -189,13 +191,45 @@ class WorkspaceSecrets(_Strict):
         return {valid_name(name, "secret name"): e for name, e in entries.items()}
 
 
+# A list's own sentences (WS-99); an entry's are the flow parser's, by key.
+_SITES_SHAPE = "{key} must be a list of sites, such as [example.com, *.example.com]"
+_SITES_EMPTY = {
+    "allow": "sites.allow is empty: leave it out to allow every site",
+    "block": "sites.block is empty: leave it out to block none",
+}
+
+
+class SitesConfig(_Strict):
+    """The sites a workspace may visit (WS-99), each list as written."""
+
+    allow: list[str] | None = None
+    block: list[str] | None = None
+
+    @field_validator("allow", "block", mode="before")
+    @classmethod
+    def _sites(cls, entries, info):
+        if entries is None:
+            return None
+        key = f"sites.{info.field_name}"
+        said = places.list_problems(
+            entries,
+            _SITES_SHAPE.format(key=key),
+            _SITES_EMPTY[info.field_name],
+            lambda entry: places.site_problem(entry, key),
+        )
+        if said:
+            raise ValueError("; ".join(said))
+        return entries
+
+
 class WorkspaceConfig(_Strict):
     flows: FlowsConfig | None = None
     secrets: WorkspaceSecrets | None = None
+    sites: SitesConfig | None = None
 
 
 # Every setting the file may hold, by path. Each defaults to unset (None).
-SETTINGS = ("flows.global", "secrets.entries")
+SETTINGS = ("flows.global", "secrets.entries", "sites.allow", "sites.block")
 
 
 class Loaded(NamedTuple):
@@ -230,6 +264,9 @@ def _problems(exc: ValidationError) -> str:
                 f"`{where}` is not a setting {CONFIG_FILE} holds: "
                 f"it holds {', '.join(SETTINGS)}"
             )
+        elif error["type"] == "value_error" and loc[:1] == ("sites",):
+            # A list's reasons already start with where they are (WS-99).
+            said.append(error["msg"].removeprefix("Value error, "))
         else:
             said.append(f"`{where}`: {error['msg'].removeprefix('Value error, ')}")
     return "; ".join(said)
